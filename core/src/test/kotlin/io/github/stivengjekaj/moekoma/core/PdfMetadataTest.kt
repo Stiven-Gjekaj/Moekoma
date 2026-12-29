@@ -30,6 +30,17 @@ class PdfMetadataTest {
         assertEquals("New", PdfMetadata.read(data).title)
     }
 
+    @Test fun aBookmarkDoesNotReplaceTheTitle() {
+        val data = pdf("/Title (Night Notes)") + "\n4 0 obj << /Title (Chapter 1) /Parent 5 0 R >> endobj\n".toByteArray()
+        assertEquals("Night Notes", PdfMetadata.read(data).title)
+    }
+
+    @Test fun aBookmarkAloneGivesNoTitle() {
+        val data = pdf("/Author (Mira)") + "\n4 0 obj << /Title (Chapter 1) /Parent 5 0 R >> endobj\n".toByteArray()
+        assertNull(PdfMetadata.read(data).title)
+        assertEquals("Mira", PdfMetadata.read(data).author)
+    }
+
     @Test fun givesNothingForAnEmptyTitleOrAnotherKey() {
         val info = PdfMetadata.read(pdf("/Title () /TitleSort (x)"))
         assertNull(info.title)

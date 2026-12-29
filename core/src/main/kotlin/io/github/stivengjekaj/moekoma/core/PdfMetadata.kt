@@ -23,6 +23,8 @@ object PdfMetadata {
             start = at + key.length + 1
             // "/TitleX" is another key.
             if (start < text.length && (text[start].isLetterOrDigit())) continue
+            // A bookmark also has a /Title. Its object also has /Parent. An Info dictionary does not.
+            if (inOutlineItem(text, at)) continue
             var i = start
             while (i < text.length && text[i].isWhitespace()) i++
             if (i >= text.length) break
@@ -34,6 +36,13 @@ object PdfMetadata {
             if (value != null) found = value
         }
         return found?.trim()?.ifEmpty { null }
+    }
+
+    /** True when the object that holds the key at [at] is an item of the outline. */
+    private fun inOutlineItem(text: String, at: Int): Boolean {
+        val from = text.lastIndexOf("endobj", at).let { if (it < 0) 0 else it + "endobj".length }
+        val to = text.indexOf("endobj", at).let { if (it < 0) text.length else it }
+        return Regex("/Parent(?![A-Za-z0-9])").containsMatchIn(text.substring(from, to))
     }
 
     /** A string such as (Night \(1\) Notes), with its escapes and its nested parentheses. */
