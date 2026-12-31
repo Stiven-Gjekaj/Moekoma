@@ -91,4 +91,13 @@ class TitleSearchTest {
         assertEquals(listOf("★★★", "☆"), results.sorted.map { it.title })
         assertEquals(3, TitleMatch.score("★★★", "★★★"))
     }
+
+    @Test fun aComicAndANovelWithTheSameTitleAreTwoGroups() {
+        val results = SearchResults("sunrise")
+        results.add(listOf(OnlineSeries("a", "Sunrise")), "A")
+        results.add(listOf(OnlineSeries("b", "Sunrise")), "B", novels = true)
+        results.add(listOf(OnlineSeries("c", "sunrise")), "C", novels = true)
+        assertEquals(listOf(listOf("B", "C"), listOf("A")), results.sorted.map { group -> group.hits.map { it.source } })
+        assertEquals(2, results.sorted.map { it.id }.toSet().size)
+    }
 }

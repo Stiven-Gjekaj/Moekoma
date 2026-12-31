@@ -64,33 +64,38 @@ data class SearchHit(
 /** One title of a search, with each source that has it. */
 data class SearchGroup(
     val key: String,
+    /** True for a novel. A comic and a novel with the same title are two groups. */
+    val novels: Boolean,
     /** The title as the first source writes it. */
     val title: String,
     /** The first hit that gives a cover. */
     val cover: SearchHit?,
     val hits: List<SearchHit>,
-)
+) {
+    val id: String get() = (if (novels) "novel " else "comic ") + key
+}
 
 /** The results of a search in many sources. The results of each source come in at a different time. */
 class SearchResults(val query: String) {
     private val groups = mutableListOf<SearchGroup>()
     private val index = mutableMapOf<String, Int>()
 
-    /** Adds the series of one source. A series with the same title as a series of another source goes into its group. */
-    fun add(items: List<OnlineSeries>, source: String) {
+    /** Adds the series of one source. A series with the same title as a series of another source of its kind goes into its group. */
+    fun add(items: List<OnlineSeries>, source: String, novels: Boolean = false) {
         for (series in items) {
             val key = TitleMatch.key(series.title)
             if (key.isEmpty()) continue
             val hit = SearchHit(source, series)
-            val at = index[key]
+            val new = SearchGroup(key, novels, series.title, hit.takeIf { series.cover != null }, listOf(hit))
+            val at = index[new.id]
             if (at != null) {
                 val group = groups[at]
                 // One source can give the same title two times. The group keeps the first.
                 if (group.hits.any { it.source == source }) continue
                 groups[at] = group.copy(hits = group.hits + hit, cover = group.cover ?: hit.takeIf { series.cover != null })
             } else {
-                index[key] = groups.size
-                groups += SearchGroup(key, series.title, hit.takeIf { series.cover != null }, listOf(hit))
+                index[new.id] = groups.size
+                groups += new
             }
         }
     }
