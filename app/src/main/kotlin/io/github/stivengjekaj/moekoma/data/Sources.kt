@@ -303,8 +303,6 @@ class Sources(
         return plan to failed
     }
 
-    fun isInstalled(info: SourceInfo, link: SourceLink) = installed.any { it.list == link.id && it.info.id == info.id }
-
     /**
      * Installs and updates some sources, four at the same time, and counts them. A source that does not install stays out,
      * and a source that does not update keeps its old version.
