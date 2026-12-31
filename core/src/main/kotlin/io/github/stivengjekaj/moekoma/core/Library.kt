@@ -207,6 +207,26 @@ data class Library(
         return copy(updates = (new + updates).take(UPDATE_LIMIT))
     }
 
+    /**
+     * Moves each place in a book to the new place of its chapter, after new chapters came between the old ones.
+     * [places] has the new index of each old chapter.
+     */
+    fun moveChapters(book: UUID, places: List<Int>): Library {
+        fun moved(index: Int) = places.getOrElse(index) { index }
+        return copy(
+            books = books.map { if (it.id == book) it.copy(page = moved(it.page)) else it },
+            marks = marks.map { if (it.book == book) it.copy(chapter = moved(it.chapter)) else it },
+            history = history.map { if (it.book == book) it.copy(place = moved(it.place)) else it },
+            updates = updates.map { if (it.book == book) it.copy(chapter = moved(it.chapter)) else it },
+        )
+    }
+
+    /**
+     * Moves each place in a book to its place in another source. The updates are chapters of the old source, so they
+     * leave. An update that stayed also kept a new chapter with the same place out of the list.
+     */
+    fun changeSource(book: UUID, places: List<Int>): Library = copy(updates = updates.filter { it.book != book }).moveChapters(book, places)
+
     /** The updates of the books that are in the library, the newest first. */
     val shownUpdates: List<ChapterUpdate>
         get() {

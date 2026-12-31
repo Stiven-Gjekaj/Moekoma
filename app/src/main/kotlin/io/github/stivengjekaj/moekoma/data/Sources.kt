@@ -466,6 +466,8 @@ class Sources(
      * downloads of the book first.
      */
     suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) {
+        // A move to a source with no chapters loses the place of the user.
+        if (details.chapters.isEmpty()) throw IOException("The book has no chapters.")
         val folder = model.folder(book)
         val old = runCatching { Novel.load(folder) }.getOrNull()
         val (fresh, _) = Novel(
@@ -475,11 +477,16 @@ class Sources(
         File(folder, "chapters").mkdirs()
         fresh.save(folder)
         val places = ChapterGroups.places(old?.chapters.orEmpty().map { it.title.orEmpty() }, fresh.chapters.map { it.title.orEmpty() })
-        model.update(book.id) { moved ->
-            moved.copy(
-                origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size, finished = false,
-                page = if (moved.lastRead != null) places.getOrElse(moved.page) { 0 } else moved.page, position = if (moved.lastRead != null) 0.0 else moved.position,
-            )
+        model.change { library ->
+            library.changeSource(book.id, places).update(book.id) { moved ->
+                val page = if (moved.lastRead == null) 0 else moved.page.coerceIn(0, fresh.chapters.lastIndex)
+                // A finished book stays finished when the new source has no chapter after the last one of the user.
+                val finished = moved.finished && page == fresh.chapters.lastIndex
+                moved.copy(
+                    origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size,
+                    page = page, finished = finished, position = if (finished) moved.position else 0.0,
+                )
+            }
         }
         model.library.value.books.first { it.id == book.id }
     }

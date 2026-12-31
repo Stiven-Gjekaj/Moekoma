@@ -222,4 +222,32 @@ class LibraryTest {
         assertEquals(listOf("end", "early", "late"), library.marks(book.id).map { it.text })
         assertEquals("A place stays between 0 and 1.", 1.0, library.marks[1].position, 0.0)
     }
+
+    /** A library with two books that each have a mark, a visit, and the update of a chapter. */
+    private fun twoBooks(update: Int): Library {
+        val books = listOf("A", "B").map { Book(title = it, format = BookFormat.Series, fileName = it, pageCount = 3, page = 1) }
+        return books.fold(Library(books = books)) { library, book ->
+            library.copy(marks = library.marks + BookMark(book = book.id, chapter = 1, position = 0.5, text = "", kind = BookMark.Kind.Bookmark))
+                .noteVisit(book.id, 1).record(listOf(update to "Ch. 3"), book.id)
+        }
+    }
+
+    @Test fun movesThePlacesOfABookWithItsChapters() {
+        val before = twoBooks(update = 1)
+        val library = before.moveChapters(before.books[0].id, listOf(0, 2, 3))
+        assertEquals(listOf(2, 1), library.books.map { it.page })
+        assertEquals(listOf(2, 1), library.marks.map { it.chapter })
+        assertEquals(listOf(1, 2), library.history.map { it.place })
+        assertEquals(listOf(1, 2), library.updates.map { it.chapter })
+    }
+
+    @Test fun aMoveToAnotherSourceTakesTheMarksAndTheHistoryButNotTheUpdates() {
+        val before = twoBooks(update = 2)
+        val (first, second) = before.books.map { it.id }
+        val library = before.changeSource(first, listOf(1, 2, 3))
+        assertEquals(listOf(2, 1), library.books.map { it.page })
+        assertEquals(listOf(2, 1), library.marks.map { it.chapter })
+        assertEquals("The updates are chapters of the old source.", listOf(second), library.shownUpdates.map { it.book })
+        assertEquals("Ch. 2.5", library.record(listOf(2 to "Ch. 2.5"), first).shownUpdates.first().title)
+    }
 }
