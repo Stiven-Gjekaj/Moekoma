@@ -78,4 +78,12 @@ class TextDecodingTest {
             assertTrue(name, TextDecoding.decode(data(words, name) + 0xFF.toByte()).startsWith(words))
         }
     }
+
+    @Test fun theMarkOfUnicodeComesBeforeTheNameOfTheEncoding() {
+        val mark = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        val html = "<meta charset=\"windows-1251\"><title>Белые ночи</title>"
+        assertEquals(html, TextDecoding.decodeMarkup(mark + html.toByteArray()))
+        val xml = "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><p>Un café</p>"
+        assertEquals("Un café", XmlElement.parse(mark + xml.toByteArray())?.text)
+    }
 }

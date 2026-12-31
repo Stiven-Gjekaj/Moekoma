@@ -190,6 +190,9 @@ object TextDecoding {
 
     /** Reads XML or HTML. The encoding that the start of the file names comes before a guess. */
     fun decodeMarkup(data: ByteArray): String {
+        // The mark at the start of a Unicode text is correct also when the name is not.
+        val marks = listOf(listOf(0xEF, 0xBB, 0xBF), listOf(0xFF, 0xFE), listOf(0xFE, 0xFF))
+        if (marks.any { mark -> data.take(mark.size).map { it.toInt() and 0xFF } == mark }) return decode(data)
         val start = String(data, 0, minOf(data.size, 1024), Charsets.ISO_8859_1)
         val name = markupEncoding.find(start)?.groupValues?.get(1)?.lowercase() ?: return decode(data)
         // As in a browser, the old names of these encodings mean the larger encodings that hold them.
