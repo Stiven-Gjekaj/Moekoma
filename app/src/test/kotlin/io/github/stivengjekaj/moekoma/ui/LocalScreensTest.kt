@@ -158,4 +158,17 @@ class LocalScreensTest : ScreenTest() {
         tap("Find the titles")
         waitFor("the matches of the second source") { has("Tea · 2 chapters") }
     }
+
+    @Test
+    fun aTitleWithNoChaptersIsNoMatch() {
+        val old = install(FakeSource("old"))
+        install(slowSource("first", null, count = 0))
+        addSeries(old, 1)
+        show { MoveBooksScreen(container) {} }
+        tap("Tea")
+        choose("first")
+        tap("Find the titles")
+        waitFor("the matches") { has("Matches") }
+        assertTrue("${texts()}", has("Not found in this source"))
+    }
 }

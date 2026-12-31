@@ -88,6 +88,8 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                 ensureActive()
                 val best = runCatching { TitleMatch.best(loaded.search(book.title, 1).items, book.title) }.getOrNull()
                 val details = best?.let { runCatching { loaded.details(it) }.getOrNull() }
+                    // A title with no chapters is no place for a book.
+                    ?.takeIf { it.chapters.isNotEmpty() }
                 found[book.id] = details to (details != null)
             }
             ensureActive()
