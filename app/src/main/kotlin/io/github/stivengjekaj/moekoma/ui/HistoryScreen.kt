@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.core.Book
@@ -77,7 +74,7 @@ fun HistoryScreen(model: AppModel, onRead: (Book) -> Unit, onBack: () -> Unit) {
             LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
                 days.forEach { (day, group) ->
                     item(key = day.toString()) {
-                        Text(dayName(day), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() })
+                        DayTitle(day)
                     }
                     items(group, key = { it.id }) { entry ->
                         library.book(entry.book)?.let { book ->
@@ -96,13 +93,9 @@ fun HistoryScreen(model: AppModel, onRead: (Book) -> Unit, onBack: () -> Unit) {
     }
 
     if (clearing) {
-        AlertDialog(
-            onDismissRequest = { clearing = false },
-            title = { Text("Remove all the history?") },
-            text = { Text("Your books and the place in each book stay.") },
-            confirmButton = { TextButton(onClick = { model.change { it.copy(history = emptyList()) }; clearing = false }) { Text("Remove all", color = palette.danger) } },
-            dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
-        )
+        ConfirmDialog("Remove all the history?", "Your books and the place in each book stay.", "Remove all", onDismiss = { clearing = false }) {
+            model.change { it.copy(history = emptyList()) }
+        }
     }
 }
 

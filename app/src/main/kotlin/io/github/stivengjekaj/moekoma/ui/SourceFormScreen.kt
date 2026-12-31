@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -170,12 +171,10 @@ private fun FormRow(row: SourceForm.Row, enabled: Boolean, act: (FormInput) -> U
                 if (!enabled) return@LinkRow
                 if (row.confirm == null) act(FormInput.Tap) else asking = true
             }
-            if (asking) AlertDialog(
-                onDismissRequest = { asking = false },
-                title = { Text(row.confirm ?: row.title) },
-                confirmButton = { TextButton(onClick = { asking = false; act(FormInput.Tap) }) { Text(row.title, color = if (row.destructive == true) palette.danger else palette.accent) } },
-                dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
-            )
+            if (asking) ConfirmDialog(
+                row.confirm ?: row.title, null, row.title, onDismiss = { asking = false },
+                color = if (row.destructive == true) palette.danger else palette.accent,
+            ) { act(FormInput.Tap) }
         }
         SourceForm.Row.Kind.Stepper -> StepperRow(row, enabled) { act(FormInput.Number(it)) }
         SourceForm.Row.Kind.Web -> Row(
@@ -240,7 +239,7 @@ private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Un
     OutlinedTextField(
         value = text, onValueChange = { text = it }, enabled = enabled, singleLine = true,
         label = { Text(row.title) },
-        visualTransformation = if (row.secure == true) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        visualTransformation = if (row.secure == true) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false, keyboardType = if (row.secure == true) KeyboardType.Password else KeyboardType.Text),
         keyboardActions = KeyboardActions(onDone = { commit() }),
         modifier = Modifier.fillMaxWidth().padding(12.dp).onFocusChanged { state ->
@@ -290,18 +289,10 @@ private fun SignInRow(row: SourceForm.Row, enabled: Boolean, act: (FormInput) ->
             else -> webPage = true
         }
     }
-    if (asking) AlertDialog(
-        onDismissRequest = { asking = false },
-        title = { Text(row.title) },
-        confirmButton = {
-            TextButton(onClick = {
-                asking = false
-                act(FormInput.Logout)
-                if (login.clearsCookies == true) login.url?.let(::removeCookies)
-            }) { Text(row.title, color = palette.danger) }
-        },
-        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
-    )
+    if (asking) ConfirmDialog(row.title, null, row.title, onDismiss = { asking = false }) {
+        act(FormInput.Logout)
+        if (login.clearsCookies == true) login.url?.let(::removeCookies)
+    }
     if (signingIn) AlertDialog(
         onDismissRequest = { signingIn = false },
         title = { Text(row.title) },

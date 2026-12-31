@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.data
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -51,7 +52,7 @@ object ChapterChecks {
 
     /** True when Android lets the app show notifications. */
     fun mayNotify(context: Context): Boolean =
-        Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** One notification for each book with new chapters. A tap on it opens the book. */
     fun notify(context: Context, found: List<Pair<Book, Int>>) {

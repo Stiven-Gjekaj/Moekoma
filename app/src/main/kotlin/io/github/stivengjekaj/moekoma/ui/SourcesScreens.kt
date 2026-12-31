@@ -2,7 +2,6 @@ package io.github.stivengjekaj.moekoma.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,13 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,15 +34,12 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +64,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +87,7 @@ import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -267,7 +264,7 @@ fun EditSourcesScreen(container: AppContainer, onBack: () -> Unit) {
                         val list = container.sources.save(draft)
                         draft = SourceList.format(list)
                         saved = "Saved ${list.size} source" + if (list.size == 1) "." else "s."
-                    } catch (e: java.io.IOException) {
+                    } catch (e: IOException) {
                         saved = null
                         container.model.fault.value = e.message
                     }
@@ -306,7 +303,7 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+            fault = e.words("The source did not answer.")
         }
     }
     SubScreen(source.name ?: source.host ?: "Source", onBack) {
@@ -371,7 +368,7 @@ fun OpdsFeedScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (catalog.content?.search != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     OutlinedTextField(
                         value = state.query,
                         onValueChange = {
@@ -384,25 +381,25 @@ fun OpdsFeedScreen(
                         singleLine = true,
                         placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                        keyboardActions = KeyboardActions(onSearch = { search() }),
+                        colors = fieldColors(),
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                 }
             }
             pages.content?.let { shown ->
-                if (shown.navigation.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LinkList(shown.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
+                if (shown.navigation.isNotEmpty()) wideItem { LinkList(shown.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
                 for (group in shown.groups) {
-                    if (group.title.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text(group.title, style = MaterialTheme.typography.titleLarge) }
-                    if (group.navigation.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LinkList(group.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
+                    if (group.title.isNotEmpty()) wideItem { Text(group.title, style = MaterialTheme.typography.titleLarge) }
+                    if (group.navigation.isNotEmpty()) wideItem { LinkList(group.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
                     items(group.publications) { book -> PublicationTile(container, source, book) { open(SettingsRoute.Publication(source, book)) } }
                 }
                 items(shown.publications) { book -> PublicationTile(container, source, book) { open(SettingsRoute.Publication(source, book)) } }
                 if (shown.navigation.isEmpty() && shown.publications.isEmpty() && shown.groups.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing here", "This page of the catalog is empty.") }
+                    wideItem { EmptyArt("Nothing here", "This page of the catalog is empty.") }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            wideItem {
                 PageEnd(pages, if (pages.content == null) "The catalog did not open" else "The source did not answer") { pages.loadMore(scope, ::fetch) }
             }
         }
@@ -437,11 +434,8 @@ private fun LinkList(links: List<OpdsLink>, onOpen: (OpdsLink) -> Unit) {
 /** A cover from the network, with the headers of its source. */
 @Composable
 fun RemoteCover(url: String?, headers: Map<String, String>, title: String, modifier: Modifier = Modifier) {
-    val palette = LocalPalette.current
     val context = LocalContext.current
-    val shape = RoundedCornerShape(Corner - 4.dp)
-    Box(modifier.aspectRatio(2f / 3f).clip(shape).background(palette.surfaceHigh).border(palette.outlineWidth, palette.outline, shape), contentAlignment = Alignment.Center) {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, textAlign = TextAlign.Center, maxLines = 5, modifier = Modifier.padding(10.dp))
+    CoverFrame(title, modifier) {
         if (url != null) {
             val request = remember(url) {
                 ImageRequest.Builder(context).data(url).httpHeaders(NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build()).build()
@@ -524,16 +518,16 @@ fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPub
 fun InstalledSourcesScreen(container: AppContainer, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val library by container.model.library.collectAsState()
-    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("") }
     val shown = library.installed.filter { filter.isBlank() || it.info.name.contains(filter, true) || it.info.language.contains(filter, true) }
         .sortedBy { it.info.name.lowercase() }
     SubScreen("Installed sources", onBack) {
-        androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 OutlinedTextField(
                     value = filter, onValueChange = { filter = it }, singleLine = true,
                     placeholder = { Text("Name or language") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                    colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

@@ -3,10 +3,8 @@ package io.github.stivengjekaj.moekoma.ui
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,8 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -32,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -182,21 +177,10 @@ fun TrackSheet(container: AppContainer, bookId: UUID, onDone: () -> Unit) {
             hits.forEach { hit ->
                 Column(Modifier.fillMaxWidth().clickable { container.trackers.track(bookId, hit, kind); onDone() }.padding(vertical = 8.dp)) {
                     Text(hit.title, style = MaterialTheme.typography.bodyLarge)
-                    hit.chapters?.let { Text(if (it == 1) "1 chapter" else "$it chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) }
+                    hit.chapters?.let { Text(chapterCount(it), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) }
                 }
             }
             Text("The tracker gets the number of chapters that you read, each time it goes up.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
         }
     }
-}
-
-/** A chip that chooses one of a few options. */
-@Composable
-private fun ChoiceChip(title: String, selected: Boolean, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (selected) palette.accent else palette.surfaceHigh)
-            .selectable(selected = selected, onClick = onClick).padding(horizontal = 14.dp),
-    ) { Text(title, style = MaterialTheme.typography.labelLarge, color = if (selected) palette.onAccent else palette.textPrimary) }
 }

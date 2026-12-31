@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.data
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,6 +10,8 @@ import io.github.stivengjekaj.moekoma.core.BookExport
 import io.github.stivengjekaj.moekoma.core.FolderScan
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.github.stivengjekaj.moekoma.core.Backup
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookOrigin
@@ -52,6 +55,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import me.zhanghai.android.libarchive.ArchiveException
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /** The number of the file that the app imports now, and the number of all files. */
@@ -111,7 +115,7 @@ class AppModel(
         Backup(library = library, chapters = chapters, writer = writer).encoded()
     }
 
-    private fun plan(backup: Backup) = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+    private fun plan(backup: Backup) = backup.plan { folder(it).isDirectory }
 
     private fun removedBy(plan: Backup.Plan): List<Book> {
         val kept = plan.library.books.map { it.id }.toSet()
@@ -132,7 +136,7 @@ class AppModel(
         val removed = removedBy(plan)
         for ((id, novel) in plan.chapters) {
             val old = before.book(id)
-            putChapters(novel, File(booksFolder, id.toString().uppercase()), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
+            putChapters(novel, folder(id), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
         }
         withContext(Dispatchers.Main) {
             lockedState.value = false
@@ -202,7 +206,9 @@ class AppModel(
 
     // Books
 
-    fun folder(book: Book) = File(booksFolder, book.id.toString().uppercase())
+    fun folder(book: Book) = folder(book.id)
+
+    private fun folder(id: UUID) = File(booksFolder, id.toString().uppercase())
 
     fun cover(book: Book) = File(folder(book), "cover.jpg")
 
@@ -222,7 +228,7 @@ class AppModel(
                     val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
                     BookExport.file(book.format, book.title, folder(book), directory, book.author, book.summary, book.mode)
                 }
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 fault.value = "The book was not shared: ${e.message}"
                 return@launch
             }
@@ -230,12 +236,12 @@ class AppModel(
                 fault.value = "This book has no file to share."
                 return@launch
             }
-            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
-            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                .setType(android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "application/octet-stream")
-                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(android.content.Intent.createChooser(send, book.title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType(MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, book.title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -264,6 +270,8 @@ class AppModel(
             else -> next.noteVisit(id, if (book.format == BookFormat.Novel || book.format == BookFormat.Series) book.page else 0)
         }
     }
+
+    internal fun addBook(book: Book) = change { it.copy(books = it.books + book) }
 
     fun setDefaultMode(mode: ReadingMode) = change { it.copy(defaultMode = mode) }
 
@@ -295,7 +303,7 @@ class AppModel(
         val failed = mutableListOf<String>()
         jobs.forEachIndexed { index, job ->
             val (name, result) = withContext(Dispatchers.IO) { job() }
-            result.onSuccess { book -> change { it.copy(books = it.books + book) } }
+            result.onSuccess { book -> addBook(book) }
                 .onFailure { failed += "$name: ${describe(it)}" }
             importState.value = ImportProgress(index + 1, jobs.size)
         }
@@ -323,8 +331,8 @@ class AppModel(
             val resolver = context.contentResolver
             val source = object : ImportSource {
                 override val fileName = name
-                override fun files() = ArchiveFiles { resolver.openFileDescriptor(uri, "r") ?: throw java.io.IOException("$name cannot be opened.") }
-                override fun bytes() = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw java.io.IOException("$name cannot be opened.")
+                override fun files() = ArchiveFiles { resolver.openFileDescriptor(uri, "r") ?: throw IOException("$name cannot be opened.") }
+                override fun bytes() = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("$name cannot be opened.")
             }
             try {
                 importBook(source)
@@ -334,11 +342,7 @@ class AppModel(
                 val copy = File(context.cacheDir, "import-${UUID.randomUUID()}.$ext")
                 try {
                     resolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } } ?: throw e
-                    importBook(object : ImportSource {
-                        override val fileName = name
-                        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) }
-                        override fun bytes() = copy.readBytes()
-                    })
+                    importBook(cached(copy, name))
                 } finally {
                     copy.delete()
                 }
@@ -346,9 +350,16 @@ class AppModel(
         }
     }
 
+    /** A file in the cache of the app, with the [name] that the user knows. */
+    private fun cached(file: File, name: String) = object : ImportSource {
+        override val fileName = name
+        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
+        override fun bytes() = file.readBytes()
+    }
+
     private fun importBook(source: ImportSource): Book {
         val id = UUID.randomUUID()
-        val folder = File(booksFolder, id.toString().uppercase())
+        val folder = folder(id)
         if (BookImporter.extension(source.fileName) == BookImporter.PDF) {
             // Most PDFs are western documents and scans, so they open from the left.
             val pdf = PdfImporter.importBook(source.bytes(), source.fileName, folder)
@@ -372,7 +383,7 @@ class AppModel(
             is FolderScan.Found.Book -> importDocument(DocumentsContract.buildDocumentUriUsingTree(tree, node.document)).second
             is FolderScan.Found.Images -> runCatching { importComic(DocumentTreeFiles(context.contentResolver, tree, node.document), node.name) }
         }
-        withContext(Dispatchers.Main) { result.onSuccess { book -> change { it.copy(books = it.books + book) } } }
+        withContext(Dispatchers.Main) { result.onSuccess { book -> addBook(book) } }
         result
     }
 
@@ -393,7 +404,7 @@ class AppModel(
             for ((id, password) in passwords) secrets.setPassword(id, password)
         } catch (e: Exception) {
             for ((id, password) in before) runCatching { secrets.setPassword(id, password) }
-            throw java.io.IOException("The source list was not saved, because the device did not keep a password. Try again.", e)
+            throw IOException("The source list was not saved, because the device did not keep a password. Try again.", e)
         }
         for (link in old) if (link.id !in kept) secrets.setPassword(link.id, null)
         change { library -> library.copy(sources = lines.map { it.link }, installed = library.installed.filter { it.list in kept }) }
@@ -433,7 +444,7 @@ class AppModel(
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val check = BrowserCheck.isChallenge(response.code, response.headers.associate { (k, v) -> k to v }, response.peekBody(16_384).bytes())
-                throw java.io.IOException(
+                throw IOException(
                     if (check) "${request.url.host} asks for a browser check. Open it from the banner and pass the check once."
                     else "The server answered ${response.code}.",
                 )
@@ -451,15 +462,7 @@ class AppModel(
         val result = try {
             // The answer goes into the file in parts, because a book can be larger than the memory of the app.
             request(url, source) { body -> file.outputStream().use { body.byteStream().copyTo(it) } }
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    importBook(object : ImportSource {
-                        override val fileName = name
-                        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-                        override fun bytes() = file.readBytes()
-                    })
-                }
-            }
+            withContext(Dispatchers.IO) { runCatching { importBook(cached(file, name)) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -468,7 +471,7 @@ class AppModel(
         } finally {
             file.delete()
         }
-        result.onSuccess { book -> change { it.copy(books = it.books + book.copy(publication = publication)) } }
+        result.onSuccess { book -> addBook(book.copy(publication = publication)) }
             .onFailure { fault.value = "$name: ${describe(it)}" }
         return result.isSuccess
     }
@@ -481,9 +484,8 @@ class AppModel(
     /** Imports a folder of images as a comic. */
     private fun importComic(files: ComicFiles, name: String): Book {
         val id = UUID.randomUUID()
-        val folder = File(booksFolder, id.toString().uppercase())
-        // The importer removes the extension of a name. The name of a folder has none, and it can have a dot.
-        val comic = ComicImporter.importComic(files, "$name.", folder)
+        val folder = folder(id)
+        val comic = ComicImporter.importComic(files, name, folder, isFolder = true)
         ComicImporter.pages(folder).firstOrNull()?.let { runCatching { makeCover(it, File(folder, "cover.jpg")) } }
         return Book(
             id = id, title = comic.title, author = comic.info?.writer, summary = comic.info?.summary,
@@ -501,7 +503,7 @@ class AppModel(
     private fun describe(error: Throwable): String = when (error) {
         is ImportException -> error.message ?: "The file cannot be imported."
         // A read of an archive gives the fault of libarchive as the cause.
-        is ArchiveException, is java.io.IOException ->
+        is ArchiveException, is IOException ->
             if (error is ArchiveException || error.cause is ArchiveException) "The archive is damaged or locked with a password."
             else "The file cannot be read or saved: ${error.message}"
         else -> error.message ?: error.javaClass.simpleName

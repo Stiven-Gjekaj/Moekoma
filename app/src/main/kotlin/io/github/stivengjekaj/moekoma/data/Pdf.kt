@@ -13,6 +13,7 @@ import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
 import coil3.size.pxOrElse
+import io.github.stivengjekaj.moekoma.core.BookExport
 import io.github.stivengjekaj.moekoma.core.ComicImporter
 import io.github.stivengjekaj.moekoma.core.ImportException
 import io.github.stivengjekaj.moekoma.core.PdfMetadata
@@ -32,7 +33,7 @@ sealed class PdfException(message: String) : ImportException(message) {
 
 /** Copies a PDF into the folder of a book as book.pdf, with a cover from its first page. */
 object PdfImporter {
-    const val FILE_NAME = io.github.stivengjekaj.moekoma.core.BookExport.PDF_NAME
+    const val FILE_NAME = BookExport.PDF_NAME
 
     data class Info(val title: String, val author: String?, val pageCount: Int)
 

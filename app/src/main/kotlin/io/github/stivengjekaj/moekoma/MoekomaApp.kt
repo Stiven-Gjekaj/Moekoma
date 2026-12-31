@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class MoekomaApp : Application(), SingletonImageLoader.Factory {
@@ -91,7 +92,7 @@ class AppContainer(val app: Application, root: File = File(app.filesDir, "Moekom
         // A book with "Download new chapters" downloads them after each check. With no Wi-Fi, they wait for a later check.
         sources.downloadWaitingChapters = {
             if (ChapterChecks.mayDownloadNow(app, settings.preferences.value.wifiOnly)) {
-                var waiting = emptyMap<java.util.UUID, Set<Int>>()
+                var waiting = emptyMap<UUID, Set<Int>>()
                 model.change { library -> library.takeWaitingChapters().also { waiting = it.second }.first }
                 for ((id, chapters) in waiting) {
                     model.library.value.book(id)?.takeIf { it.autoDownload }?.let { downloads.downloadChapters(it, only = chapters) }

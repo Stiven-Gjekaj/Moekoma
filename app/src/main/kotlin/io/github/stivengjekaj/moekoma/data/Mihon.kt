@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.MihonRepo
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlinePage
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
@@ -136,7 +138,7 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
         val info = packageInfo(file)
         if (info.reqFeatures.orEmpty().none { it.name == "tachiyomi.extension" }) throw MihonException("The APK is not a Mihon extension.")
         val lib = libVersion(info)
-        if (lib == null || lib !in io.github.stivengjekaj.moekoma.core.MihonRepo.supportedLibs) {
+        if (lib == null || lib !in MihonRepo.supportedLibs) {
             throw MihonException("The extension is for the library $lib. Moekoma runs 1.4 and 1.6.")
         }
         val signatures = signatures(info)
@@ -199,7 +201,7 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
         @Volatile private var injektReady = false
 
         /** The objects that the extensions ask Injekt for. These are the bindings of Mihon. */
-        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        @OptIn(ExperimentalSerializationApi::class)
         fun setUpInjekt(app: Application): Unit = synchronized(this) {
             if (injektReady) return
             val json = Json { ignoreUnknownKeys = true; explicitNulls = false }

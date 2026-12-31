@@ -1,19 +1,19 @@
 package io.github.stivengjekaj.moekoma.data
 
+import android.app.Application
 import android.content.Context
 import io.github.stivengjekaj.moekoma.core.ChapterGroups
 import io.github.stivengjekaj.moekoma.core.AidokuIndex
 import io.github.stivengjekaj.moekoma.core.AidokuSource
+import io.github.stivengjekaj.moekoma.core.Backup
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookFormat
 import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.LnReaderIndex
 import io.github.stivengjekaj.moekoma.core.LnReaderPlugin
-import io.github.stivengjekaj.moekoma.core.MihonBackup
 import io.github.stivengjekaj.moekoma.core.MihonRepo
-import io.github.stivengjekaj.moekoma.core.BookCategory
-import io.github.stivengjekaj.moekoma.core.SourceList
+import io.github.stivengjekaj.moekoma.core.KotatsuPlugin
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.Xhtml
 import io.github.stivengjekaj.moekoma.core.MihonStore
@@ -30,7 +30,6 @@ import io.github.stivengjekaj.moekoma.core.SuwayomiSource
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.core.SourceSecrets
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +55,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.net.URI
 import java.util.UUID
 import org.jsoup.Jsoup
 
@@ -83,11 +83,14 @@ class Sources(
 
     init {
         // The Kotatsu parsers use the network helper of the Mihon extensions, so Injekt is ready before each kind.
-        MihonHost.setUpInjekt(context.applicationContext as android.app.Application)
+        MihonHost.setUpInjekt(context.applicationContext as Application)
     }
 
     private companion object {
         const val DAY = 24 * 3_600_000L
+
+        /** The kinds of source that keep one file of code for each source. A Mihon extension and a plugin of Kotatsu can hold many. */
+        val CODE_KINDS = setOf(SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback)
     }
 
     private val setupState = MutableStateFlow<SourceSetup?>(null)
@@ -106,6 +109,14 @@ class Sources(
 
     private val installed get() = model.library.value.installed
 
+    private val mihonImports = MihonImports(model, this, scope)
+
+    /** Imports a backup of Mihon. A series of a source that is not installed comes in when its source installs. */
+    suspend fun importMihon(bytes: ByteArray): MihonImport = mihonImports.import(bytes)
+
+    /** Imports the series of the waiting Mihon backup whose sources are installed now. */
+    suspend fun importPendingMihon(): MihonImport = mihonImports.importPending()
+
     /**
      * Replaces the source list and brings each list up to date. The sources of a line that the user removed go too.
      * A save stops the save before it and waits for its end, so a source does not install two times.
@@ -116,6 +127,12 @@ class Sources(
         val links = model.saveSources(text)
         val kept = links.map { it.id }.toSet()
         for ((gone, kind) in before) if (gone.list !in kept) removeCode(gone, kind)
+        startSetUp(links)
+        return links
+    }
+
+    /** Stops the setup and the update that run, and then sets up the lists. */
+    private fun startSetUp(links: List<SourceLink>) {
         val previous = setUpJob
         val update = updateJob
         setUpJob = scope.launch {
@@ -125,18 +142,11 @@ class Sources(
             // A series of a Mihon backup comes in when its source installs.
             runCatching { importPendingMihon() }
         }
-        return links
     }
 
     /** Brings one list up to date, such as a line whose kind the app just found. A setup that runs does this line too. */
     fun setUpList(link: SourceLink) {
-        if (isSettingUp) return
-        val update = updateJob
-        setUpJob = scope.launch {
-            update?.cancelAndJoin()
-            setUp(listOf(link))
-            runCatching { importPendingMihon() }
-        }
+        if (!isSettingUp) startSetUp(listOf(link))
     }
 
     /**
@@ -163,88 +173,6 @@ class Sources(
                 settings.sourcesUpdated = now
             }
         }
-    }
-
-    /** The result of the import of a Mihon backup: the series that came in, and the sources that the others wait for. */
-    data class MihonImport(val added: Int, val waiting: Map<String, Int>)
-
-    private val pendingMihon = File(model.root, "mihon-pending.tachibk")
-
-    /**
-     * Imports a backup of Mihon: its categories, its series with the chapters that the user read, and its repositories of
-     * extensions, which go into the source list. A series of a source that is not installed waits in a file, and comes in
-     * when its source installs.
-     */
-    suspend fun importMihon(bytes: ByteArray): MihonImport {
-        val content = withContext(Dispatchers.IO) { MihonBackup.parse(bytes) }
-        mihonImport.withLock { withContext(Dispatchers.IO) { keepPending(bytes) } }
-        // The categories of the backup that the library does not have yet come in, in their order.
-        val names = model.library.value.categories.map { it.name }.toSet()
-        val newCategories = content.categories.filter { it !in names }.map { BookCategory(name = it) }
-        if (newCategories.isNotEmpty()) model.change { it.copy(categories = it.categories + newCategories) }
-        // The repositories of the backup go into the source list, and their sources install.
-        val known = model.library.value.sources.map { it.url.trimEnd('/') }.toSet()
-        val repositories = content.repositories.map { it.trimEnd('/') }.map { if (it.endsWith(".json")) it else "$it/index.min.json" }.filter { it !in known }
-        if (repositories.isNotEmpty()) {
-            val text = (SourceList.format(model.library.value.sources).lines() + repositories).filter { it.isNotBlank() }.joinToString("\n")
-            save(text)
-        }
-        return importPendingMihon()
-    }
-
-    /** One import runs at a time. The import of a backup and the end of the setup both ask for one. */
-    private val mihonImport = Mutex()
-
-    private fun keepPending(bytes: ByteArray) {
-        // A new library has no folder yet.
-        pendingMihon.parentFile?.mkdirs()
-        val part = File(pendingMihon.path + ".part")
-        part.writeBytes(bytes)
-        if (!part.renameTo(pendingMihon)) throw IOException("The backup was not saved.")
-    }
-
-    /** Imports the series of the waiting Mihon backup whose sources are installed now. */
-    suspend fun importPendingMihon(): MihonImport = mihonImport.withLock { withContext(Dispatchers.IO) { importPending() } }
-
-    private suspend fun importPending(): MihonImport {
-        if (!pendingMihon.isFile) return MihonImport(0, emptyMap())
-        val bytes = pendingMihon.readBytes()
-        val content = runCatching { MihonBackup.parse(bytes) }.getOrElse {
-            pendingMihon.delete()
-            return MihonImport(0, emptyMap())
-        }
-        val ready = installed.filter { kind(it) == SourceKind.Mihon }.associateBy { it.info.id }
-        val categories = model.library.value.categories
-        var added = 0
-        val waiting = linkedMapOf<String, Int>()
-        for (entry in content.entries) {
-            val source = ready[entry.source]
-            if (source == null) {
-                waiting.merge(entry.sourceName, 1, Int::plus)
-                continue
-            }
-            if (model.library.value.book(originOf(source, entry.url)) != null) continue
-            val (book, novel) = MihonBackup.book(entry, source.list, source.info.name, categories)
-            val folder = model.folder(book)
-            File(folder, "chapters").mkdirs()
-            novel.save(folder)
-            withContext(Dispatchers.Main) { model.change { it.copy(books = it.books + book) } }
-            added++
-            entry.cover?.let { url ->
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        val original = File(folder, "cover-original")
-                        load(source).image(RemoteImage.cover(source.id, url)).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
-                        AppModel.makeCover(original, File(folder, "cover.jpg"))
-                        original.delete()
-                    }
-                }
-            }
-        }
-        // Only the series that wait stay in the file, so a series that the user deletes does not come back.
-        if (waiting.isEmpty()) pendingMihon.delete()
-        else if (content.entries.any { it.source in ready }) keepPending(MihonBackup.only(bytes) { it !in ready })
-        return MihonImport(added, waiting)
     }
 
     /**
@@ -330,7 +258,7 @@ class Sources(
         SourceKind.Kotatsu -> {
             val jar = kotatsu.jar(link.url) { url -> model.fetch(url, null) }
             // The list has no name, so it takes the name of the owner of the repository, such as "Gekkoushi".
-            if (link.name == null) model.learn(link.id, null, java.net.URI(link.url).path.split('/').firstOrNull { it.isNotEmpty() })
+            if (link.name == null) model.learn(link.id, null, URI(link.url).path.split('/').firstOrNull { it.isNotEmpty() })
             kotatsu.sources(jar)
         }
         else -> emptyList()
@@ -344,7 +272,7 @@ class Sources(
             // Only the URL of the line gets its password. The index can point to another host.
             val request = Request.Builder().url(url).apply { model.headers(url, link).forEach { (k, v) -> header(k, v) } }.build()
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw java.io.IOException("The server answered ${response.code}.")
+                if (!response.isSuccessful) throw IOException("The server answered ${response.code}.")
                 response.body.bytes()
             }
         }
@@ -359,7 +287,7 @@ class Sources(
      * the names of the sources that did not install, such as with no network. A source of a kind that Moekoma cannot
      * run, or the source of a server, stays as it is.
      */
-    suspend fun restore(backup: io.github.stivengjekaj.moekoma.core.Backup): Pair<io.github.stivengjekaj.moekoma.core.Backup.Plan, List<String>> {
+    suspend fun restore(backup: Backup): Pair<Backup.Plan, List<String>> {
         val plan = model.restore(backup)
         val failed = mutableListOf<String>()
         for (source in plan.library.installed) {
@@ -374,8 +302,6 @@ class Sources(
         }
         return plan to failed
     }
-
-    fun isInstalled(info: SourceInfo, link: SourceLink) = installed.any { it.list == link.id && it.info.id == info.id }
 
     /**
      * Installs and updates some sources, four at the same time, and counts them. A source that does not install stays out,
@@ -480,7 +406,7 @@ class Sources(
 
     private suspend fun updateOne(old: InstalledSource, new: InstalledSource, link: SourceLink) {
         // A Mihon extension and a plugin of Kotatsu have their files already, and the code of a server is on the server.
-        val hasCode = link.kind == SourceKind.LnReader || link.kind == SourceKind.Aidoku || link.kind == SourceKind.Paperback
+        val hasCode = link.kind in CODE_KINDS
         val part = code.part(new)
         // The first load of a new version can change its settings and its sign-in, so it works on copies.
         val settings = File(part.path + ".json")
@@ -509,8 +435,8 @@ class Sources(
                 val key = synchronized(keys) { keys[link.id] } ?: store(link).signingKey
                 mihon.install(info, key, model.headers(info.code, link), replacing)
             }
-            SourceKind.Kotatsu -> kotatsu.sources(io.github.stivengjekaj.moekoma.core.KotatsuPlugin.Jar(info.code, info.version))
-            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
+            SourceKind.Kotatsu -> kotatsu.sources(KotatsuPlugin.Jar(info.code, info.version))
+            in CODE_KINDS -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
             // The server runs the source, so the app keeps no code for it.
             SourceKind.Suwayomi -> {}
             else -> throw MihonException("Moekoma cannot install this kind of source yet.")
@@ -528,7 +454,7 @@ class Sources(
         val others = installed.filter { it.id != source.id }.map { it.info }
         when (kind) {
             SourceKind.Kotatsu -> kotatsu.uninstall(source.info, others)
-            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> {
+            in CODE_KINDS -> {
                 code.remove(source)
                 model.secrets.setSecret(secretName(source), null)
             }
@@ -587,31 +513,30 @@ class Sources(
 
     private suspend fun make(
         source: InstalledSource, file: File = code.file(source), settings: File = code.settings(source), secrets: SourceSecrets = secrets(source),
-    ): OnlineSource = when (kind(source)) {
-        SourceKind.Mihon -> mihon.load(source)
-        SourceKind.Kotatsu -> kotatsu.load(source)
-        SourceKind.LnReader -> {
-            if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings, secrets), http)
+    ): OnlineSource {
+        val kind = kind(source)
+        if (kind in CODE_KINDS && !file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
+        return when (kind) {
+            SourceKind.Mihon -> mihon.load(source)
+            SourceKind.Kotatsu -> kotatsu.load(source)
+            SourceKind.LnReader -> LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings, secrets), http)
+            SourceKind.Aidoku -> {
+                // The code file of an Aidoku source holds its .aix package.
+                val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform, secrets)
+                AidokuOnlineSource(source, loaded, http, drawnPages)
+            }
+            SourceKind.Paperback -> {
+                val extension = PaperbackExtension.load(
+                    source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), secrets, paperbackWebView::run,
+                )
+                PaperbackSource(source, extension, http)
+            }
+            SourceKind.Suwayomi -> {
+                val link = model.library.value.sources.firstOrNull { it.id == source.list } ?: throw MihonException("The server of ${source.info.name} is not in the source list.")
+                SuwayomiOnlineSource(source, SuwayomiSource(source.info, server(link)), http) { url -> model.headers(url, link) }
+            }
+            else -> throw MihonException("Moekoma cannot run this kind of source yet.")
         }
-        SourceKind.Aidoku -> {
-            // The code file of an Aidoku source holds its .aix package.
-            if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform, secrets)
-            AidokuOnlineSource(source, loaded, http, drawnPages)
-        }
-        SourceKind.Paperback -> {
-            if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val extension = PaperbackExtension.load(
-                source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), secrets, paperbackWebView::run,
-            )
-            PaperbackSource(source, extension, http)
-        }
-        SourceKind.Suwayomi -> {
-            val link = model.library.value.sources.firstOrNull { it.id == source.list } ?: throw MihonException("The server of ${source.info.name} is not in the source list.")
-            SuwayomiOnlineSource(source, SuwayomiSource(source.info, server(link)), http) { url -> model.headers(url, link) }
-        }
-        else -> throw MihonException("Moekoma cannot run this kind of source yet.")
     }
 
     /** The source of a book, when the book comes from an installed source. */
@@ -658,20 +583,23 @@ class Sources(
         val (novel, _) = Novel(title = details.series.title, author = details.author, summary = details.summary, chapters = emptyList()).merge(details.chapters)
         novel.save(folder)
         details.series.cover?.let { url ->
-            runCatching {
-                val original = File(folder, "cover-original")
-                loaded.image(RemoteImage.cover(source.id, url)).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
-                AppModel.makeCover(original, File(folder, "cover.jpg"))
-                original.delete()
-            }
+            runCatching { saveCover(loaded, RemoteImage.cover(source.id, url), folder) }
         }
         val book = shell.copy(
             author = details.author, summary = details.summary,
             format = if (details.isNovel ?: source.info.novels) BookFormat.Novel else BookFormat.Series,
             fileName = source.info.name, pageCount = novel.chapters.size, origin = origin, listed = listed,
         )
-        model.change { it.copy(books = it.books + book) }
+        model.addBook(book)
         book
+    }
+
+    /** Downloads a cover of a source, and keeps it in the size of a cover in the folder of a book. */
+    internal suspend fun saveCover(source: OnlineSource, image: RemoteImage, folder: File) {
+        val original = File(folder, "cover-original")
+        source.image(image).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
+        AppModel.makeCover(original, File(folder, "cover.jpg"))
+        original.delete()
     }
 
     /** Downloads the chapters of the updates that wait for Wi-Fi, when the device has it. */

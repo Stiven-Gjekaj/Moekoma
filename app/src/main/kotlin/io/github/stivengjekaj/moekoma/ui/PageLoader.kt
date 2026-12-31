@@ -83,7 +83,7 @@ class PageLoader<T : Any, N : Any>(private val join: (T, T) -> T?) {
                 throw e
             } catch (e: Exception) {
                 if (job !== mine) return@launch
-                fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+                fault = e.words("The source did not answer.")
                 failed = { run(scope, ask, put) }
             } finally {
                 if (job === mine) loading = false
@@ -105,3 +105,6 @@ fun PageEnd(pages: PageLoader<*, *>, title: String, onMore: () -> Unit) {
         }
     }
 }
+
+/** The message of a fault for the screen. A fault with no message gives [otherwise] and its kind. */
+fun Exception.words(otherwise: String): String = message ?: "$otherwise (${javaClass.simpleName})"

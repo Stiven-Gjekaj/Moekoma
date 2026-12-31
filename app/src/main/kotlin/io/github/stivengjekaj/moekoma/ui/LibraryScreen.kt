@@ -3,7 +3,6 @@ package io.github.stivengjekaj.moekoma.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,11 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,17 +78,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.stivengjekaj.moekoma.R
+import io.github.stivengjekaj.moekoma.ContinueReadingWidget
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookCategory
 import io.github.stivengjekaj.moekoma.core.BookFormat
@@ -187,7 +183,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             verticalArrangement = Arrangement.spacedBy(22.dp),
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            wideItem {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
                         Text(greeting(LocalTime.now().hour), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -212,7 +208,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                 }
             }
             if (searching) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search the library") },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }, modifier = Modifier.fillMaxWidth(),
@@ -222,7 +218,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             // The new chapters of the checks, in one list.
             val updates = library.shownUpdates.size
             if (updates > 0 && query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     Card(Modifier.clickable(onClickLabel = "Open") { showingUpdates = true }.semantics(mergeDescendants = true) {}) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.NewReleases, contentDescription = null, tint = palette.accent)
@@ -237,7 +233,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             }
             // The chapters that the user opened, the newest first.
             if (library.shownHistory.isNotEmpty() && query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     Card(Modifier.clickable(onClickLabel = "Open") { showingHistory = true }.semantics(mergeDescendants = true) {}) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.History, contentDescription = null, tint = palette.accent)
@@ -256,7 +252,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                     filters.all { it.keeps(book, onDevice) }
             }
             if (library.continueReading.isEmpty() && wholeList.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     Card(padding = PaddingValues(0.dp)) {
                         EmptyArt(
                             title = "Your shelf is empty",
@@ -266,7 +262,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                 }
             } else {
                 if (continuing.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionTitle("Continue reading")
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -278,14 +274,14 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                     }
                 }
                 if (wholeList.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         EmptyArt(
                             title = "Your read list is empty",
                             text = "Tap the bookmark on the page of a title to keep it here. A book that you import goes here too.",
                         )
                     }
                 } else {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f).widthIn(min = 160.dp)) { SectionTitle("Read list") }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -327,11 +323,11 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                             }
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         CategoryChips(library.categories, category, { chosenCategory = it }) { editingCategories = true }
                     }
                     if (readList.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        wideItem {
                             Text(
                                 if (words.isEmpty()) "No book of the read list fits the filters." else "No book of the read list has \"$words\" in its title.",
                                 style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary,
@@ -365,13 +361,10 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
     }
 
     deleting?.let { book ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete ${book.title}?") },
-            text = { Text("The book and its progress leave the library. A file that you imported stays where it is.") },
-            confirmButton = { TextButton(onClick = { downloads.cancel(book.id); model.delete(book); deleting = null }) { Text("Delete", color = palette.danger) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-        )
+        ConfirmDialog(
+            "Delete ${book.title}?", "The book and its progress leave the library. A file that you imported stays where it is.",
+            "Delete", onDismiss = { deleting = null },
+        ) { downloads.cancel(book.id); model.delete(book) }
     }
 }
 
@@ -394,8 +387,8 @@ enum class LibraryFilter(val label: String) {
 private fun CategoryChips(categories: List<BookCategory>, chosen: UUID?, choose: (UUID?) -> Unit, edit: () -> Unit) {
     val palette = LocalPalette.current
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { CategoryChip("All", chosen == null) { choose(null) } }
-        items(categories, key = { it.id }) { item -> CategoryChip(item.name, chosen == item.id) { choose(item.id) } }
+        item { ChoiceChip("All", chosen == null) { choose(null) } }
+        items(categories, key = { it.id }) { item -> ChoiceChip(item.name, chosen == item.id) { choose(item.id) } }
         item {
             val label = if (categories.isEmpty()) "Add a category" else "Edit"
             Row(
@@ -407,18 +400,6 @@ private fun CategoryChips(categories: List<BookCategory>, chosen: UUID?, choose:
                 Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun CategoryChip(title: String, selected: Boolean, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (selected) palette.accent else palette.surfaceHigh)
-            .selectable(selected = selected, onClick = onClick).padding(horizontal = 14.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = if (selected) palette.onAccent else palette.textPrimary)
     }
 }
 
@@ -442,45 +423,27 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val library by model.library.collectAsState()
+    @Composable
+    fun Item(title: String, icon: ImageVector, action: () -> Unit) =
+        DropdownMenuItem(text = { Text(title) }, leadingIcon = { Icon(icon, null) }, onClick = { open = false; action() })
+
     Box(Modifier.combinedClickable(onClickLabel = "Read", onLongClickLabel = "Open the menu", onLongClick = { open = true }) { onRead(book) }) {
         content()
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Read") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) }, onClick = { open = false; onRead(book) })
-            if (book.finished || book.lastRead != null) {
-                DropdownMenuItem(text = { Text("Mark as unread") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Undo, null) }, onClick = {
-                    open = false; model.update(book.id) { it.markUnread() }
-                })
-            }
-            if (!book.finished) {
-                DropdownMenuItem(text = { Text("Mark as read") }, leadingIcon = { Icon(Icons.Outlined.Check, null) }, onClick = {
-                    open = false; model.update(book.id) { it.markRead() }
-                })
-            }
-            if (!book.listed) {
-                DropdownMenuItem(text = { Text("Add to the read list") }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) }, onClick = {
-                    open = false; model.update(book.id) { it.copy(listed = true) }
-                })
-            }
+            Item("Read", Icons.AutoMirrored.Outlined.MenuBook) { onRead(book) }
+            if (book.finished || book.lastRead != null) Item("Mark as unread", Icons.AutoMirrored.Outlined.Undo) { model.update(book.id) { it.markUnread() } }
+            if (!book.finished) Item("Mark as read", Icons.Outlined.Check) { model.update(book.id) { it.markRead() } }
+            if (!book.listed) Item("Add to the read list", Icons.Outlined.BookmarkAdd) { model.update(book.id) { it.copy(listed = true) } }
             if (book.origin != null) {
-                DropdownMenuItem(text = { Text("Download all chapters") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = {
-                    open = false; downloads.downloadChapters(book)
-                })
+                Item("Download all chapters", Icons.Outlined.Download) { downloads.downloadChapters(book) }
                 // The menu asks the disk only while it is open.
-                if (downloads.hasDownloads(book)) {
-                    DropdownMenuItem(text = { Text("Remove downloads") }, leadingIcon = { Icon(Icons.Outlined.FolderDelete, null) }, onClick = {
-                        open = false; downloads.cancel(book.id); downloads.remove(book)
-                    })
-                }
+                if (downloads.hasDownloads(book)) Item("Remove downloads", Icons.Outlined.FolderDelete) { downloads.cancel(book.id); downloads.remove(book) }
             }
-            if (book.listed && library.categories.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("Categories") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, null) }, onClick = { open = false; choosing = true })
-            }
-            if (book.origin == null && model.canShare(book)) {
-                DropdownMenuItem(text = { Text("Share the file") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { open = false; model.share(book) })
-            }
+            if (book.listed && library.categories.isNotEmpty()) Item("Categories", Icons.AutoMirrored.Outlined.Label) { choosing = true }
+            if (book.origin == null && model.canShare(book)) Item("Share the file", Icons.Outlined.Share) { model.share(book) }
             // A tracker counts chapters, and a comic file or a PDF has pages.
-            if (book.format != BookFormat.Comic && book.format != BookFormat.Pdf) DropdownMenuItem(text = { Text("Track") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) }, onClick = { open = false; onTrack(book) })
-            DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { open = false; onDelete(book) })
+            if (book.format != BookFormat.Comic && book.format != BookFormat.Pdf) Item("Track", Icons.AutoMirrored.Outlined.TrendingUp) { onTrack(book) }
+            Item("Delete", Icons.Outlined.Delete) { onDelete(book) }
         }
     }
     if (choosing) {
@@ -529,8 +492,7 @@ private fun ContinueCard(book: Book, model: AppModel) {
         CoverView(model.cover(book), book.title, Modifier.width(78.dp))
         Column(Modifier.width(150.dp * scale.coerceIn(1f, 230f / 150f)).height(height), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val unit = if (book.format == BookFormat.Comic || book.format == BookFormat.Pdf) "Page" else "Chapter"
-            Text("$unit ${book.page + 1} of ${book.pageCount}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            Text(ContinueReadingWidget.placeText(book), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
             Spacer(Modifier.weight(1f))
             ProgressLine(book.progress)
         }

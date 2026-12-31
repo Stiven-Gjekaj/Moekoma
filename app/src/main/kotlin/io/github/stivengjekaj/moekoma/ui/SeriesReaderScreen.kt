@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,7 +109,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
         } catch (e: Exception) {
             // A load that stopped has no fault to show.
             ensureActive()
-            fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
+            fault = e.words("The chapter did not load.")
         }
     }
 
@@ -183,7 +182,7 @@ private fun ChapterList(titles: List<String?>, current: Int, onPick: (Int) -> Un
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Title or number") },
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
             )
             LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {

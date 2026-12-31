@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -167,7 +166,7 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
         verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier.fillMaxSize().background(palette.background).statusBarsPadding(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        wideItem {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 12.dp)) {
                 Text("Search", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
                 OutlinedTextField(
@@ -190,13 +189,13 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
             }
         }
         when {
-            installed.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+            installed.isEmpty() -> wideItem {
                 EmptyArt("No sources yet", "Search asks your installed sources. Add a source list in Settings, Sources, and Moekoma installs its sources.") {
                     PillButton("Add sources", openSources)
                 }
             }
             model.query.isEmpty() -> {
-                if (recent.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (recent.isNotEmpty()) wideItem {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,7 +218,7 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
                         }
                     }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     EmptyArt(
                         "Find a manga or a novel",
                         "Type a title and press Search. Moekoma asks your ${installed.size} sources at the same time.",
@@ -228,17 +227,17 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
                 }
             }
             else -> {
-                item(span = { GridItemSpan(maxLineSpan) }) { Chips(listOf("All", "Comics", "Novels"), kind, { kind = it }) }
-                if (model.failed > 0 && !model.searching) item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem { Chips(listOf("All", "Comics", "Novels"), kind, { kind = it }) }
+                if (model.failed > 0 && !model.searching) wideItem {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${model.failed} of ${model.asked} sources did not answer.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                         PillButton("Try again", { model.repeatSearch() })
                     }
                 }
                 if (shown.isEmpty() && !model.searching) {
-                    if (model.failed < model.asked) item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing found", "No source found \"${model.query}\".") }
+                    if (model.failed < model.asked) wideItem { EmptyArt("Nothing found", "No source found \"${model.query}\".") }
                 } else if (shown.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         Text(
                             "${shown.size} title" + (if (shown.size == 1) "" else "s") + " for \"${model.query}\"",
                             style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary,

@@ -51,7 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
@@ -81,7 +80,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.stivengjekaj.moekoma.R
-import io.github.stivengjekaj.moekoma.VolumeKeys
 import io.github.stivengjekaj.moekoma.core.BookMark
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.NovelSearch
@@ -92,7 +90,6 @@ import io.github.stivengjekaj.moekoma.data.Settings
 import io.github.stivengjekaj.moekoma.data.TextStyle
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
-import io.github.stivengjekaj.moekoma.ui.theme.Palette
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -216,7 +213,7 @@ fun NovelReaderScreen(
             } catch (e: Exception) {
                 // A download that stopped has no fault to show.
                 ensureActive()
-                fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
+                fault = e.words("The chapter did not load.")
                 return@LaunchedEffect
             }
         }
@@ -480,11 +477,7 @@ private fun ChapterView(
         }
     }
 
-    DisposableEffect(Unit) {
-        val handler: (Boolean) -> Unit = { forward -> view?.let { screen(it, forward) } }
-        VolumeKeys.handler = handler
-        onDispose { if (VolumeKeys.handler === handler) VolumeKeys.handler = null }
-    }
+    VolumeHandler { forward -> view?.let { screen(it, forward) } }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -667,7 +660,7 @@ private fun ChapterList(chapters: List<Novel.Chapter>, current: Int, onChoose: (
         OutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
             placeholder = { Text("Title or number") },
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+            colors = fieldColors(),
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         )
         LazyColumn(state = list, modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {

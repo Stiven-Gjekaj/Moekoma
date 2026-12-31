@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
@@ -67,7 +66,7 @@ fun OptionEditor(option: SourceOption, value: OptionValue, onChange: (OptionValu
             is SourceOption.Kind.Text -> OutlinedTextField(
                 value = (value as? OptionValue.Text)?.text.orEmpty(), onValueChange = { onChange(OptionValue.Text(it)) }, singleLine = true,
                 label = { Text(option.title) }, placeholder = kind.placeholder?.let { { Text(it) } },
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
             is SourceOption.Kind.Select -> {
@@ -141,7 +140,7 @@ private fun NumberField(label: String, number: Double?, decimal: Boolean, modifi
         },
         singleLine = true, label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+        colors = fieldColors(),
         modifier = modifier,
     )
 }
@@ -205,7 +204,7 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+            fault = e.words("The source did not answer.")
         }
     }
     // A source with a settings form shows the form, with its groups, pages, and sign-ins.

@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.data
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import coil3.size.Size
 import coil3.transform.Transformation
 import io.github.stivengjekaj.moekoma.core.BorderCrop
@@ -27,7 +28,7 @@ class CropBorders : Transformation() {
 
     /** A hardware bitmap cannot give its pixels, so the crop reads a copy. */
     private fun Bitmap.copyIfHardware(): Bitmap =
-        if (android.os.Build.VERSION.SDK_INT >= 26 && config == Bitmap.Config.HARDWARE) copy(Bitmap.Config.ARGB_8888, false) else this
+        if (Build.VERSION.SDK_INT >= 26 && config == Bitmap.Config.HARDWARE) copy(Bitmap.Config.ARGB_8888, false) else this
 
     override fun equals(other: Any?) = other is CropBorders
     override fun hashCode() = cacheKey.hashCode()

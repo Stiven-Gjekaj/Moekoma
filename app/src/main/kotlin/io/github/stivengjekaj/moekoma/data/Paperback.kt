@@ -27,7 +27,9 @@ import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.IOException
+import java.net.URI
 import java.util.UUID
 
 /** A Paperback 0.9 extension as an [OnlineSource]. The pages and the covers get the headers of its interceptors. */
@@ -55,12 +57,7 @@ class PaperbackSource(private val installed: InstalledSource, val extension: Pap
 
     override suspend fun image(image: RemoteImage): Response = withContext(Dispatchers.IO) {
         val request = image.item as? HttpRequest ?: (image.item as? String)?.let(extension::imageRequest) ?: throw IOException("The image is not of this source.")
-        val response = client.newCall(Request.Builder().url(request.url).headers(request.headers.toHeaders()).build()).execute()
-        if (!response.isSuccessful) {
-            response.close()
-            throw IOException("The image did not load (HTTP ${response.code}).")
-        }
-        response
+        client.imageResponse(Request.Builder().url(request.url).headers(request.headers.toHeaders()).build())
     }
 }
 
@@ -78,7 +75,7 @@ class PaperbackWebView(private val context: Context) {
     suspend fun run(json: String): String {
         val input = JSONObject(json)
         val base = input.getString("baseUrl")
-        val host = runCatching { java.net.URI(base).host }.getOrNull() ?: throw JsException("The base URL of the web view is not correct.")
+        val host = runCatching { URI(base).host }.getOrNull() ?: throw JsException("The base URL of the web view is not correct.")
         return withContext(Dispatchers.Main) {
             val manager = CookieManager.getInstance()
             val cookies = input.optJSONArray("cookies") ?: JSONArray()
@@ -120,7 +117,7 @@ class PaperbackWebView(private val context: Context) {
                 manager.getCookie(base)?.split(';')?.filter { '=' in it }?.forEach { part ->
                     found.put(JSONObject().put("name", part.substringBefore('=').trim()).put("value", part.substringAfter('=').trim()).put("domain", host).put("path", "/"))
                 }
-                JSONObject().put("result", result?.let { org.json.JSONTokener(it).nextValue() } ?: JSONObject.NULL).put("cookies", found).toString()
+                JSONObject().put("result", result?.let { JSONTokener(it).nextValue() } ?: JSONObject.NULL).put("cookies", found).toString()
             } finally {
                 view.destroy()
             }

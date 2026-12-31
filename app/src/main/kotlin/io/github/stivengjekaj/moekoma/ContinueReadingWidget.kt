@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.View
 import android.widget.RemoteViews
@@ -68,7 +69,7 @@ class ContinueReadingWidget : AppWidgetProvider() {
         }
 
         /** A small cover, because a widget gets its images through a binder with a size limit. */
-        private fun thumbnail(file: File): android.graphics.Bitmap? {
+        private fun thumbnail(file: File): Bitmap? {
             if (!file.isFile) return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)

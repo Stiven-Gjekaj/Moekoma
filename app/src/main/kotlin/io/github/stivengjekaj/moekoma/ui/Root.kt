@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -234,7 +235,7 @@ private fun TitleStack(
     val top = stack.lastOrNull()
     // The list under a title keeps its place.
     val places = rememberSaveableStateHolder()
-    if (top == null) places.SaveableStateProvider("root", root) else androidx.compose.runtime.key(stack.size, top) {
+    if (top == null) places.SaveableStateProvider("root", root) else key(stack.size, top) {
         OnlineSeriesScreen(container, top, read) { setStack(stack.dropLast(1)) }
     }
 }

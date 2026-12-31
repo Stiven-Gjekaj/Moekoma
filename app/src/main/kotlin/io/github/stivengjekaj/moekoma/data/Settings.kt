@@ -71,8 +71,14 @@ class Settings(context: Context) {
         get() = prefs.getLong("sourcesUpdated", 0)
         set(value) = prefs.edit().putLong("sourcesUpdated", value).apply()
 
+    /** The value of a preference with some choices, or [default] when the app does not know the name of the value. */
+    private inline fun <reified T : Enum<T>> choice(key: String, default: T): T {
+        val name = prefs.getString(key, null)
+        return enumValues<T>().firstOrNull { it.name == name } ?: default
+    }
+
     private fun read() = Preferences(
-        appearance = prefs.getString("appearance", null)?.let { name -> Appearance.entries.firstOrNull { it.name == name } } ?: Appearance.System,
+        appearance = choice("appearance", Appearance.System),
         refreshEvery = prefs.getInt("refreshEvery", 0),
         volumeKeys = prefs.getBoolean("volumeKeys", true),
         volumeReversed = prefs.getBoolean("volumeReversed", false),
@@ -82,16 +88,16 @@ class Settings(context: Context) {
         wifiOnly = prefs.getBoolean("wifiOnly", false),
         privateReading = prefs.getBoolean("privateReading", false),
         layout = PageLayout(
-            fit = prefs.getString("layout.fit", null)?.let { name -> PageFit.entries.firstOrNull { it.name == name } } ?: PageFit.Screen,
+            fit = choice("layout.fit", PageFit.Screen),
             crop = prefs.getBoolean("layout.crop", false),
             spreads = prefs.getBoolean("layout.spreads", true),
             shift = prefs.getBoolean("layout.shift", false),
-            taps = prefs.getString("layout.taps", null)?.let { name -> TapZones.entries.firstOrNull { it.name == name } } ?: TapZones.Edges,
+            taps = choice("layout.taps", TapZones.Edges),
         ),
         keepScreenOn = prefs.getBoolean("keepScreenOn", true),
-        readListOrder = prefs.getString("readListOrder", null)?.let { name -> ReadListOrder.entries.firstOrNull { it.name == name } } ?: ReadListOrder.Added,
+        readListOrder = choice("readListOrder", ReadListOrder.Added),
         text = TextStyle(
-            family = prefs.getString("text.family", null)?.let { name -> TextStyle.Family.entries.firstOrNull { it.name == name } } ?: TextStyle.Family.Serif,
+            family = choice("text.family", TextStyle.Family.Serif),
             size = prefs.getInt("text.size", 19),
             lineHeight = prefs.getFloat("text.lineHeight", 1.6f),
             margin = prefs.getInt("text.margin", 22),
