@@ -182,4 +182,10 @@ class JsRuntimeTest {
         assertEquals("later", runtime.invoke(String.serializer(), "() => globalThis.later"))
         runtime.close()
     }
+
+    @Test fun aFetchFaultWithNoMessageIsAFault() = runBlocking {
+        val runtime = JsRuntime.create { throw IOException("") }
+        assertEquals("rejected", runtime.invoke(String.serializer(), "() => fetch('https://a.test/').then((r) => 'status ' + r.status, () => 'rejected')"))
+        runtime.close()
+    }
 }

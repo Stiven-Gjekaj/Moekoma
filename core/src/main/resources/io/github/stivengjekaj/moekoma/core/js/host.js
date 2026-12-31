@@ -182,7 +182,7 @@
     const p = pending.get(id);
     pending.delete(id);
     if (!p) return;
-    if (error) { p.reject(new TypeError(error)); return; }
+    if (error !== null) { p.reject(new TypeError(error)); return; }
     const response = new Response(body, { status, url, headers });
     response.setCookies = cookies || [];
     p.resolve(response);
