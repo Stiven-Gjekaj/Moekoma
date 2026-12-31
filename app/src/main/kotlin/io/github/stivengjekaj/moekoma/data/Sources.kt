@@ -29,7 +29,6 @@ import io.github.stivengjekaj.moekoma.core.SuwayomiServer
 import io.github.stivengjekaj.moekoma.core.SuwayomiSource
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -463,20 +462,18 @@ class Sources(
      */
     suspend fun add(details: OnlineDetails, source: InstalledSource, listed: Boolean): Book {
         val origin = originOf(source, details.series.id)
-        model.library.value.book(origin)?.let { return list(it, listed) }
-        val waiting = CompletableDeferred<Book>()
-        val running = synchronized(adding) { adding[origin] ?: waiting.also { adding[origin] = it } }
-        if (running !== waiting) return list(running.await(), listed)
-        try {
-            val book = addNew(details, origin, source, listed)
-            waiting.complete(book)
-            return book
-        } catch (e: Exception) {
-            waiting.completeExceptionally(e)
-            throw e
-        } finally {
-            synchronized(adding) { adding.remove(origin) }
+        // The scope of the app adds the book, so a caller that leaves does not stop the others that wait for it.
+        val running = synchronized(adding) {
+            model.library.value.book(origin)?.let { return list(it, listed) }
+            adding[origin] ?: scope.async(Dispatchers.IO) {
+                try {
+                    addNew(details, origin, source, listed)
+                } finally {
+                    synchronized(adding) { adding.remove(origin) }
+                }
+            }.also { adding[origin] = it }
         }
+        return list(running.await(), listed)
     }
 
     private fun list(book: Book, listed: Boolean): Book {

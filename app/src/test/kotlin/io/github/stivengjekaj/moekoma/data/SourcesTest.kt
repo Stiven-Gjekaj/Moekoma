@@ -9,9 +9,11 @@ import io.github.stivengjekaj.moekoma.core.OnlineSeries
 import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -123,5 +125,24 @@ class SourcesTest : ModelTest() {
         val left = container.scope.async { container.sources.load(made) }
         left.cancel()
         until("the source") { LoadedSources.get(made.id) != null }
+    }
+
+    @Test fun aCallerThatLeavesDoesNotStopTheAddOfABook() {
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val source = object : FakeSource("a") {
+            override suspend fun image(image: RemoteImage): Response { asked.countDown(); answer.await(); throw IOException("no cover") }
+        }
+        val made = install(source)
+        val details = OnlineDetails(OnlineSeries("s", "Tea", cover = "http://127.0.0.1:9/cover"), chapters = chapters("c1"))
+        val first = container.scope.async { container.sources.add(details, made, false) }
+        until("the first add") { asked.count == 0L }
+        val second = container.scope.async { runCatching { container.sources.add(details, made, true) } }
+        pause(100)
+        first.cancel()
+        answer.countDown()
+        until("the end of the second add") { second.isCompleted }
+        val books = container.model.library.value.books
+        assertEquals(listOf(true), books.map { it.listed })
     }
 }
