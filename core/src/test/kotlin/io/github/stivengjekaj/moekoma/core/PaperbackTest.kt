@@ -333,4 +333,32 @@ class PaperbackTest {
             empty.close()
         }
     }
+
+    @Test fun takesOnlyTheCallbackOfTheSignInThatItStarted() = runBlocking {
+        for (type in listOf("code", "token")) {
+            val seen = mutableListOf<HttpRequest>()
+            val code = """
+                let token = '';
+                var source = { Quiet: {
+                  async initialise() {},
+                  async signedIn(refresh, access) { token = access; },
+                  async getSettingsForm() { const self = this; return { getSections() { return [{ type: 'listSection', id: 'a', items: [
+                    { type: 'labelRow', id: 'token', title: 'Token', value: token },
+                    { type: 'oauthButtonRow', id: 'login', title: 'In', authorizeEndpoint: 'https://a.test/auth', clientId: 'q', redirectUri: 'q://in', scopes: [],
+                      onSuccess: Application.Selector(self, 'signedIn'), responseType: { type: '$type', tokenEndpoint: 'https://a.test/token' } }] }]; } }; }
+                } };
+            """
+            val source = PaperbackExtension.load(info, code, null, "Test", fixedFetcher(mapOf("https://a.test/token" to Triple(200, "application/json", """{"access_token":"t"}""")), seen))
+            val root = source.settingsForm()!!
+            val state = root.sections[0].rows[1].login!!.url!!.substringAfter("state=").substringBefore('&')
+            val start = if (type == "code") "q://in?code=c" else "q://in#access_token=t"
+            for (callback in listOf(start, "$start&state=other")) {
+                assertThrows(JsException::class.java) { runBlocking { source.formAction(root.id, "login", FormInput.Callback(callback)) } }
+            }
+            assertTrue(seen.isEmpty())
+            val form = source.formAction(root.id, "login", FormInput.Callback("$start&state=$state"))
+            assertEquals("t", form.sections[0].rows[0].value)
+            source.close()
+        }
+    }
 }
