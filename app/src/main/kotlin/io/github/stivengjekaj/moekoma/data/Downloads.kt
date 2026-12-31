@@ -23,6 +23,7 @@ import io.github.stivengjekaj.moekoma.core.DownloadQueue.Job
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import io.github.stivengjekaj.moekoma.ui.Words
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -260,14 +261,16 @@ class Downloads(private val context: Context, private val model: AppModel, priva
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
+    private fun words(text: String) = Words.of(applicationContext, text)
+
     private fun info(title: String, done: Int, total: Int): ForegroundInfo {
         if (Build.VERSION.SDK_INT >= 26) {
-            notifications.createNotificationChannel(NotificationChannel(Downloads.CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            notifications.createNotificationChannel(NotificationChannel(Downloads.CHANNEL, words("Downloads"), NotificationManager.IMPORTANCE_LOW))
         }
         val notification = NotificationCompat.Builder(applicationContext, Downloads.CHANNEL)
             .setSmallIcon(R.drawable.ic_download)
             .setContentTitle(title)
-            .setContentText(if (total > 0) "Page $done of $total" else "Getting the pages")
+            .setContentText(words(if (total > 0) "Page $done of $total" else "Getting the pages"))
             .setProgress(total, done, total == 0)
             .setOngoing(true)
             .setSilent(true)
@@ -276,7 +279,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         else ForegroundInfo(NOTIFICATION, notification)
     }
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = info("Downloading chapters", 0, 0)
+    override suspend fun getForegroundInfo(): ForegroundInfo = info(words("Downloading chapters"), 0, 0)
 
     override suspend fun doWork(): Result {
         val downloads = (applicationContext as MoekomaApp).container.downloads
