@@ -79,8 +79,9 @@ object ComicImporter {
     /** The pages in a book folder, in the order of reading. */
     fun pages(folder: File): List<File> =
         (folder.list() ?: emptyArray())
-            .filter { isPage(it) && !it.startsWith(".") && !it.startsWith("cover.") }
-            .sorted()
+            .filter { isPage(it) && !it.startsWith("cover.") }
+            // The name of page 10000 has five digits, so the order of the text is not the order of the pages.
+            .sortedWith(NaturalOrder)
             .map { File(folder, it) }
 
     internal fun pageName(index: Int, extension: String) = "%04d.%s".format(index + 1, extension.lowercase())

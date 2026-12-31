@@ -83,4 +83,10 @@ class ComicImporterTest {
             assertFalse(folder.exists())
         }
     }
+
+    @Test fun keepsTheOrderOfMoreThan9999Pages() {
+        val folder = temporaryFolder()
+        for (index in listOf(0, 1000, 9998, 9999)) File(folder, ComicImporter.pageName(index, "png")).writeBytes(page(1))
+        assertEquals(listOf("0001.png", "1001.png", "9999.png", "10000.png"), ComicImporter.pages(folder).map { it.name })
+    }
 }
