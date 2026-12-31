@@ -14,8 +14,11 @@ import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -67,5 +70,26 @@ class MoveBooksScreenTest : ScreenTest() {
         show { MoveBooksScreen(container) { } }
         findTitles(1, "new")
         waitFor("the answer") { has("Not found in this source") }
+    }
+
+    @Test fun aSearchForTheOldTargetShowsNoMatch() {
+        books(FakeSource("old", novels = true), 1)
+        val slow = FakeSource("slow", novels = true)
+        val other = FakeSource("other", novels = true)
+        install(slow)
+        install(other)
+        val answer = CompletableDeferred<Unit>()
+        slow.onPopular = { answer.await(); OnlinePage(listOf(OnlineSeries("n1", "Tea 1")), false) }
+        slow.onDetails = { OnlineDetails(it, chapters = chapters("c1", "c2")) }
+        show { MoveBooksScreen(container) { } }
+        findTitles(1, "slow")
+        waitFor("the search") { has("Searching") }
+        rule.onNode(hasText("slow") and hasClickAction()).performClick()
+        rule.onNode(hasText("other") and hasClickAction()).performClick()
+        answer.complete(Unit)
+        rest(300)
+        assertFalse(has("2 chapters"))
+        assertFalse(has("Searching"))
+        assertTrue(has("Find the titles"))
     }
 }
