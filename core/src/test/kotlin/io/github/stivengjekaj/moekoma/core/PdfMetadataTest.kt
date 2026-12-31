@@ -57,4 +57,8 @@ class PdfMetadataTest {
             assertEquals(PdfMetadata.Info(null, null), info)
         }
     }
+
+    @Test fun readsTheQuotesAndTheDashesOfPdfDocEncoding() {
+        assertEquals("Dawn’s Tea — €1 “é”", PdfMetadata.read(pdf("/Title (Dawn\\220s Tea \\204 \\2401 \\215\\351\\216)")).title)
+    }
 }
