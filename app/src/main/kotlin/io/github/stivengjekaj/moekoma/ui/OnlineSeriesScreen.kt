@@ -198,6 +198,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
             }
         }
     }
+
     suspend fun add(details: OnlineDetails, listed: Boolean): Book? {
         val source = installed ?: return null
         adding = true
@@ -210,6 +211,9 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
             adding = false
         }
     }
+
+    /** The book of the title. A title that is not in the library goes into it, but not into the read list. */
+    suspend fun bookFor(details: OnlineDetails): Book? = add(details, listed = book?.listed ?: false)
 
     // The place of each chapter of the source in the book. A row finds its place with no search.
     val places = remember(book?.id, book?.pageCount, book?.origin, details) {
@@ -233,14 +237,14 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     }
 
     fun open(index: Int, details: OnlineDetails) = scope.launch {
-        val added = add(details, listed = book?.listed ?: false) ?: return@launch
+        val added = bookFor(details) ?: return@launch
         val at = place(added, details, index) ?: return@launch
         container.model.update(added.id) { it.read(chapter = at, position = 0.0) }
         onRead(added.id)
     }
 
     fun markRead(upTo: Int, details: OnlineDetails) = scope.launch {
-        val added = add(details, listed = book?.listed ?: false) ?: return@launch
+        val added = bookFor(details) ?: return@launch
         val at = place(added, details, upTo) ?: return@launch
         container.model.update(added.id) { if (at + 1 < it.pageCount) it.read(chapter = at + 1, position = 0.0) else it.read(chapter = at, position = 1.0) }
     }
@@ -321,8 +325,8 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                         DownloadsMenu(
                             failed = book?.let { container.downloads.failedCount(it.id).takeIf { downloadState.failed.isNotEmpty() } } ?: 0,
                             hasDownloads = downloaded.isNotEmpty(),
-                            onAll = { scope.launch { add(details, listed = book?.listed ?: false)?.let { container.downloads.downloadChapters(it) } } },
-                            onFromHere = { scope.launch { add(details, listed = book?.listed ?: false)?.let { container.downloads.downloadChapters(it, it.page) } } },
+                            onAll = { scope.launch { bookFor(details)?.let { container.downloads.downloadChapters(it) } } },
+                            onFromHere = { scope.launch { bookFor(details)?.let { container.downloads.downloadChapters(it, it.page) } } },
                             onRetry = { book?.let { container.downloads.retry(it.id) } },
                             onRemove = { book?.let { container.downloads.cancel(it.id); container.downloads.remove(it) } },
                             autoDownload = book?.autoDownload,
