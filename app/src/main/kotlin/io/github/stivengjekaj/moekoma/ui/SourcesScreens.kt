@@ -263,9 +263,14 @@ fun EditSourcesScreen(container: AppContainer, onBack: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton("Save", {
-                    val list = container.sources.save(draft)
-                    draft = SourceList.format(list)
-                    saved = "Saved ${list.size} source" + if (list.size == 1) "." else "s."
+                    try {
+                        val list = container.sources.save(draft)
+                        draft = SourceList.format(list)
+                        saved = "Saved ${list.size} source" + if (list.size == 1) "." else "s."
+                    } catch (e: java.io.IOException) {
+                        saved = null
+                        container.model.fault.value = e.message
+                    }
                 })
                 TextButton(onClick = { clipboard.getText()?.text?.let { draft = it } }) { Text("Paste", color = palette.accent) }
             }

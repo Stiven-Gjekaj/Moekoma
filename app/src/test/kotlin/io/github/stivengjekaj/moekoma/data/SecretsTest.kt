@@ -89,7 +89,6 @@ class SecretsTest {
         assertThrows(IOException::class.java) { secrets.setSecret("source.a", "tea") }
         secrets.setSecret("source.a", null)
         val source = UUID.randomUUID()
-        secrets.setPassword(source, "tea")
-        assertEquals("tea", secrets.password(source))
+        assertThrows(IOException::class.java) { secrets.setPassword(source, "tea") }
     }
 }

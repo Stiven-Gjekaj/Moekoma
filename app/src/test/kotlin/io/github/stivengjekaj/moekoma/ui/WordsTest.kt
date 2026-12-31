@@ -29,7 +29,8 @@ class WordsTest {
             "1 new book", "2 new books", "3 did not import", "Moekoma cannot open Books, Comics", "Look again",
             "4 series came into the library.", "These series come in when their source installs: en.tea (3).",
             "The book was not shared: No space", "The book was not downloaded: No network", "The library was not saved: No space",
-            "The file cannot be read or saved: No space", "tea.epub cannot be opened.",
+            "The file cannot be read or saved: No space",
+            "The source list was not saved, because the device did not keep a password. Try again.", "tea.epub cannot be opened.",
         )
         assertEquals(emptyList<String>(), texts.filter { tr(it) == it })
     }

@@ -699,14 +699,17 @@ class Sources(
     /** Puts the new chapters of an answer of the source into the book. It gives the number of new chapters. */
     suspend fun merge(details: OnlineDetails, book: Book): Int = withContext(Dispatchers.IO) { merging.withLock { addChapters(details, book) } }
 
-    private fun addChapters(details: OnlineDetails, book: Book): Int {
+    private suspend fun addChapters(details: OnlineDetails, book: Book): Int {
         val origin = book.origin ?: return 0
         if (!comesFrom(book, origin)) return 0
         val folder = model.folder(book)
         val old = Novel.load(folder)
         val (novel, added, places) = old.merge(details.chapters)
-        if (novel != old) novel.save(folder)
-        if (added.isNotEmpty()) {
+        if (added.isEmpty()) {
+            if (novel != old) novel.save(folder)
+            return 0
+        }
+        model.changeChapters(book, old, novel) {
             // A new chapter can come between two old ones. Then the places in the chapters after it move.
             onChaptersMoved(book.id, places)
             model.change { library ->
@@ -714,8 +717,8 @@ class Sources(
                 library.moveChapters(book.id, places).update(book.id) { it.copy(pageCount = novel.chapters.size, finished = false) }
                     .record(added.map { it to novel.chapters[it].title }, book.id, waits = waits)
             }
-            downloadWaitingChapters()
         }
+        downloadWaitingChapters()
         return added.size
     }
 
@@ -726,7 +729,7 @@ class Sources(
      */
     suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) { merging.withLock { replaceChapters(book, to, details) } }
 
-    private fun replaceChapters(book: Book, to: InstalledSource, details: OnlineDetails): Book {
+    private suspend fun replaceChapters(book: Book, to: InstalledSource, details: OnlineDetails): Book {
         // A move to a source with no chapters loses the place of the user.
         if (details.chapters.isEmpty()) throw IOException("The book has no chapters.")
         val folder = model.folder(book)
@@ -736,17 +739,18 @@ class Sources(
         ).merge(details.chapters)
         File(folder, "chapters").deleteRecursively()
         File(folder, "chapters").mkdirs()
-        fresh.save(folder)
         val places = ChapterGroups.places(old?.chapters.orEmpty().map { it.title.orEmpty() }, fresh.chapters.map { it.title.orEmpty() })
-        model.change { library ->
-            library.changeSource(book.id, places).update(book.id) { moved ->
-                val page = if (moved.lastRead == null) 0 else moved.page.coerceIn(0, fresh.chapters.lastIndex)
-                // A finished book stays finished when the new source has no chapter after the last one of the user.
-                val finished = moved.finished && page == fresh.chapters.lastIndex
-                moved.copy(
-                    origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size,
-                    page = page, finished = finished, position = if (finished) moved.position else 0.0,
-                )
+        model.changeChapters(book, old, fresh) {
+            model.change { library ->
+                library.changeSource(book.id, places).update(book.id) { moved ->
+                    val page = if (moved.lastRead == null) 0 else moved.page.coerceIn(0, fresh.chapters.lastIndex)
+                    // A finished book stays finished when the new source has no chapter after the last one of the user.
+                    val finished = moved.finished && page == fresh.chapters.lastIndex
+                    moved.copy(
+                        origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size,
+                        page = page, finished = finished, position = if (finished) moved.position else 0.0,
+                    )
+                }
             }
         }
         return model.library.value.books.first { it.id == book.id }

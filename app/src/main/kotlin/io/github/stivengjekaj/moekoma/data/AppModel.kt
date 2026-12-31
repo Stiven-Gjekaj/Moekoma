@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import me.zhanghai.android.libarchive.ArchiveException
 import java.io.File
 import java.util.UUID
@@ -91,6 +92,7 @@ class AppModel(
     init {
         try {
             state.value = LibraryStore.load(libraryFile)
+            state.value.books.filter { it.origin != null }.forEach(::finishChapters)
         } catch (e: NewerFormException) {
             lockedState.value = true
             fault.value = "A newer version of Moekoma wrote this library. Update the app to open it. Moekoma does not change the file."
@@ -143,6 +145,39 @@ class AppModel(
         plan
     }
 
+    /** The chapters of a book before a change, with the parts of the book that tell if the library has the change. */
+    @Serializable
+    private data class OldChapters(val origin: BookOrigin?, val pageCount: Int, val novel: Novel)
+
+    private fun oldChapters(folder: File) = File(folder, "novel.old.json")
+
+    /**
+     * Writes new chapters of a book, and [change] puts the places of the user into the library. The two are in two files,
+     * so the old chapters stay next to the new ones until the library is on the disk. A stop between the two then leaves
+     * the old places with the old chapters. [change] must give the book another origin or another number of chapters.
+     */
+    internal suspend fun changeChapters(book: Book, old: Novel?, new: Novel, change: () -> Unit) {
+        val folder = folder(book)
+        val now = state.value.book(book.id) ?: book
+        if (old != null) oldChapters(folder).writeText(LibraryStore.json.encodeToString(OldChapters.serializer(), OldChapters(now.origin, now.pageCount, old)))
+        new.save(folder)
+        change()
+        flush()?.join()
+        oldChapters(folder).delete()
+    }
+
+    /** Ends a change of the chapters that a stop of the app cut. The old chapters come back when the library is still the old one. */
+    private fun finishChapters(book: Book) {
+        val file = oldChapters(folder(book))
+        if (!file.isFile) return
+        runCatching {
+            // A file that does not load is from a stop before the new chapters.
+            val old = runCatching { LibraryStore.json.decodeFromString(OldChapters.serializer(), file.readText()) }.getOrNull()
+            if (old != null && old.origin == book.origin && old.pageCount == book.pageCount) old.novel.save(folder(book))
+            file.delete()
+        }
+    }
+
     /**
      * Writes the chapters into the folder of a book, in the place of the chapters that are there. The file of a chapter
      * stays only when the old chapters have the same chapter at the same path. With [sameSource] false, no file stays,
@@ -155,6 +190,7 @@ class AppModel(
         // The chapter of a comic is a folder, with the name of the path and no extension.
         val kept = novel.chapters.filter { it.remote != null && remotes[it.path] == it.remote }.map { File(it.path).nameWithoutExtension }.toSet()
         files.listFiles().orEmpty().filter { it.nameWithoutExtension !in kept }.forEach { it.deleteRecursively() }
+        oldChapters(folder).delete()
         novel.save(folder)
     }
 
@@ -344,14 +380,22 @@ class AppModel(
 
     /**
      * Replaces the source list with the text of the paste box. A password goes to the encrypted store.
-     * A line with a user name and no password keeps the password that the store has.
+     * A line with a user name and no password keeps the password that the store has. When the device refuses a password,
+     * it throws, and the old list and its passwords stay.
      */
     fun saveSources(text: String): List<SourceLink> {
         val old = state.value.sources
         val lines = SourceList.parse(text, old)
         val kept = lines.map { it.link.id }.toSet()
+        val passwords = lines.mapNotNull { line -> line.password?.let { line.link.id to it } }
+        val before = passwords.map { (id, _) -> id to secrets.password(id) }
+        try {
+            for ((id, password) in passwords) secrets.setPassword(id, password)
+        } catch (e: Exception) {
+            for ((id, password) in before) runCatching { secrets.setPassword(id, password) }
+            throw java.io.IOException("The source list was not saved, because the device did not keep a password. Try again.", e)
+        }
         for (link in old) if (link.id !in kept) secrets.setPassword(link.id, null)
-        for (line in lines) line.password?.let { secrets.setPassword(line.link.id, it) }
         change { library -> library.copy(sources = lines.map { it.link }, installed = library.installed.filter { it.list in kept }) }
         return lines.map { it.link }
     }
