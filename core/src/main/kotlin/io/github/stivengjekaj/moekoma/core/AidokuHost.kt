@@ -378,6 +378,8 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
     // The network, which blocks the thread of the source
 
     internal fun send(request: Request): Int {
+        // A request that fails does not keep the answer of an older send.
+        request.response = null
         val url = request.url ?: return -4
         val response = waiting {
             withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {

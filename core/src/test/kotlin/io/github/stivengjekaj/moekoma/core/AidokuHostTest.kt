@@ -147,4 +147,28 @@ class AidokuHostTest {
         assertEquals(-10, withTimeout(10_000) { host.run { invoke("go")[0].toInt() } })
         host.close()
     }
+
+    @Test fun forgetsTheAnswerOfAnOlderSend() = runBlocking {
+        var sent = 0
+        val host = small("""
+            (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+            (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+            (import "net" "send" (func ${'$'}send (param i32) (result i32)))
+            (import "net" "get_status_code" (func ${'$'}status (param i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "https://x.test/i")
+            (func (export "go") (result i32) (local ${'$'}request i32)
+              (local.set ${'$'}request (call ${'$'}init (i32.const 0)))
+              (drop (call ${'$'}url (local.get ${'$'}request) (i32.const 16) (i32.const 16)))
+              (drop (call ${'$'}send (local.get ${'$'}request)))
+              (drop (call ${'$'}send (local.get ${'$'}request)))
+              (call ${'$'}status (local.get ${'$'}request)))
+        """, { request ->
+            sent += 1
+            if (sent > 1) throw java.io.IOException("No network")
+            HttpResponse(200, request.url, emptyMap(), ByteArray(0))
+        })
+        assertEquals(-8, host.run { invoke("go")[0].toInt() })
+        host.close()
+    }
 }
