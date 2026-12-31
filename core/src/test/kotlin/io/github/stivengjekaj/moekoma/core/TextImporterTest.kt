@@ -154,4 +154,48 @@ class TextImporterTest {
             assertThrows(NovelException.NoChapters::class.java) { importFile("e.txt", text.toByteArray()) }
         }
     }
+
+    @Test fun keepsALineOfProseInItsChapter() {
+        val lines = listOf(
+            // These lines are from "Pride and Prejudice", which is in the public domain.
+            "book; and perhaps the vulgar verdict (if indeed a fondness for Miss",
+            "book, he was regardless of time; and on the present occasion he had a",
+            "book! When I have a house of my own, I shall be miserable if I have not",
+            "part.",
+            "part of our youth was passed together: inmates of the same house,",
+            "part of the world where I had hoped to pass myself off with some degree",
+            "part of London they were. The particulars I reserve till we meet.",
+            // The other lines are not from a book. A number in letters is also a usual word.
+            "part of the crew, and he knew it.", "book a table for two.", "chapter in the life of the town.", "volume did not matter.",
+            "part I had in it was small.", "part I\u2019d play again.", "part. I went home.", "part no one saw.",
+            "part one of the plan went well.", "Part one, he said, was over.", "part one-half of it.",
+            "part twenty-one of us knew.", "Part Twenty-One of the plan.",
+            "book first, and pay later.", "book the first flight home.", "book the 9 o\u2019clock train.",
+        )
+        for (line in lines) {
+            val parts = TextImporter.split("Chapter 1\nText.\n$line\nChapter 2\nText.\n")
+            assertEquals(line, listOf("Chapter 1" to "Text.\n$line", "Chapter 2" to "Text.\n"), parts)
+        }
+    }
+
+    @Test fun findsARealHeading() {
+        val headings = listOf(
+            "Part One", "PART II", "Part 3: The Sea", "Book 2", "Volume 1", "Chapter Twelve", "Prologue", "Part 1 - Dawn", "Book the First",
+            "Chapter 12 the storm", "chapter 12, the storm", "Chapter 12a", "Chapter #8", "Volume.3", "Chapter No. 5", "Chapter \u2163",
+            "chap. 7", "Chapter the 2nd", "CHAPTER XLIV.", "CHAPTER XXIIII.", "Part IV The Return", "Part II: the return", "part i",
+            "Chapter Twenty-One: Rain", "Chapter Twenty-One Rain", "Chapter One Hundred and Five", "Chapter Zero", "CHAPTER THE LAST.",
+            "Book the Twenty-First", "Chapter One \u201CHome\u201D", "Chapter One 朝", "Chapter One\u2014home", "Chapter One - home",
+            "Chapter One - One night", "Chapter One\u2026", "Chapter Twenty\u2011One", "CHAPTER I, IN WHICH WE START", "Chapter One, The Sea",
+            "Epilogue of the story", "Side Story 2",
+        )
+        for (heading in headings) assertEquals(listOf(heading, "Chapter 99"), TextImporter.split("$heading\nText.\nChapter 99\nText.\n").map { it.first })
+    }
+
+    /** A pattern that goes back over its words many times needs a very long time for such a line. */
+    @Test(timeout = 20_000) fun readsADifficultLineFast() {
+        for (piece in listOf("one ", "one-", "one and ", "mmmccc", "i", " ", "- ", "no. ", "the ")) {
+            val line = "chapter ${piece.repeat(90)}".take(89) + "~"
+            assertEquals(2, TextImporter.split("Chapter 1\n" + "$line\n".repeat(200) + "Chapter 2\nText.\n").size)
+        }
+    }
 }
