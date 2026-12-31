@@ -10,6 +10,7 @@
 _Your files and the sources of the community, in one warm app, on a phone, a tablet, or an e-ink reader_
 
 <p align="center">
+  <a href="https://github.com/Stiven-Gjekaj/Moekoma/releases"><img src="https://img.shields.io/github/downloads/Stiven-Gjekaj/Moekoma/total?style=for-the-badge&label=downloads&labelColor=17130F&color=3DD68C&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-17130F?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0 or newer"/>
   <img src="https://img.shields.io/badge/Kotlin-Compose-17130F?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose"/>
 </p>

@@ -10,6 +10,7 @@
 _你的文件与社区来源，汇于一款温暖的应用，适用于手机、平板与 E-ink 阅读器_
 
 <p align="center">
+  <a href="https://github.com/Stiven-Gjekaj/Moekoma/releases"><img src="https://img.shields.io/github/downloads/Stiven-Gjekaj/Moekoma/total?style=for-the-badge&label=downloads&labelColor=17130F&color=3DD68C&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-17130F?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0 或更新版本"/>
   <img src="https://img.shields.io/badge/Kotlin-Compose-17130F?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 与 Jetpack Compose"/>
 </p>
