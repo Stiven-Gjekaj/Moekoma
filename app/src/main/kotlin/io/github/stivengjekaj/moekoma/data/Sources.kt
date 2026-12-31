@@ -441,6 +441,9 @@ class Sources(
         book
     }
 
+    /** False when the user moved the book to another source, or deleted it, while a source answered. The answer is then not about the book. */
+    private fun comesFrom(book: Book, origin: BookOrigin) = model.library.value.book(book.id)?.origin == origin
+
     /** Gets each book with new chapters and the index of its first new chapter, such as for the downloads of new chapters. */
     var onNewChapters: (Book, Int) -> Unit = { _, _ -> }
 
@@ -449,6 +452,7 @@ class Sources(
         val source = installed(book) ?: return@withContext 0
         val origin = book.origin ?: return@withContext 0
         val details = load(source).details(OnlineSeries(origin.series, book.title))
+        if (!comesFrom(book, origin)) return@withContext 0
         val folder = model.folder(book)
         val (novel, added) = Novel.load(folder).merge(details.chapters)
         if (added > 0) {
@@ -533,6 +537,7 @@ class Sources(
         val html = (content as? ChapterContent.Html)?.html ?: throw IOException("The source gave images for this chapter, not text.")
         val heading = chapter.title?.let { "<h2>${Xhtml.escape(it)}</h2>\n" }.orEmpty()
         val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>${Xhtml.escape(chapter.title.orEmpty())}</title></head><body>\n$heading$html\n</body></html>"
+        if (!comesFrom(book, origin)) throw IOException("The book has another source now. Open the chapter again.")
         file.parentFile?.mkdirs()
         val part = File(file.path + ".part")
         part.writeText(page)
