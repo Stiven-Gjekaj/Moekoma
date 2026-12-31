@@ -101,7 +101,15 @@ class NovelReaderUiTest {
         return result
     }
 
-    private fun place() = js("(function () { return window.scrollY / Math.max(document.documentElement.scrollHeight - window.innerHeight, 1); })()").toDouble()
+    private fun place(): Double {
+        // A web view between two pages has no document, and then the script gives null.
+        var place: Double? = null
+        compose.waitUntil(10_000) {
+            place = js("(function () { return window.scrollY / Math.max(document.documentElement.scrollHeight - window.innerHeight, 1); })()").toDoubleOrNull()
+            place != null
+        }
+        return place!!
+    }
 
     private fun waitPage() {
         compose.waitUntil(15_000) { compose.runOnUiThread { find(compose.activity.window.decorView)?.let { it.progress == 100 && it.alpha == 1f } == true } }
