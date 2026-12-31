@@ -87,8 +87,28 @@ class ChapterControl {
                 return { node: f.nodes[low], offset: Math.min(offset - f.starts[low], f.nodes[low].nodeValue.length) };
               }
               function range(f, start, end) {
-                const a = locate(f, start), b = locate(f, Math.max(end, start));
-                const r = document.createRange(); r.setStart(a.node, a.offset); r.setEnd(b.node, b.offset); return r;
+                const a = locate(f, start), b = locate(f, Math.max(end - 1, start));
+                const r = document.createRange(); r.setStart(a.node, a.offset); r.setEnd(b.node, b.offset + 1); return r;
+              }
+              // The text with no white space and no soft hyphens, and the offset of each unit in the full text.
+              // The words of two paragraphs have line breaks between them, and the text of the page can have none there.
+              function dense(text) {
+                let words = ''; const at = [];
+                for (let i = 0; i < text.length; i++) if (!/[\s\u00ad]/.test(text[i])) { words += text[i]; at.push(i); }
+                return { words, at };
+              }
+              // Small letters, with the same number of units.
+              function small(text) {
+                const all = text.toLowerCase();
+                return all.length === text.length ? all : Array.from(text, (c) => c.toLowerCase().length === c.length ? c.toLowerCase() : c).join('');
+              }
+              // The range of the words in the page, or null. The same letters come before large and small letters that are not the same.
+              function seek(f, text) {
+                const page = f.dense || (f.dense = dense(f.text)), words = dense(String(text)).words;
+                if (!words) return null;
+                let at = page.words.indexOf(words);
+                if (at < 0) at = small(page.words).indexOf(small(words));
+                return at < 0 ? null : range(f, page.at[at], page.at[at + words.length - 1] + 1);
               }
               // A chapter with vertical lines scrolls from side to side. With "vertical-rl" it starts at the right,
               // and its scroll goes from 0 down.
@@ -113,10 +133,8 @@ class ChapterControl {
                 place() { return axis().max > 0 ? part() : 1; },
                 // Goes to a ChapterPlace.
                 go(place) {
-                  if (place.words) {
-                    const f = flat(), at = f.text.toLowerCase().indexOf(place.words.toLowerCase());
-                    if (at >= 0) { const r = range(f, at, at + place.words.length); CSS.highlights.set('moekoma-find', new Highlight(r)); show(r); return; }
-                  }
+                  const words = place.words && seek(flat(), place.words);
+                  if (words) { CSS.highlights.set('moekoma-find', new Highlight(words)); show(words); return; }
                   const element = place.element && (document.getElementById(place.element) || document.getElementsByName(place.element)[0]);
                   if (element && element.getClientRects().length) { show(element); return; }
                   if (place.part != null) goToPart(place.part);
@@ -156,7 +174,7 @@ class ChapterControl {
                 clear(name) { CSS.highlights.delete(name); },
                 marks(texts) {
                   const f = flat(); const h = new Highlight();
-                  for (const t of texts) { const at = f.text.indexOf(t); if (at >= 0) h.add(range(f, at, at + t.length)); }
+                  for (const t of texts) { const r = seek(f, t); if (r) h.add(r); }
                   CSS.highlights.set('moekoma-marks', h);
                 },
                 selection() { return String(window.getSelection() || '').trim(); },

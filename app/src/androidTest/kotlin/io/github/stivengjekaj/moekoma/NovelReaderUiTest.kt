@@ -248,6 +248,20 @@ class NovelReaderUiTest {
         assertFalse("The fault of the stopped download shows for the next chapter.", shown)
     }
 
+    @Test fun aResultWithAnAccentShowsInThePage() {
+        val book = novel(long("One"), long("Two").replace("paragraph 140.", "caf\u00e9 140."))
+        compose.setContent { MoekomaRoot(container) }
+        compose.onNodeWithText("Dawn Tea").performClick()
+        waitPage()
+        compose.onNodeWithContentDescription("Search the book").performClick()
+        compose.onNodeWithText("Words in the book").let { it.performTextInput("cafe") }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("140", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("140", substring = true).performClick()
+        compose.waitUntil(5_000) { now(book).page == 1 }
+        waitPage()
+        assertTrue("The page stays at ${place()}.", place() > 0.5)
+    }
+
     @Test fun twoQuickKeysAtTheEndDoNotSkipAChapter() {
         val book = novel(long("One"), long("Two"), long("Three"))
         show(book)
