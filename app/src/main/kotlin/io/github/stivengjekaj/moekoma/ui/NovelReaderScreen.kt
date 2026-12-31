@@ -143,7 +143,14 @@ fun NovelReaderScreen(
     val speaker = remember { Speaker(context) }
     // True while the speech goes on into the next chapter.
     var speakNext by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            speaker.shutdown()
+            // The engine of the speech keeps the speaker, and these calls keep the reader.
+            speaker.onSentence = {}
+            speaker.onEnd = {}
+        }
+    }
     // The place that the page reported last, for a bookmark and a highlight.
     var place by remember { mutableStateOf(book.position) }
     /** Before the page is ready, it has no sentences. Then the speech starts when the page is ready. */
@@ -535,6 +542,10 @@ private fun ChapterView(
                 style(web, keepPlace = true)
             }
             web.setTag(R.id.moekoma_css, css)
+        },
+        onRelease = { web ->
+            if (control.view === web) control.view = null
+            web.destroy()
         },
     )
 }
