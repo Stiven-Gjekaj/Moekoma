@@ -120,7 +120,7 @@ class LnReaderPlugin private constructor(
         val genres = novel["genres"].content().orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         return OnlineDetails(
             series = OnlineSeries(series.id, novel["name"].content() ?: series.title, cover(novel["cover"].content()) ?: series.cover),
-            author = novel["author"].content()?.ifBlank { null }, summary = novel["summary"].content()?.trim()?.ifEmpty { null },
+            author = novel["author"].content()?.ifBlank { null }, summary = novel["summary"].content().nonEmpty(),
             status = novel["status"].content()?.ifBlank { null }, genres = genres,
             chapters = chapters.mapIndexedNotNull { index, chapter ->
                 val path = chapter["path"].content() ?: return@mapIndexedNotNull null

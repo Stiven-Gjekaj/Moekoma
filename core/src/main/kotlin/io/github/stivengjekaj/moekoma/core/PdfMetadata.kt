@@ -39,7 +39,7 @@ object PdfMetadata {
             // dictionary has no /Parent, so a /Title in such an object is not the title of the book.
             if (value != null && !hasParent(text, at)) found = value
         }
-        return found?.trim()?.ifEmpty { null }
+        return found.nonEmpty()
     }
 
     /** True when the object that holds the key at [at] also has the key /Parent. */

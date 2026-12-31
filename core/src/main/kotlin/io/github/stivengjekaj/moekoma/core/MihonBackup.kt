@@ -116,13 +116,13 @@ object MihonBackup {
             Entry(
                 source = manga.source.toString(), sourceName = names[manga.source] ?: manga.source.toString(), url = manga.url, title = manga.title,
                 author = listOfNotNull(manga.author, manga.artist).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { null },
-                summary = manga.description?.trim()?.ifEmpty { null }, genres = manga.genre, cover = manga.thumbnailUrl?.ifEmpty { null },
+                summary = manga.description.nonEmpty(), genres = manga.genre, cover = manga.thumbnailUrl?.ifEmpty { null },
                 chapters = chapters.map { chapter ->
                     OnlineChapter(
                         id = chapter.url, title = chapter.name.trim().ifEmpty { "Chapter" },
                         number = chapter.chapterNumber.takeIf { it >= 0f }?.toString()?.toDouble(),
                         date = chapter.dateUpload.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() },
-                        group = chapter.scanlator?.trim()?.ifEmpty { null },
+                        group = chapter.scanlator.nonEmpty(),
                     )
                 },
                 read = chapters.indices.filter { chapters[it].url in read }.toSet(),
