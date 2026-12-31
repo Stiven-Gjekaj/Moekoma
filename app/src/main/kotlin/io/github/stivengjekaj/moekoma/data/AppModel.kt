@@ -28,6 +28,7 @@ import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.core.SourceList
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.CoroutineScope
@@ -325,12 +326,15 @@ class AppModel(
 
     /**
      * The headers of a request to a source: the user name and the password of its line.
-     * The password goes only to the host of the source. A link to another host gets no password.
+     * The password goes only to the scheme, the host, and the port of the source. A server that moves from HTTP to HTTPS,
+     * each on its usual port, gets it too.
      */
     fun headers(url: String, source: SourceLink?): Map<String, String> {
         val user = source?.username?.ifEmpty { null } ?: return emptyMap()
-        val host = runCatching { java.net.URI(url).host }.getOrNull()
-        if (host == null || host != source.host) return emptyMap()
+        val to = url.toHttpUrlOrNull() ?: return emptyMap()
+        val home = source.url.toHttpUrlOrNull() ?: return emptyMap()
+        val moved = !home.isHttps && to.isHttps && home.port == 80 && to.port == 443
+        if (to.host != home.host || !moved && (to.scheme != home.scheme || to.port != home.port)) return emptyMap()
         return mapOf("Authorization" to Credentials.basic(user, secrets.password(source.id) ?: ""))
     }
 

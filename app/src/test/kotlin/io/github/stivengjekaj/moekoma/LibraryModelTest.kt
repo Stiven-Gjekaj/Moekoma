@@ -11,6 +11,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.LibraryStore
+import io.github.stivengjekaj.moekoma.core.SourceLink
 import java.io.File
 import java.time.Duration
 import kotlin.concurrent.thread
@@ -95,6 +96,23 @@ class LibraryModelTest : ModelTest() {
         settle("a message") { model.fault.value != null }
         assertFalse(model.fault.value!!, "archive" in model.fault.value!!)
         assertTrue(model.fault.value!!, "gone.txt" in model.fault.value!!)
+    }
+
+    @Test fun thePasswordGoesOnlyToTheServerOfItsSource() {
+        fun sent(to: String, source: String): Boolean {
+            val link = SourceLink(url = source, username = "mina")
+            return model.headers(to, link).isNotEmpty()
+        }
+        assertTrue(sent("https://home.test/a", "https://home.test/list"))
+        assertTrue(sent("https://HOME.test:443/a", "https://home.test/list"))
+        assertTrue(sent("http://home.test:8080/a", "http://home.test:8080/list"))
+        // A server can move from HTTP to HTTPS, each on its usual port.
+        assertTrue(sent("https://home.test/a", "http://home.test/list"))
+        assertFalse(sent("http://home.test/a", "https://home.test/list"))
+        assertFalse(sent("https://home.test:4567/a", "https://home.test/list"))
+        assertFalse(sent("https://home.test:8443/a", "http://home.test:8080/list"))
+        assertFalse(sent("https://other.test/a", "https://home.test/list"))
+        assertFalse(sent("not a url", "https://home.test/list"))
     }
 
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
