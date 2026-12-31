@@ -23,10 +23,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +42,10 @@ import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.OptionValue
 import io.github.stivengjekaj.moekoma.core.SourceOption
+import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** One filter or setting of a source, in the form of its kind. */
@@ -172,21 +175,36 @@ fun FilterSheet(options: List<SourceOption>, applied: Map<String, OptionValue>, 
 @Composable
 fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
     var options by remember { mutableStateOf<List<SourceOption>?>(null) }
     var values by remember { mutableStateOf<Map<String, OptionValue>>(emptyMap()) }
     var asForm by remember { mutableStateOf(false) }
-    LaunchedEffect(installed.id) {
-        val source = runCatching { container.sources.load(installed) }.getOrNull()
-        asForm = runCatching { source?.hasSettingsForm() == true }.getOrDefault(false)
-        options = source?.settingOptions().orEmpty()
-        values = source?.settingValues().orEmpty()
+    var fault by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(installed.id, attempt, passes) {
+        if (options != null) return@LaunchedEffect
+        fault = null
+        try {
+            val source = container.sources.load(installed)
+            asForm = source.hasSettingsForm()
+            if (asForm) return@LaunchedEffect
+            val found = source.settingOptions()
+            values = source.settingValues()
+            options = found
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+        }
     }
     // A source with a settings form shows the form, with its groups, pages, and sign-ins.
     if (asForm) return SourceFormScreen(container, installed, ROOT_FORM, "${installed.info.name} settings", open, onBack)
     SubScreen("${installed.info.name} settings", onBack) {
         val list = options
-        if (list == null) {
+        val text = fault
+        if (text != null) {
+            EmptyArt("The source did not answer", text) { PillButton("Try again", { attempt++ }) }
+        } else if (list == null) {
             CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(32.dp))
         } else if (list.isEmpty()) {
             EmptyArt("No settings", "This source has no settings.")
@@ -195,7 +213,8 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
                 items(list) { option ->
                     OptionEditor(option, values[option.id] ?: option.initial) { value ->
                         values = values + (option.id to value)
-                        scope.launch { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
+                        // The change goes to the source also when the user leaves the screen.
+                        container.scope.launch { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
                     }
                 }
                 item {
