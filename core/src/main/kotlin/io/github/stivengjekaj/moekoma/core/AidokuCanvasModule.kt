@@ -34,6 +34,7 @@ internal fun AidokuHost.installCanvas(define: Define) {
     fun color(a: LongArray, from: Int) = AidokuColor(float(a[from]), float(a[from + 1]), float(a[from + 2]), float(a[from + 3]))
 
     define("canvas", "new_context", listOf(f32, f32), listOf(i32)) { a ->
+        if (float(a[0]).isNaN() || float(a[1]).isNaN()) return@define result(-6)
         val width = float(a[0]).roundToInt()
         val height = float(a[1]).roundToInt()
         if (width !in 1..16_384 || height !in 1..16_384) return@define result(-6)

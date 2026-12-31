@@ -203,4 +203,11 @@ class AidokuHostTest {
         assertEquals(0, host.run { call("go") }.size)
         host.close()
     }
+
+    @Test fun refusesACanvasWithASizeThatIsNotANumber() = runBlocking {
+        val host = small("""(import "canvas" "new_context" (func ${'$'}canvas (param f32 f32) (result i32))) (memory (export "memory") 1)
+            (func (export "go") (result i32) (call ${'$'}canvas (f32.const nan) (f32.const 4)))""")
+        assertEquals(-6, host.run { invoke("go")[0].toInt() })
+        host.close()
+    }
 }
