@@ -163,6 +163,15 @@ object Opds {
         return runCatching { URI(base).resolve(URI(href.replace(" ", "%20"))).toString() }.getOrNull() ?: absolute(href, base)
     }
 
+    /**
+     * Puts the links that give the full book for free before the links to buy or to borrow it. Each link comes with its
+     * relations. A sample is not the book, so it is not here.
+     */
+    private fun books(links: List<Pair<String, OpdsPublication.Acquisition>>): List<OpdsPublication.Acquisition> {
+        fun has(relations: String, vararg kinds: String) = kinds.any { "acquisition/$it" in relations }
+        return links.filterNot { has(it.first, "sample", "preview") }.sortedBy { has(it.first, "buy", "borrow", "subscribe") }.map { it.second }
+    }
+
     // OPDS 1.2
 
     private fun parseAtom(data: ByteArray, base: String): OpdsFeed {
@@ -183,7 +192,7 @@ object Opds {
         val publications = mutableListOf<OpdsPublication>()
         for (entry in root.children("entry")) {
             val title = entry.child("title")?.allText.nonEmpty() ?: "Untitled"
-            val acquisitions = mutableListOf<OpdsPublication.Acquisition>()
+            val acquisitions = mutableListOf<Pair<String, OpdsPublication.Acquisition>>()
             var image: String? = null
             var thumbnail: String? = null
             var stream: OpdsPublication.Stream? = null
@@ -192,7 +201,7 @@ object Opds {
                 val rel = item["rel"] ?: ""
                 val type = item["type"] ?: ""
                 when {
-                    "opds-spec.org/acquisition" in rel -> resolve(item["href"], base)?.let { acquisitions += OpdsPublication.Acquisition(it, type) }
+                    "opds-spec.org/acquisition" in rel -> resolve(item["href"], base)?.let { acquisitions += rel to OpdsPublication.Acquisition(it, type) }
                     rel == "http://opds-spec.org/image" -> image = resolve(item["href"], base)
                     rel == "http://opds-spec.org/image/thumbnail" -> thumbnail = resolve(item["href"], base)
                     rel == STREAM_REL && item["href"] != null ->
@@ -212,7 +221,7 @@ object Opds {
             val summary = (entry.child("summary") ?: entry.child("content"))?.allText.nonEmpty()?.let(EpubImporter::stripTags)
             publications += OpdsPublication(
                 id = entry.child("id")?.allText.nonEmpty() ?: title, title = title, author = author, summary = summary,
-                image = thumbnail ?: image, acquisitions = acquisitions, stream = stream,
+                image = thumbnail ?: image, acquisitions = books(acquisitions), stream = stream,
             )
         }
         return OpdsFeed(root.child("title")?.allText.nonEmpty() ?: "Catalog", navigation, publications, emptyList(), next, search)
@@ -241,13 +250,13 @@ object Opds {
                     is JsonArray -> value.mapNotNull { it.text() }.joinToString(" ")
                     else -> value.text() ?: ""
                 }
-                if ("acquisition" in rel) resolve(link["href"].text(), base)?.let { OpdsPublication.Acquisition(it, link["type"].text() ?: "") } else null
+                if ("acquisition" in rel) resolve(link["href"].text(), base)?.let { rel to OpdsPublication.Acquisition(it, link["type"].text() ?: "") } else null
             }
             OpdsPublication(
                 id = metadata["identifier"].text() ?: title, title = title, author = author,
                 summary = metadata["description"].text()?.let(EpubImporter::stripTags),
                 image = item["images"].objects().firstOrNull()?.let { resolve(it["href"].text(), base) },
-                acquisitions = acquisitions,
+                acquisitions = books(acquisitions),
             )
         }
         val metadata = root["metadata"] as? JsonObject
