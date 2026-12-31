@@ -1,5 +1,7 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -85,5 +87,19 @@ class OnlineSeriesScreenTest : ScreenTest() {
         waitFor("the new chapter") { container.model.library.value.book(book.id)!!.pageCount == 2 }
         rest(500)
         assertEquals(1, calls.get())
+    }
+
+    @Test fun theMarkOfThePlaceIsAtTheChapterThatTheUserReads() {
+        val source = FakeSource("a")
+        val made = install(source)
+        source.onDetails = { OnlineDetails(it, chapters = chapters("c0", "c1", "c2", "c3")) }
+        // The book gets the new first chapter at its end.
+        val book = runBlocking { container.sources.add(OnlineDetails(series, chapters = chapters("c1", "c2", "c3")), made, true) }
+        container.model.update(book.id) { it.read(chapter = 1, position = 0.5) }
+        show { OnlineSeriesScreen(container, route(made.id), {}, {}) }
+        waitFor("the chapters") { has("4 chapters") }
+        rest(500)
+        val row = rule.onNode(hasContentDescription("You read here")).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
+        assertTrue("$row", "Chapter 2" in row)
     }
 }

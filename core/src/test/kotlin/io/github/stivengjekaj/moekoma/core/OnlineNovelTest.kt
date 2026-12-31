@@ -14,4 +14,15 @@ class OnlineNovelTest {
         assertEquals(listOf("c/1", "c/2", "c/3"), second.chapters.map { it.remote })
         assertEquals(Novel.Chapter("Three", "chapters/00003.html", "c/3"), second.chapters[2])
     }
+
+    @Test fun findsThePlaceOfAChapterInTheListOfTheSource() {
+        fun online(vararg ids: String) = ids.map { OnlineChapter(it, it) }
+        val (novel, _) = Novel("Dawn", chapters = emptyList()).merge(online("a", "b", "c", "d"))
+        assertEquals(2, novel.index(1, online("new", "a", "b", "c", "d")))
+        // The source removed "b" and "c", so the next chapter that it has is "d".
+        assertEquals(1, novel.index(1, online("a", "d")))
+        assertEquals(0, novel.index(3, online("a")))
+        assertEquals(null, novel.index(1, emptyList()))
+        assertEquals(null, novel.index(9, online("a")))
+    }
 }

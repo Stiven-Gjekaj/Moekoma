@@ -297,6 +297,18 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
         }
     }
 
+    // The place of each chapter of the source in the book. A row finds its place with no search.
+    val places = remember(book?.id, book?.pageCount, book?.origin) {
+        val made = mutableMapOf<String, Int>()
+        book?.let { container.model.novel(it) }?.chapters?.forEachIndexed { index, chapter -> chapter.remote?.let { made.putIfAbsent(it, index) } }
+        made
+    }
+
+    /** The place in the list of the source of the chapter that the user reads. */
+    val current = remember(places, book?.page, book?.lastRead == null, details) {
+        if (book?.lastRead == null || details == null) null else container.model.novel(book)?.index(book.page, details.chapters)
+    }
+
     /** The place of a chapter of the source in the book, or null when the book does not have the chapter. */
     fun position(book: Book, details: OnlineDetails, index: Int): Int? =
         container.model.novel(book)?.chapters?.indexOfFirst { it.remote == details.chapters[index].id }?.takeIf { it >= 0 }
@@ -460,20 +472,20 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                             }
                         }
                     }
-                    val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || (position(book, details, index) ?: index) < book.page) }
-                    val isCurrent = { index: Int -> book != null && book.lastRead != null && book.page == index }
+                    val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || places[details.chapters[index].id].let { it != null && it < book.page }) }
+                    val isCurrent = { index: Int -> book != null && book.lastRead != null && book.page == places[details.chapters[index].id] }
                     if (shownVolumes != null) {
                         val order = if (newestFirst) shownVolumes.reversed() else shownVolumes
                         items(order, key = { "v:" + it.name }) { volume ->
                             VolumeCard(volume, newestFirst, details, isRead, isCurrent, onOpen = { open(it, details) }, onMarkRead = { markRead(it, details) }) {
                                 // The first chapter of the volume that the user did not read, or its first chapter.
-                                val start = if (book?.lastRead != null) volume.chapters.firstOrNull { it >= book.page } ?: volume.chapters[0] else volume.chapters[0]
+                                val start = if (book?.lastRead != null) volume.chapters.firstOrNull { (places[details.chapters[it].id] ?: -1) >= book.page } ?: volume.chapters[0] else volume.chapters[0]
                                 open(start, details)
                             }
                         }
                     } else {
                         if (ranges.isEmpty()) return@LazyColumn
-                        val defaultRange = if (book?.lastRead != null) ranges.indexOfFirst { book.page in it }.coerceAtLeast(0) else if (newestFirst) ranges.size - 1 else 0
+                        val defaultRange = if (book?.lastRead != null) ranges.indexOfFirst { current != null && current in it }.coerceAtLeast(0) else if (newestFirst) ranges.size - 1 else 0
                         val selected = (range ?: defaultRange).coerceIn(0, ranges.size - 1)
                         if (ranges.size > 1) item {
                             val order = if (newestFirst) ranges.indices.reversed().toList() else ranges.indices.toList()
@@ -483,7 +495,8 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                         items(shown, key = { "c:$it" }) { index ->
                             Card(padding = PaddingValues(0.dp)) {
                                 ChapterRow(details, index, isRead(index), isCurrent(index), { open(index, details) }, { markRead(index, details) }) {
-                                    val at = book?.let { position(it, details, index) } ?: return@ChapterRow
+                                    if (book == null) return@ChapterRow
+                                    val at = places[details.chapters[index].id] ?: return@ChapterRow
                                     DownloadMark(downloadState, book.id, at, at in downloaded)
                                 }
                             }
