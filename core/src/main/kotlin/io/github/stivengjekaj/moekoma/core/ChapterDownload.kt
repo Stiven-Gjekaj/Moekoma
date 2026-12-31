@@ -59,7 +59,7 @@ object ChapterDownload {
         count: Int, chapter: Novel.Chapter, book: File, fetch: suspend (Int) -> Page, progress: (Int, Int) -> Unit = { _, _ -> },
     ) {
         val folder = folder(chapter, book)
-        val staging = File(folder.parentFile, folder.name + ".part")
+        val staging = staging(chapter, book)
         staging.deleteRecursively()
         if (!staging.mkdirs()) throw java.io.IOException("The folder of the chapter cannot be made.")
         try {
@@ -93,8 +93,12 @@ object ChapterDownload {
         }
     }
 
-    /** Removes the pages of a chapter. */
+    /** Removes the pages of a chapter, also the pages of a download that did not finish. */
     fun remove(chapter: Novel.Chapter, book: File) {
         folder(chapter, book).deleteRecursively()
+        staging(chapter, book).deleteRecursively()
     }
+
+    /** The folder of the pages while the chapter downloads. */
+    private fun staging(chapter: Novel.Chapter, book: File): File = folder(chapter, book).let { File(it.parentFile, it.name + ".part") }
 }

@@ -70,4 +70,13 @@ class ChapterDownloadTest {
         assertFalse(ChapterDownload.isImage("<!DOCTYPE html>".toByteArray()))
         assertFalse(ChapterDownload.isImage(ByteArray(0)))
     }
+
+    @Test fun removesThePagesOfADownloadThatStoppedWithTheApp() {
+        val book = book()
+        val half = File(book, "chapters/00001.part").apply { mkdirs() }
+        File(half, "0001.png").writeBytes(png)
+        ChapterDownload.remove(chapter, book)
+        assertFalse(half.exists())
+        assertTrue(book.deleteRecursively())
+    }
 }
