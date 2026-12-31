@@ -5,7 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import io.github.stivengjekaj.moekoma.FakeSource
+import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.BookFormat
+import io.github.stivengjekaj.moekoma.core.SourceForm
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Locale
 
@@ -26,5 +35,28 @@ class WordsScreenTest : ScreenTest() {
         waitFor("the English word") { has("Settings") }
         rule.runOnUiThread { language = Locale.JAPAN }
         waitFor("the Japanese word", 3_000) { !has("Settings") }
+    }
+
+    /** TalkBack says what a tap does. These words are not on the screen. */
+    @Test fun theLabelsOfATapHaveTheWordsOfTheLanguage() {
+        container.model.change { it.copy(books = listOf(Book(title = "Tea", format = BookFormat.Novel, fileName = "f", pageCount = 5))) }
+        Words.use(container.app, Locale.JAPAN)
+        show { LibraryScreen(container.model, container.settings, container.sources, container.downloads) {} }
+        val book = SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+        waitFor("the book") { rule.onAllNodes(book).fetchSemanticsNodes().isNotEmpty() }
+        val actions = rule.onAllNodes(book).onFirst().fetchSemanticsNode().config
+        assertEquals(listOf("読む", "メニューを開く"), listOf(actions[SemanticsActions.OnClick].label, actions[SemanticsActions.OnLongClick].label))
+    }
+
+    @Test fun theButtonsOfANumberNameTheNumber() {
+        val row = SourceForm.Row("1", "stepperRow", "Pages", number = 3.0)
+        val made = install(object : FakeSource("a") {
+            override suspend fun settingsForm() = SourceForm("root", sections = listOf(SourceForm.Section("s", rows = listOf(row))))
+        })
+        Words.use(container.app, Locale.JAPAN)
+        show { SourceFormScreen(container, made, ROOT_FORM, "Settings", {}, {}) }
+        waitFor("the number") { has("Pages") }
+        rule.onNodeWithContentDescription("Pages を減らす").assertExists()
+        rule.onNodeWithContentDescription("Pages を増やす").assertExists()
     }
 }

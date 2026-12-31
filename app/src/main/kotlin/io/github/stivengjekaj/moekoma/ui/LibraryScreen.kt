@@ -219,7 +219,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             val updates = library.shownUpdates.size
             if (updates > 0 && query.isBlank()) {
                 wideItem {
-                    Card(Modifier.clickable(onClickLabel = "Open") { showingUpdates = true }.semantics(mergeDescendants = true) {}) {
+                    Card(Modifier.clickable(onClickLabel = tr("Open")) { showingUpdates = true }.semantics(mergeDescendants = true) {}) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.NewReleases, contentDescription = null, tint = palette.accent)
                             Column(Modifier.weight(1f)) {
@@ -234,7 +234,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             // The chapters that the user opened, the newest first.
             if (library.shownHistory.isNotEmpty() && query.isBlank()) {
                 wideItem {
-                    Card(Modifier.clickable(onClickLabel = "Open") { showingHistory = true }.semantics(mergeDescendants = true) {}) {
+                    Card(Modifier.clickable(onClickLabel = tr("Open")) { showingHistory = true }.semantics(mergeDescendants = true) {}) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.History, contentDescription = null, tint = palette.accent)
                             Text("History", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -394,7 +394,7 @@ private fun CategoryChips(categories: List<BookCategory>, chosen: UUID?, choose:
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.heightIn(min = 36.dp).clip(CircleShape).background(palette.surfaceHigh)
-                    .clickable(onClickLabel = if (categories.isEmpty()) label else "Edit the categories", onClick = edit).padding(horizontal = 12.dp),
+                    .clickable(onClickLabel = tr(if (categories.isEmpty()) label else "Edit the categories"), onClick = edit).padding(horizontal = 12.dp),
             ) {
                 Icon(if (categories.isEmpty()) Icons.Outlined.Add else Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
@@ -427,7 +427,7 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
     fun Item(title: String, icon: ImageVector, action: () -> Unit) =
         DropdownMenuItem(text = { Text(title) }, leadingIcon = { Icon(icon, null) }, onClick = { open = false; action() })
 
-    Box(Modifier.combinedClickable(onClickLabel = "Read", onLongClickLabel = "Open the menu", onLongClick = { open = true }) { onRead(book) }) {
+    Box(Modifier.combinedClickable(onClickLabel = tr("Read"), onLongClickLabel = tr("Open the menu"), onLongClick = { open = true }) { onRead(book) }) {
         content()
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Item("Read", Icons.AutoMirrored.Outlined.MenuBook) { onRead(book) }

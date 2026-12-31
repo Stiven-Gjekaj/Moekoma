@@ -715,8 +715,8 @@ private fun StyleSheet(style: TextStyle, onChange: (TextStyle) -> Unit) {
 private fun Stepper(label: String, value: String, onLess: () -> Unit, onMore: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        IconButton(onClick = onLess) { Icon(Icons.Outlined.Remove, contentDescription = tr("Less $label")) }
+        IconButton(onClick = onLess) { Icon(Icons.Outlined.Remove, contentDescription = tr("Less ${tr(label)}")) }
         Text(value, style = MaterialTheme.typography.titleSmall)
-        IconButton(onClick = onMore) { Icon(Icons.Outlined.Add, contentDescription = tr("More $label")) }
+        IconButton(onClick = onMore) { Icon(Icons.Outlined.Add, contentDescription = tr("More ${tr(label)}")) }
     }
 }

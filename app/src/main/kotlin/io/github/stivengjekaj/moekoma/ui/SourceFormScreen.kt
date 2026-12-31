@@ -258,11 +258,11 @@ private fun StepperRow(row: SourceForm.Row, enabled: Boolean, change: (Double) -
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         IconButton(onClick = { change(value - step) }, enabled = enabled && value - step >= (row.minimum ?: Double.NEGATIVE_INFINITY)) {
-            Icon(Icons.Outlined.Remove, contentDescription = tr("Less"))
+            Icon(Icons.Outlined.Remove, contentDescription = tr("Less ${row.title}"))
         }
         Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { contentDescription = "${row.title}, $text" })
         IconButton(onClick = { change(value + step) }, enabled = enabled && value + step <= (row.maximum ?: Double.POSITIVE_INFINITY)) {
-            Icon(Icons.Outlined.Add, contentDescription = tr("More"))
+            Icon(Icons.Outlined.Add, contentDescription = tr("More ${row.title}"))
         }
     }
 }

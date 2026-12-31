@@ -105,7 +105,7 @@ private fun HistoryRow(entry: HistoryEntry, book: Book, chapter: String?, zone: 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = "Read", onClick = onClick).padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = tr("Read"), onClick = onClick).padding(vertical = 4.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

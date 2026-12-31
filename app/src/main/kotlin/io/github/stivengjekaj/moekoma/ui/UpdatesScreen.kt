@@ -96,7 +96,7 @@ private fun UpdateRow(update: ChapterUpdate, book: Book, model: AppModel, downlo
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClickLabel = "Read", onClick = onClick).padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClickLabel = tr("Read"), onClick = onClick).padding(vertical = 6.dp),
     ) {
         CoverView(model.cover(book), book.title, Modifier.width(40.dp))
         Column(Modifier.weight(1f)) {
