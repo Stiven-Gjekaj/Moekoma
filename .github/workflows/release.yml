@@ -17,6 +17,14 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      # The app offers an update when the tag is higher than its own version. A wrong tag offers the same APK again.
+      - name: Check the tag
+        run: |
+          version=$(sed -n 's/.*versionName *= *"\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag is $GITHUB_REF_NAME, but the version of the app is $version." >&2
+            exit 1
+          fi
       - name: Write the release key
         run: echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release.jks"
       - name: Build the signed APK
