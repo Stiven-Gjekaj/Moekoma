@@ -20,14 +20,22 @@ object BookExport {
         BookFormat.Series -> false
     }
 
-    /** Writes the file into [directory] with the title as its name, and gives it. Null when the book has no file to share. */
-    fun file(format: BookFormat, title: String, folder: File, directory: File): File? {
+    /**
+     * Writes the file into [directory] with the title as its name, and gives it. Null when the book has no file to share.
+     * A comic gets a ComicInfo.xml with the title, the author, the summary, and the mode.
+     */
+    fun file(
+        format: BookFormat, title: String, folder: File, directory: File,
+        author: String? = null, summary: String? = null, mode: ReadingMode? = null,
+    ): File? {
         if (!canShare(format, folder)) return null
         directory.mkdirs()
         val base = title.split(Regex("[/\\\\:?%*|\"<>]")).joinToString(" ").trim().ifEmpty { "Book" }
         return when (format) {
             BookFormat.Comic -> File(directory, "$base.cbz").also { target ->
-                zip(target, ComicImporter.pages(folder).map { it.name to it })
+                val manga = if (mode == ReadingMode.RightToLeft) "YesAndRightToLeft" else null
+                val info = ComicInfo(title = title, writer = author, summary = summary, manga = manga)
+                zip(target, ComicImporter.pages(folder).map { it.name to it }, first = "ComicInfo.xml" to info.toXml().toByteArray())
             }
             BookFormat.Pdf -> File(directory, "$base.pdf").also { target -> File(folder, PDF_NAME).copyTo(target, overwrite = true) }
             BookFormat.Novel -> File(directory, "$base.epub").also { target ->
