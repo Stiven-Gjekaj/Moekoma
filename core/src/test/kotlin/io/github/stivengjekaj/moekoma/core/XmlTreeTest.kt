@@ -23,4 +23,14 @@ class XmlTreeTest {
     @Test fun readsAnEntityThatTheDocumentDefines() {
         assertEquals("By Gogol himself.", parse("<!DOCTYPE p [<!ENTITY name \"Gogol\">]><p>By &name; himself.</p>").text)
     }
+
+    /** The app imports in a thread that has a small stack. */
+    @Test fun refusesADocumentThatIsTooDeep() {
+        for ((depth, text) in listOf(100 to "x", 1_000 to null, 5_000 to null)) {
+            val source = "<section>".repeat(depth) + "x" + "</section>".repeat(depth)
+            var found: String? = "no answer"
+            Thread(null, { found = XmlElement.parse(source.toByteArray())?.allText }, "small", 512 * 1024).apply { start(); join() }
+            assertEquals(text, found)
+        }
+    }
 }

@@ -67,10 +67,14 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
             val builder = factory.newDocumentBuilder()
             builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
             builder.setErrorHandler(null)
-            convert(builder.parse(source).documentElement, null)
+            convert(builder.parse(source).documentElement, null, 1)
         }.getOrNull()
 
-        private fun convert(node: Element, parent: XmlElement?): XmlElement {
+        /** The code that reads a tree calls itself for each level, so a very deep document can fill the stack. */
+        private const val MAXIMUM_DEPTH = 200
+
+        private fun convert(node: Element, parent: XmlElement?, depth: Int): XmlElement {
+            require(depth <= MAXIMUM_DEPTH) { "The document is too deep." }
             val attributes = linkedMapOf<String, String>()
             val list = node.attributes
             for (i in 0 until list.length) {
@@ -88,7 +92,7 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
             var child = node.firstChild
             while (child != null) {
                 when (child.nodeType) {
-                    Node.ELEMENT_NODE -> element.children += convert(child as Element, element)
+                    Node.ELEMENT_NODE -> element.children += convert(child as Element, element, depth + 1)
                     Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> text.append(child.nodeValue)
                 }
                 child = child.nextSibling
