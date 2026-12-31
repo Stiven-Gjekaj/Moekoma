@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.github.stivengjekaj.moekoma.R
+import io.github.stivengjekaj.moekoma.core.label
 import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import java.io.File
@@ -257,4 +259,15 @@ fun Chips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, describe
             )
         }
     }
+}
+
+/** A chip that chooses one of a few options. */
+@Composable
+fun ChoiceChip(title: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (selected) palette.accent else palette.surfaceHigh)
+            .selectable(selected = selected, onClick = onClick).padding(horizontal = 14.dp),
+    ) { Text(title, style = MaterialTheme.typography.labelLarge, color = if (selected) palette.onAccent else palette.textPrimary) }
 }

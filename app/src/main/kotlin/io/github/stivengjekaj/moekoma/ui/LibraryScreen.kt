@@ -3,7 +3,6 @@ package io.github.stivengjekaj.moekoma.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,16 +80,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.stivengjekaj.moekoma.R
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookCategory
 import io.github.stivengjekaj.moekoma.core.BookFormat
@@ -394,8 +389,8 @@ enum class LibraryFilter(val label: String) {
 private fun CategoryChips(categories: List<BookCategory>, chosen: UUID?, choose: (UUID?) -> Unit, edit: () -> Unit) {
     val palette = LocalPalette.current
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { CategoryChip("All", chosen == null) { choose(null) } }
-        items(categories, key = { it.id }) { item -> CategoryChip(item.name, chosen == item.id) { choose(item.id) } }
+        item { ChoiceChip("All", chosen == null) { choose(null) } }
+        items(categories, key = { it.id }) { item -> ChoiceChip(item.name, chosen == item.id) { choose(item.id) } }
         item {
             val label = if (categories.isEmpty()) "Add a category" else "Edit"
             Row(
@@ -407,18 +402,6 @@ private fun CategoryChips(categories: List<BookCategory>, chosen: UUID?, choose:
                 Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun CategoryChip(title: String, selected: Boolean, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (selected) palette.accent else palette.surfaceHigh)
-            .selectable(selected = selected, onClick = onClick).padding(horizontal = 14.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = if (selected) palette.onAccent else palette.textPrimary)
     }
 }
 
