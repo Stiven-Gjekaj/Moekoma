@@ -171,4 +171,29 @@ class AidokuHostTest {
         assertEquals(-8, host.run { invoke("go")[0].toInt() })
         host.close()
     }
+
+    @Test fun sendsManyRequestsAtTheSameTime() = runBlocking {
+        val both = CompletableDeferred<Unit>()
+        var asked = 0
+        val host = small("""
+            (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+            (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+            (import "net" "send_all" (func ${'$'}send (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "https://x.test/i")
+            (func ${'$'}add (param ${'$'}slot i32)
+              (i32.store (local.get ${'$'}slot) (call ${'$'}init (i32.const 0)))
+              (drop (call ${'$'}url (i32.load (local.get ${'$'}slot)) (i32.const 16) (i32.const 16))))
+            (func (export "go") (result i32)
+              (call ${'$'}add (i32.const 64)) (call ${'$'}add (i32.const 68))
+              (call ${'$'}send (i32.const 64) (i32.const 2)))
+        """, { request ->
+            // The first request gets its answer only when the second one is on its way.
+            if (++asked == 2) both.complete(Unit)
+            both.await()
+            HttpResponse(200, request.url, emptyMap(), ByteArray(0))
+        })
+        assertEquals(0, withTimeout(5000) { host.run { invoke("go")[0].toInt() } })
+        host.close()
+    }
 }

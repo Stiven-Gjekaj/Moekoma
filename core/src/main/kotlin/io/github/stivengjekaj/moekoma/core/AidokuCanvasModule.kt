@@ -97,7 +97,7 @@ internal fun AidokuHost.installCanvas(define: Define) {
     }
     define("canvas", "load_font", listOf(i32, i32), listOf(i32)) { a ->
         val request = AidokuHost.Request().apply { url = string(a[0].toInt(), a[1].toInt()) }
-        if (send(request) != 0) return@define result(-11)
+        if (send(listOf(request))[0] != 0) return@define result(-11)
         val body = request.response?.body ?: return@define result(-11)
         result(platform?.loadFont(body)?.let { add(Font(it)) } ?: -11)
     }

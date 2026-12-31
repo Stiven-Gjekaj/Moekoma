@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -377,14 +379,16 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     // The network, which blocks the thread of the source
 
-    internal fun send(request: Request): Int {
+    /** Sends the requests at the same time, and gives the code of each one. */
+    internal fun send(requests: List<Request?>): List<Int> =
+        waiting { requests.map { request -> async { request?.let { send(it) } ?: -1 } }.awaitAll() } ?: requests.map { -10 }
+
+    private suspend fun send(request: Request): Int {
         // A request that fails does not keep the answer of an older send.
         request.response = null
         val url = request.url ?: return -4
-        val response = waiting {
-            withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {
-                runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
-            }
+        val response = withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {
+            runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
         } ?: return -10
         request.response = response
         return 0
@@ -474,18 +478,14 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
             request.timeout = maxOf(1000L, (java.lang.Double.longBitsToDouble(a[1]) * 1000).toLong())
             result(0)
         }
-        define("net", "send", listOf(i32), listOf(i32)) { a -> result(request(a[0])?.let(::send) ?: -1) }
+        define("net", "send", listOf(i32), listOf(i32)) { a -> result(send(listOf(request(a[0])))[0]) }
         define("net", "send_all", listOf(i32, i32), listOf(i32)) { a ->
             val pointer = a[0].toInt()
-            var failed = false
-            for (index in 0 until maxOf(a[1].toInt(), 0)) {
-                val slot = pointer + index * 4
-                val code = request(int32(slot).toLong())?.let(::send) ?: -1
-                if (code != 0) failed = true
-                if (pointer < 0 || slot.toLong() + 4 > byteCount()) return@define result(-11)
-                memory.writeI32(slot, code)
-            }
-            result(if (failed) -10 else 0)
+            val count = maxOf(a[1].toInt(), 0)
+            if (pointer < 0 || pointer + count * 4L > byteCount()) return@define result(-11)
+            val codes = send(List(count) { request(int32(pointer + it * 4).toLong()) })
+            codes.forEachIndexed { index, code -> memory.writeI32(pointer + index * 4, code) }
+            result(if (codes.any { it != 0 }) -10 else 0)
         }
         fun response(rid: Long) = request(rid)?.response
         define("net", "data_len", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.body?.size ?: -8) }
