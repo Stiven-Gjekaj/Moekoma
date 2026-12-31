@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.stivengjekaj.moekoma.ContinueReadingWidget
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookCategory
 import io.github.stivengjekaj.moekoma.core.BookFormat
@@ -508,8 +509,7 @@ private fun ContinueCard(book: Book, model: AppModel) {
         CoverView(model.cover(book), book.title, Modifier.width(78.dp))
         Column(Modifier.width(150.dp * scale.coerceIn(1f, 230f / 150f)).height(height), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val unit = if (book.format == BookFormat.Comic || book.format == BookFormat.Pdf) "Page" else "Chapter"
-            Text("$unit ${book.page + 1} of ${book.pageCount}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            Text(ContinueReadingWidget.placeText(book), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
             Spacer(Modifier.weight(1f))
             ProgressLine(book.progress)
         }
