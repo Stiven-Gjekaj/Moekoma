@@ -57,6 +57,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.FormInput
 import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.NumberText
 import io.github.stivengjekaj.moekoma.core.SourceForm
 import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.data.SafeWebViewClient
@@ -235,7 +236,7 @@ private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Un
 private fun StepperRow(row: SourceForm.Row, enabled: Boolean, change: (Double) -> Unit) {
     val value = row.number ?: 0.0
     val step = row.step ?: 1.0
-    val text = if (value == Math.rint(value)) value.toLong().toString() else value.toString()
+    val text = NumberText.format(value)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         IconButton(onClick = { change(value - step) }, enabled = enabled && value - step >= (row.minimum ?: Double.NEGATIVE_INFINITY)) {

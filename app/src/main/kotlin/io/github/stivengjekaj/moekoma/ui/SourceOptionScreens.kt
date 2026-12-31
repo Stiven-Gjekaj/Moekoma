@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.NumberText
 import io.github.stivengjekaj.moekoma.core.OptionValue
 import io.github.stivengjekaj.moekoma.core.SourceOption
 import io.github.stivengjekaj.moekoma.data.BrowserChecks
@@ -117,23 +118,30 @@ fun OptionEditor(option: SourceOption, value: OptionValue, onChange: (OptionValu
                 Text(option.title, style = MaterialTheme.typography.titleSmall)
                 val range = value as? OptionValue.Range ?: OptionValue.Range(null, null)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    listOf("From" to range.from, "To" to range.to).forEachIndexed { index, (label, number) ->
-                        OutlinedTextField(
-                            value = number?.let { if (kind.decimal) it.toString() else it.toLong().toString() }.orEmpty(),
-                            onValueChange = { text ->
-                                val parsed = text.toDoubleOrNull()
-                                onChange(if (index == 0) range.copy(from = parsed) else range.copy(to = parsed))
-                            },
-                            singleLine = true, label = { Text(label) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    NumberField("From", range.from, kind.decimal, Modifier.weight(1f)) { onChange(range.copy(from = it)) }
+                    NumberField("To", range.to, kind.decimal, Modifier.weight(1f)) { onChange(range.copy(to = it)) }
                 }
             }
         }
     }
+}
+
+/** A field for a number. It keeps the text of the user, such as "1." on the way to "1.5", until the number changes. */
+@Composable
+private fun NumberField(label: String, number: Double?, decimal: Boolean, modifier: Modifier, onChange: (Double?) -> Unit) {
+    val palette = LocalPalette.current
+    var typed by remember { mutableStateOf("") }
+    OutlinedTextField(
+        value = if (NumberText.parse(typed, decimal) == number) typed else number?.let(NumberText::format).orEmpty(),
+        onValueChange = { text ->
+            typed = text
+            onChange(NumberText.parse(text, decimal))
+        },
+        singleLine = true, label = { Text(label) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+        modifier = modifier,
+    )
 }
 
 @Composable
