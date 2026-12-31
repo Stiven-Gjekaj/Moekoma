@@ -45,6 +45,14 @@ class PaperbackTest {
         return PaperbackExtension.load(info, bundle, state, "Test", fetcher)
     }
 
+    /** A small extension with the functions that a test needs. */
+    private suspend fun small(functions: String): PaperbackExtension =
+        PaperbackExtension.load(info, "var source = { Quiet: { async initialise() {}, $functions } };", null, "Test", fixedFetcher(emptyMap()))
+
+    /** The functions of a small extension that gives each series the same chapters. */
+    private fun chapters(list: String) =
+        "async getMangaDetails(mangaId) { return { mangaId, mangaInfo: { primaryTitle: mangaId } }; }, async getChapters(manga) { return $list; }"
+
     @Test fun pagesWithTheMetadataAndRunsTheInterceptorsInOrder() = runBlocking {
         val seen = mutableListOf<HttpRequest>()
         val state = state()
@@ -245,5 +253,17 @@ class PaperbackTest {
             println("LIVE $id: ${popular.items.size} series; ${details.series.title}, ${details.chapters.size} chapters, ${pages.size} pages; $forms rows in the child forms")
             source.close()
         }
+    }
+
+    @Test fun opensTheChapterOfItsSeriesWhenTwoSeriesHaveTheSameId() = runBlocking {
+        val source = small(
+            chapters("[{ chapterId: 'chapter-1', sourceManga: manga, chapNum: 1 }]") +
+                ", async getChapterDetails(chapter) { return { pages: ['https://quiet.test/' + chapter.sourceManga.mangaId + '/1.jpg'] }; }",
+        )
+        val tea = source.details(OnlineSeries("tea", "Tea"))
+        val rain = source.details(OnlineSeries("rain", "Rain"))
+        assertEquals(listOf("https://quiet.test/tea/1.jpg"), source.content(tea.chapters[0], tea.series).second.map { it.url })
+        assertEquals(listOf("https://quiet.test/rain/1.jpg"), source.content(rain.chapters[0], rain.series).second.map { it.url })
+        source.close()
     }
 }

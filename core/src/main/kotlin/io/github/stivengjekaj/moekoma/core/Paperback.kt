@@ -341,8 +341,9 @@ class PaperbackExtension private constructor(
 
     /** The pages of a chapter, as requests with the headers of the interceptors, or the HTML of a chapter of a novel. */
     suspend fun content(chapter: OnlineChapter, series: OnlineSeries): Pair<String?, List<HttpRequest>> {
-        if (!runtime.invoke(Boolean.serializer(), "__paperback.hasChapter", listOf(chapter.id))) details(series)
-        val content = runtime.invoke(Content.serializer(), "__paperback.pages", listOf(chapter.id))
+        val id = listOf(series.id, chapter.id)
+        if (!runtime.invoke(Boolean.serializer(), "__paperback.hasChapter", id)) details(series)
+        val content = runtime.invoke(Content.serializer(), "__paperback.pages", id)
         content.html?.let { return it to emptyList() }
         return null to content.pages.orEmpty().filter { runCatching { URI(it.url) }.isSuccess }.map { HttpRequest(it.url, headers = it.headers) }
     }
