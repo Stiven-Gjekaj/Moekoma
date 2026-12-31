@@ -231,7 +231,7 @@ object Opds {
     // OPDS 2.0
 
     private fun parseJson(data: ByteArray, base: String): OpdsFeed {
-        val root = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject }.getOrNull() ?: throw NotAFeedException()
+        val root = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8).removePrefix("\uFEFF")) as JsonObject }.getOrNull() ?: throw NotAFeedException()
         fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull
         // A name can be a map with one text for each language.
         fun JsonElement?.name(): String? {

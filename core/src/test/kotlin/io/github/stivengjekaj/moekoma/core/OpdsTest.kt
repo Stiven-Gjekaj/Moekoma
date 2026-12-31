@@ -153,4 +153,8 @@ class OpdsTest {
         assertEquals("Rain", feed.publications.single().title)
         assertEquals("Mina", feed.publications.single().author)
     }
+
+    @Test fun readsAFeedAfterAByteOrderMark() {
+        assertEquals("Shelf", Opds.parse("\uFEFF{\"metadata\":{\"title\":\"Shelf\"},\"publications\":[]}".toByteArray(), "https://x.test/").title)
+    }
 }
