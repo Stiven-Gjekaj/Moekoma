@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
-import io.github.stivengjekaj.moekoma.data.Downloads
 import io.github.stivengjekaj.moekoma.ui.MoekomaRoot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
