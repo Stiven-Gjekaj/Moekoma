@@ -138,4 +138,8 @@ class SourceListTest {
         assertEquals(SourceKind.LnReader, SourceKind.guess("https://books.test/opds/plugins.min.json"))
         assertEquals(SourceKind.Mihon, SourceKind.guess("https://x.test/keiyoushi/index.min.json"))
     }
+
+    @Test fun detectsTheKindAfterAByteOrderMark() {
+        assertEquals(SourceKind.Aidoku, SourceKind.detect("\uFEFF{\"name\":\"A\",\"sources\":[]}".toByteArray()))
+    }
 }

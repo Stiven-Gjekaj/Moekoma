@@ -71,9 +71,11 @@ enum class SourceKind(val label: String) {
 
         /** The kind that the content of the URL tells. */
         fun detect(data: ByteArray): SourceKind? {
-            val head = String(data, 0, minOf(data.size, 4096), Charsets.UTF_8)
+            // The parser does not take the byte order mark that some servers put before the text.
+            val text = String(data, Charsets.UTF_8).removePrefix("\uFEFF")
+            val head = text.take(4096)
             if ("<feed" in head || ("opds" in head && "\"metadata\"" in head)) return Opds
-            val json = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8)) }.getOrNull() ?: return null
+            val json = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return null
             if (json is JsonObject) {
                 val meta = json["meta"] as? JsonObject
                 if ("index_v2" in json || (meta != null && "signingKeyFingerprint" in meta)) return Mihon
