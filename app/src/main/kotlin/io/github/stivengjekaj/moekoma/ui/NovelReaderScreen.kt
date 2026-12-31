@@ -85,6 +85,7 @@ import io.github.stivengjekaj.moekoma.VolumeKeys
 import io.github.stivengjekaj.moekoma.core.BookMark
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.NovelSearch
+import io.github.stivengjekaj.moekoma.core.TextDecoding
 import io.github.stivengjekaj.moekoma.data.AppModel
 import io.github.stivengjekaj.moekoma.data.SafeWebViewClient
 import io.github.stivengjekaj.moekoma.data.Settings
@@ -96,6 +97,8 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -129,7 +132,7 @@ fun NovelReaderScreen(
     val scope = rememberCoroutineScope()
     var showSearch by remember { mutableStateOf(false) }
     var searchWords by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf(NovelSearch.Found(emptyList(), 0)) }
+    var found by remember { mutableStateOf(NovelSearch.Found()) }
     // Words to show when the chapter opens, from a search or a highlight.
     var pendingFind by remember { mutableStateOf<String?>(null) }
     var showMarks by remember { mutableStateOf(false) }
@@ -276,12 +279,17 @@ fun NovelReaderScreen(
         }
     }
     if (showSearch) {
-        // The search reads the chapters that are on the device. The text of a chapter is its HTML with no tags.
-        LaunchedEffect(searchWords) {
+        // The search keeps the texts of the chapters that are on the device while the sheet shows.
+        val search = remember(novel) {
             val chapters = novel?.chapters.orEmpty()
-            found = withContext(Dispatchers.IO) {
-                NovelSearch.search(searchWords, chapters.size) { index -> File(folder, chapters[index].path).takeIf { it.isFile }?.readText() }
+            NovelSearch(chapters.size) { index ->
+                runCatching { File(folder, chapters[index].path).takeIf { it.isFile }?.let { TextDecoding.decode(it.readBytes()) } }.getOrNull()
             }
+        }
+        LaunchedEffect(search, searchWords) {
+            // Each new letter cancels the search of the letters before it.
+            delay(300)
+            found = withContext(Dispatchers.IO) { search.find(searchWords) { ensureActive() } }
         }
         ModalBottomSheet(onDismissRequest = { showSearch = false }, containerColor = palette.surface) {
             Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -296,7 +304,7 @@ fun NovelReaderScreen(
                     items(found.results) { result ->
                         Column(
                             Modifier.fillMaxWidth().clickable {
-                                pendingFind = searchWords.trim()
+                                pendingFind = result.words
                                 showSearch = false
                                 if (result.chapter == chapter) scope.launch { pendingFind?.let { words -> pendingFind = null; control.find(words) } } else go(result.chapter)
                             }.padding(vertical = 10.dp),
