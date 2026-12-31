@@ -73,4 +73,13 @@ class MihonRepoTest {
     }
 
     private fun gzip(data: ByteArray): ByteArray = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(data) } }.toByteArray()
+
+    @Test fun readsARepositoryWhoseNameStartsWithABracket() {
+        // The length of a name is before the name, and 91 is the code of "[".
+        for (name in listOf("Shelf", "[EN] Shelf", "{EN} Shelf", "[EN] 7890", "a".repeat(91), "a".repeat(123))) {
+            val store = MihonRepo.Store(name = name, signingKey = "k", extensionList = MihonRepo.ExtensionList())
+            val data = ProtoBuf.encodeToByteArray(MihonRepo.Store.serializer(), store)
+            assertEquals(name, MihonRepo.load("https://shelf.test/index.pb") { data }.name)
+        }
+    }
 }

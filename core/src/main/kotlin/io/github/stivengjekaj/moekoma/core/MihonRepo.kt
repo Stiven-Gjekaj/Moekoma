@@ -43,13 +43,19 @@ object MihonRepo {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * The start of a list or of an object in JSON. The first bracket alone does not tell it: an index in Protocol Buffers
+     * starts with the name of the repository, which can be "[EN] Shelf".
+     */
+    private val JSON = Regex("^\\s*([\\[{])\\s*[\\[\\]{}\"]")
+
     /** Reads the repository at [url]. [fetch] gets the bytes of a URL. */
     fun load(url: String, fetch: (String) -> ByteArray): MihonStore = load(url, fetch, depth = 0)
 
     private fun load(url: String, fetch: (String) -> ByteArray, depth: Int): MihonStore {
         if (depth > 3) throw MihonRepoException("The repository points to itself.")
         val data = gunzip(fetch(url))
-        return when (data.firstOrNull { it > 0x20 }?.toInt()?.toChar()) {
+        return when (JSON.find(String(data, 0, minOf(data.size, 256), Charsets.ISO_8859_1))?.groupValues?.get(1)?.first()) {
             '[' -> {
                 if (!url.substringBefore('?').endsWith("/index.min.json")) throw MihonRepoException("An old index must be at index.min.json.")
                 val base = url.substringBefore('?').removeSuffix("/index.min.json")
