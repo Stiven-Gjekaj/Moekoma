@@ -9,8 +9,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -86,7 +84,7 @@ enum class SourceKind(val label: String) {
             val first = (json as? JsonArray)?.firstOrNull() as? JsonObject
             if (first != null) {
                 if ("pkg" in first && "apk" in first) return Mihon
-                val url = (first["url"] as? JsonPrimitive)?.contentOrNull
+                val url = first["url"].content()
                 if ("site" in first || url?.endsWith(".js") == true) return LnReader
                 if ("file" in first || "downloadURL" in first) return Aidoku
             }

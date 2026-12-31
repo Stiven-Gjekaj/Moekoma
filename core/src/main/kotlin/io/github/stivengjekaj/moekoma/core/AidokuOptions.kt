@@ -6,23 +6,20 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 /** The filters and the simple settings of the Aidoku sources as options. As in Asabunko. */
 object AidokuOptions {
-    private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     private fun JsonElement?.flag(): Boolean? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     private fun JsonElement?.number(): Double? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
-    private fun JsonElement?.strings(): List<String>? = (this as? JsonArray)?.mapNotNull { it.text() }
 
-    private fun list(json: ByteArray?): List<JsonObject> = json?.let {
-        runCatching { Json.parseToJsonElement(String(it, Charsets.UTF_8)) as? JsonArray }.getOrNull()
-    }.orEmpty().mapNotNull { it as? JsonObject }
+    /** The items of filters.json or of settings.json. */
+    internal fun items(json: ByteArray?): List<JsonObject> =
+        json?.let { runCatching { Json.parseToJsonElement(String(it, Charsets.UTF_8)) }.getOrNull() }.objects()
 
     /** The filters of filters.json that the app can show. A note has no value, so it does not show. */
-    fun filters(json: ByteArray?): List<SourceOption> = list(json).mapNotNull(::filter)
+    fun filters(json: ByteArray?): List<SourceOption> = items(json).mapNotNull(::filter)
 
     /**
      * The filters that `get_filters` gives, as postcard `Vec<Filter>`. Each filter turns into the same object as an item
@@ -88,7 +85,7 @@ object AidokuOptions {
         // A filter with no id has its title as the id, or else its type.
         val id = item["id"].text() ?: item["title"].text() ?: type
         val ids = item["ids"].strings()
-        val choices = item["options"].strings().orEmpty().mapIndexed { index, label -> SourceOption.Choice(label, ids?.getOrNull(index) ?: label) }
+        val choices = item["options"].strings().mapIndexed { index, label -> SourceOption.Choice(label, ids.getOrNull(index) ?: label) }
         return when (type) {
             "text" -> SourceOption(id, title, SourceOption.Kind.Text(item["placeholder"].text()), OptionValue.Text(""), type)
             "sort" -> {
@@ -109,7 +106,7 @@ object AidokuOptions {
                 if (choices.isEmpty()) return null
                 SourceOption(
                     id, title, SourceOption.Kind.Multi(choices, item["canExclude"].flag() ?: false),
-                    OptionValue.Multi(item["defaultIncluded"].strings().orEmpty(), item["defaultExcluded"].strings().orEmpty()), type,
+                    OptionValue.Multi(item["defaultIncluded"].strings(), item["defaultExcluded"].strings()), type,
                 )
             }
             "range" -> SourceOption(
@@ -159,22 +156,22 @@ object AidokuOptions {
     fun settings(json: ByteArray?): List<SourceOption> {
         val result = mutableListOf<SourceOption>()
         fun visit(item: JsonObject) {
-            (item["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach(::visit)
+            item["items"].objects().forEach(::visit)
             val type = item["type"].text() ?: return
             val key = item["key"].text() ?: return
             val title = item["title"].text() ?: key
             val titles = item["titles"].strings()
-            val choices = item["values"].strings().orEmpty().mapIndexed { index, value -> SourceOption.Choice(titles?.getOrNull(index) ?: value, value) }
+            val choices = item["values"].strings().mapIndexed { index, value -> SourceOption.Choice(titles.getOrNull(index) ?: value, value) }
             when (type) {
                 "switch" -> result += SourceOption(key, title, SourceOption.Kind.Toggle, OptionValue.Toggle(item["default"].flag() ?: false), type)
                 "select", "picker" -> if (choices.isNotEmpty()) {
                     result += SourceOption(key, title, SourceOption.Kind.Select(choices), OptionValue.Select(item["default"].text() ?: choices[0].value), type)
                 }
                 "multi-select" -> if (choices.isNotEmpty()) {
-                    result += SourceOption(key, title, SourceOption.Kind.Multi(choices, false), OptionValue.Multi(item["default"].strings().orEmpty()), type)
+                    result += SourceOption(key, title, SourceOption.Kind.Multi(choices, false), OptionValue.Multi(item["default"].strings()), type)
                 }
                 "segment" -> {
-                    val segments = item["options"].strings().orEmpty().mapIndexed { index, label -> SourceOption.Choice(label, index.toString()) }
+                    val segments = item["options"].strings().mapIndexed { index, label -> SourceOption.Choice(label, index.toString()) }
                     if (segments.isNotEmpty()) {
                         val start = (item["default"] as? JsonPrimitive)?.intOrNull ?: 0
                         result += SourceOption(key, title, SourceOption.Kind.Select(segments), OptionValue.Select(start.toString()), type)
@@ -183,7 +180,7 @@ object AidokuOptions {
                 "text" -> result += SourceOption(key, title, SourceOption.Kind.Text(item["placeholder"].text()), OptionValue.Text(item["default"].text().orEmpty()), type)
             }
         }
-        list(json).forEach(::visit)
+        items(json).forEach(::visit)
         return result
     }
 

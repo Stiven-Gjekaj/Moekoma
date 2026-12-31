@@ -1,10 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 
 /** Finds the jar of a plugin of the Kotatsu parsers. A line of the source list is a GitHub repository, its releases, or the URL of a jar. */
@@ -31,11 +28,11 @@ object KotatsuPlugin {
     /** The first jar of a release of the API of GitHub. */
     fun release(data: ByteArray): Jar? {
         val release = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject }.getOrNull() ?: return null
-        val tag = (release["tag_name"] as? JsonPrimitive)?.contentOrNull ?: ""
-        val asset = (release["assets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().firstOrNull { asset ->
-            (asset["name"] as? JsonPrimitive)?.contentOrNull?.endsWith(".jar") == true
+        val tag = release["tag_name"].content() ?: ""
+        val asset = release["assets"].objects().firstOrNull { asset ->
+            asset["name"].content()?.endsWith(".jar") == true
         } ?: return null
-        val download = (asset["browser_download_url"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val download = asset["browser_download_url"].content() ?: return null
         return Jar(download, tag.ifEmpty { download.substringAfterLast('/').removeSuffix(".jar") })
     }
 

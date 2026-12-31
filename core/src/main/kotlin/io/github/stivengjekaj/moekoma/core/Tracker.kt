@@ -141,7 +141,7 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         val total = (media["chapters"] ?: media["num_chapters"]).int()?.takeIf { it > 0 }
         if (entry is JsonNull) return Entry(0, null, total)
         val values = entry as? JsonObject ?: throw TrackerException.Refused("no entry")
-        return Entry(values[read].int() ?: throw TrackerException.Refused("no entry"), values["status"]?.text(), total)
+        return Entry(values[read].int() ?: throw TrackerException.Refused("no entry"), values["status"]?.content(), total)
     }
 
     /**
@@ -198,8 +198,8 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         val answer = runCatching { Json.parseToJsonElement(response.body.decodeToString()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
         if (response.status !in 200..299) {
             if (response.status == 401) throw TrackerException.NotSignedIn()
-            val message = answer["message"]?.text() ?: answer["error"]?.text()
-                ?: ((answer["errors"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("message")?.text() ?: "HTTP ${response.status}"
+            val message = answer["message"]?.content() ?: answer["error"]?.content()
+                ?: ((answer["errors"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("message")?.content() ?: "HTTP ${response.status}"
             throw TrackerException.Refused(message)
         }
         return answer
@@ -228,7 +228,6 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
 
         private fun JsonElement?.int(): Int? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.intOrNull
 
-        private fun JsonElement.text(): String? = (this as? JsonPrimitive)?.contentOrNull
     }
 }
 

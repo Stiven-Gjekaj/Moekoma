@@ -11,8 +11,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -45,7 +43,7 @@ object PaperbackIndex {
         val sources = (json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject)["sources"]?.jsonArray.orEmpty()
         return sources.mapNotNull { item ->
             val source = item as? JsonObject ?: return@mapNotNull null
-            fun text(name: String) = (source[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            fun text(name: String) = source[name].text()
             val id = text("id") ?: return@mapNotNull null
             // The capabilities are a list of flags, or one integer with the flags.
             val mask = when (val value = source["capabilities"]) {
@@ -280,18 +278,17 @@ class PaperbackExtension private constructor(
         val list = runCatching { json.parseToJsonElement(runtime.invoke("__paperback.filters")) as JsonArray }.getOrNull() ?: return emptyList()
         return list.mapNotNull { element ->
             val filter = element as? JsonObject ?: return@mapNotNull null
-            fun text(value: JsonElement?) = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-            val id = text(filter["id"]) ?: return@mapNotNull null
-            val type = text(filter["type"]) ?: return@mapNotNull null
-            val title = text(filter["title"]) ?: id
-            val choices = (filter["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-                .map { SourceOption.Choice(text(it["label"]).orEmpty(), text(it["value"]).orEmpty()) }
+            val id = filter["id"].text() ?: return@mapNotNull null
+            val type = filter["type"].text() ?: return@mapNotNull null
+            val title = filter["title"].text() ?: id
+            val choices = filter["options"].objects()
+                .map { SourceOption.Choice(it["label"].text().orEmpty(), it["value"].text().orEmpty()) }
             when (type) {
-                "input" -> SourceOption(id, title, SourceOption.Kind.Text(text(filter["placeholder"])), OptionValue.Text(text(filter["value"]).orEmpty()), type)
+                "input" -> SourceOption(id, title, SourceOption.Kind.Text(filter["placeholder"].text()), OptionValue.Text(filter["value"].text().orEmpty()), type)
                 "dropdown" -> if (choices.isEmpty()) null
-                    else SourceOption(id, title, SourceOption.Kind.Select(choices), OptionValue.Select(text(filter["value"]) ?: choices[0].value), type)
+                    else SourceOption(id, title, SourceOption.Kind.Select(choices), OptionValue.Select(filter["value"].text() ?: choices[0].value), type)
                 "multiselect" -> if (choices.isEmpty()) null else {
-                    val marks = (filter["value"] as? JsonObject).orEmpty().mapValues { text(it.value) }
+                    val marks = (filter["value"] as? JsonObject).orEmpty().mapValues { it.value.text() }
                     SourceOption(
                         id, title, SourceOption.Kind.Multi(choices, (filter["allowExclusion"] as? JsonPrimitive)?.booleanOrNull ?: false),
                         OptionValue.Multi(marks.filterValues { it == "included" }.keys.sorted(), marks.filterValues { it == "excluded" }.keys.sorted()), type,
