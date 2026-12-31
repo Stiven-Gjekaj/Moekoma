@@ -1,7 +1,5 @@
 package io.github.stivengjekaj.moekoma.core
 
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -119,6 +117,9 @@ class AidokuPackage(file: File) {
 /** A page of a chapter of an Aidoku source: a request of an image, or an image that the source drew. */
 sealed interface AidokuPage {
     data class Remote(val request: HttpRequest) : AidokuPage
+
+    /** An image that the source changes after its download. [AidokuSource.image] gives it when the reader needs it. */
+    data class Processed(val request: HttpRequest, val context: Map<String, String>?) : AidokuPage
     class Drawn(val png: ByteArray) : AidokuPage
 }
 
@@ -321,15 +322,15 @@ class AidokuSource private constructor(
         val chapterBytes = PostcardWriter.write { (synchronized(known) { chapters[key] } ?: Aidoku.Chapter(chapter.id, chapter.title)).write(this) }
         val hasImageRequest = "get_image_request" in host.exports
         val processes = "process_page_image" in host.exports
-        val prepared: List<Any> = host.run {
+        return host.run {
             val pages = PostcardReader(call("get_page_list", mangaBytes, chapterBytes)).list { Aidoku.Page.read(this) }
             val texts = pages.mapNotNull { (it.content as? Aidoku.PageContent.Text)?.text }
-            if (texts.isNotEmpty() && texts.size == pages.size) return@run listOf(AidokuContent.Html(html(texts.joinToString("\n\n"))))
-            pages.mapNotNull { page ->
+            if (texts.isNotEmpty() && texts.size == pages.size) return@run AidokuContent.Html(html(texts.joinToString("\n\n")))
+            AidokuContent.Pages(pages.mapNotNull { page ->
                 when (val content = page.content) {
                     is Aidoku.PageContent.Url -> {
-                        val request = if (hasImageRequest) runCatching { imageRequest(content.url, content.context) }.getOrNull() else null
-                        (request ?: plainRequest(content.url)) to content.context
+                        val request = (if (hasImageRequest) runCatching { imageRequest(content.url, content.context) }.getOrNull() else null) ?: plainRequest(content.url)
+                        if (processes) AidokuPage.Processed(request, content.context) else AidokuPage.Remote(request)
                     }
                     // The source drew the page itself. The host owns the image.
                     is Aidoku.PageContent.Image -> try {
@@ -339,57 +340,38 @@ class AidokuSource private constructor(
                     }
                     else -> null
                 }
-            }
+            })
         }
-        (prepared.firstOrNull() as? AidokuContent.Html)?.let { return it }
-        if (!processes) {
-            @Suppress("UNCHECKED_CAST")
-            return AidokuContent.Pages(prepared.map { item -> (item as? Pair<HttpRequest, *>)?.first?.let(AidokuPage::Remote) ?: item as AidokuPage })
-        }
-        return AidokuContent.Pages(processed(prepared))
     }
 
     /**
-     * Downloads the images of a source that changes its pages, and gives each image to `process_page_image`, which can
-     * put the parts of a page in order again. The downloads run at the same time. The drawing runs on the thread of the source.
+     * Downloads the image of a page, and gives it to `process_page_image`, which can put the parts of a page in order
+     * again. When the source cannot change the image, the answer of the site stays as it is.
      */
-    private suspend fun processed(prepared: List<Any>): List<AidokuPage> {
-        val downloads = coroutineScope {
-            prepared.map { item ->
-                async {
-                    @Suppress("UNCHECKED_CAST")
-                    val request = (item as? Pair<HttpRequest, Map<String, String>?>)?.first ?: return@async null
-                    runCatching { fetcher(request) }.getOrNull()?.takeIf { it.status in 200..299 }
-                }
-            }.map { it.await() }
-        }
+    suspend fun image(page: AidokuPage.Processed): HttpResponse {
+        val request = page.request
+        val response = fetcher(request)
+        if (response.status !in 200..299) return response
         return host.run {
-            prepared.mapIndexed { index, item ->
-                if (item is AidokuPage) return@mapIndexed item
-                @Suppress("UNCHECKED_CAST")
-                val (request, context) = item as Pair<HttpRequest, Map<String, String>?>
-                val response = downloads[index] ?: return@mapIndexed AidokuPage.Remote(request)
-                val rid = add(AidokuHost.Picture(response.body, null, platform))
-                try {
-                    val response1 = PostcardWriter.write {
-                        unsigned(response.status)
-                        Aidoku.writeMap(response.headers, this)
-                        option(request.url) { string(it) }
-                        Aidoku.writeMap(request.headers, this)
-                        signed(rid)
-                    }
-                    val contextArgument: Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
-                    val drawn = runCatching { PostcardReader(call("process_page_image", response1, contextArgument)).signed().toInt() }.getOrNull()
-                        ?: return@mapIndexed AidokuPage.Remote(request)
-                    try {
-                        val png = (item(drawn) as? AidokuHost.Picture)?.fileData
-                        if (png != null && platform?.decode(png) != null) AidokuPage.Drawn(png) else AidokuPage.Remote(request)
-                    } finally {
-                        if (drawn != rid) destroy(drawn)
-                    }
-                } finally {
-                    destroy(rid)
+            val rid = add(AidokuHost.Picture(response.body, null, platform))
+            try {
+                val answer = PostcardWriter.write {
+                    unsigned(response.status)
+                    Aidoku.writeMap(response.headers, this)
+                    option(request.url) { string(it) }
+                    Aidoku.writeMap(request.headers, this)
+                    signed(rid)
                 }
+                val context: Any = page.context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
+                val drawn = runCatching { PostcardReader(call("process_page_image", answer, context)).signed().toInt() }.getOrNull() ?: return@run response
+                try {
+                    val png = (item(drawn) as? AidokuHost.Picture)?.fileData
+                    if (png == null || platform?.decode(png) == null) response else HttpResponse(200, request.url, mapOf("content-type" to "image/png"), png)
+                } finally {
+                    if (drawn != rid) destroy(drawn)
+                }
+            } finally {
+                destroy(rid)
             }
         }
     }

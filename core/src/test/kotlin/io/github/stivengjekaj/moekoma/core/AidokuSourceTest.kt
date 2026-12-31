@@ -110,10 +110,10 @@ class AidokuSourceTest {
         val source = real("multi.mangaplus", AwtPlatform())
         val details = source.details(source.popular(1).items[0])
         val pages = (source.content(details.chapters.last(), details.series) as AidokuContent.Pages).pages
-        val first = pages.first() as AidokuPage.Drawn
+        val first = source.image(pages.first() as AidokuPage.Processed)
         // The decrypted page is a JPEG.
-        assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()), first.png.copyOf(3))
-        println("LIVE mangaplus: ${details.series.title}, ${pages.size} pages, first ${first.png.size} bytes")
+        assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()), first.body.copyOf(3))
+        println("LIVE mangaplus: ${details.series.title}, ${pages.size} pages, first ${first.body.size} bytes")
         source.close()
     }
 
@@ -266,5 +266,35 @@ class AidokuSourceTest {
             assertEquals(listOf("a"), AidokuIndex.parse(list.toByteArray(), "https://x.test/index.min.json").map { it.id })
         }
         assertThrows(IllegalArgumentException::class.java) { AidokuIndex.parse("""{"error":"none"}""".toByteArray(), "https://x.test/index.min.json") }
+    }
+
+    @Test fun changesAPageWhenTheReaderNeedsIt() = runBlocking {
+        val png = AwtPlatform.Bitmap(java.awt.image.BufferedImage(2, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)).png()!!
+        val original = "scrambled".toByteArray()
+        for (works in listOf(true, false)) {
+            val asked = mutableListOf<String>()
+            val source = AidokuModule.load("""
+                (import "canvas" "new_image" (func ${'$'}image (param i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 1024) "${png.joinToString("") { "\\%02x".format(it) }}")
+                ${AidokuModule.result(4096, AidokuModule.manga("a", Aidoku.Chapter("1", "A")))}
+                ${AidokuModule.result(6144, AidokuModule.pages(AidokuModule.image("https://x.test/1.jpg"), AidokuModule.image("https://x.test/2.jpg")))}
+                ${AidokuModule.result(7168, byteArrayOf(0))}
+                (func (export "get_manga_update") (param i32 i32 i32) (result i32) (i32.const 4096))
+                (func (export "get_page_list") (param i32 i32) (result i32) (i32.const 6144))
+                ;; The result is the number of the new image, as a signed number of postcard.
+                (func (export "process_page_image") (param i32 i32) (result i32)
+                  ${if (works) "" else "(return (i32.const -1))"}
+                  (i32.store8 (i32.const 7176) (i32.shl (call ${'$'}image (i32.const 1024) (i32.const ${png.size})) (i32.const 1)))
+                  (i32.const 7168))
+            """, { request -> asked += request.url; HttpResponse(200, request.url, mapOf("content-type" to "image/jpeg"), original) }, platform = AwtPlatform())
+            val pages = (read(source) as AidokuContent.Pages).pages
+            assertEquals("The list of the pages downloads no page.", emptyList<String>(), asked)
+            val image = source.image(pages[1] as AidokuPage.Processed)
+            assertEquals(listOf("https://x.test/2.jpg"), asked)
+            assertArrayEquals(if (works) png else original, image.body)
+            assertEquals(if (works) "image/png" else "image/jpeg", image.headers["content-type"])
+            source.close()
+        }
     }
 }

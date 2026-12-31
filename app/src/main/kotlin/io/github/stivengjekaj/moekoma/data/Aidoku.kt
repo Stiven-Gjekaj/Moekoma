@@ -41,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -86,6 +87,7 @@ class AidokuOnlineSource(
             ChapterContent.Pages(content.pages.mapIndexed { index, page ->
                 when (page) {
                     is AidokuPage.Remote -> RemoteImage(installed.id, page.request, "${installed.id}|${page.request.url}")
+                    is AidokuPage.Processed -> RemoteImage(installed.id, page, "${installed.id}|${page.request.url}")
                     is AidokuPage.Drawn -> {
                         val file = File(drawn, "$stamp-$index.png").apply { writeBytes(page.png) }
                         RemoteImage(installed.id, file, "${installed.id}|${file.name}")
@@ -102,6 +104,16 @@ class AidokuOnlineSource(
                 .protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(item.readBytes().toResponseBody("image/png".toMediaType()))
                 .build()
+            is AidokuPage.Processed -> {
+                val answer = source.image(item)
+                if (answer.status !in 200..299) throw IOException("The image did not load (HTTP ${answer.status}).")
+                Response.Builder()
+                    .request(Request.Builder().url(item.request.url).build())
+                    .protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .apply { answer.headers["content-type"]?.let { header("Content-Type", it) } }
+                    .body(answer.body.toResponseBody(answer.headers["content-type"]?.toMediaTypeOrNull()))
+                    .build()
+            }
             else -> {
                 val request = item as? HttpRequest ?: (item as? String)?.let(source::plainRequest) ?: throw IOException("The image is not of this source.")
                 val body = request.body?.toRequestBody()
