@@ -249,7 +249,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
         val name = installedOf(hit)?.info?.name ?: "Source"
         val answer = answers[hit.source]
         return when {
-            answer != null -> SourceChoice.distinctChapters(answer.chapters).let { "$name · " + if (it == 1) "1 chapter" else "$it chapters" }
+            answer != null -> "$name · ${chapterCount(SourceChoice.distinctChapters(answer.chapters))}"
             faults[hit.source] != null -> "$name · no answer"
             else -> "$name · loading"
         }
@@ -367,7 +367,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                     val shownVolumes = if (byVolume) volumes else null
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                            Text(if (titles.size == 1) "1 chapter" else "${titles.size} chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(chapterCount(titles.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "Oldest first" else "Newest first", color = palette.accent) }
                         }
                     }
@@ -534,7 +534,7 @@ private fun VolumeCard(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable { open = !open }.padding(start = 16.dp, end = 4.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(volume.name, style = MaterialTheme.typography.titleSmall)
-                Text(if (volume.chapters.size == 1) "1 chapter" else "${volume.chapters.size} chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                Text(chapterCount(volume.chapters.size), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
             }
             TextButton(onClick = onReadVolume, modifier = Modifier.semantics { contentDescription = tr("Read ${volume.name}") }) { Text("Read", color = palette.accent) }
         }

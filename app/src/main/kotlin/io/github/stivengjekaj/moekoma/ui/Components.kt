@@ -277,3 +277,6 @@ fun ChoiceChip(title: String, selected: Boolean, onClick: () -> Unit) {
 
 /** An item of a grid that fills the row. */
 fun LazyGridScope.wideItem(content: @Composable LazyGridItemScope.() -> Unit) = item(span = { GridItemSpan(maxLineSpan) }, content = content)
+
+/** "1 chapter" or "9 chapters". */
+fun chapterCount(count: Int): String = if (count == 1) "1 chapter" else "$count chapters"

@@ -177,7 +177,7 @@ fun TrackSheet(container: AppContainer, bookId: UUID, onDone: () -> Unit) {
             hits.forEach { hit ->
                 Column(Modifier.fillMaxWidth().clickable { container.trackers.track(bookId, hit, kind); onDone() }.padding(vertical = 8.dp)) {
                     Text(hit.title, style = MaterialTheme.typography.bodyLarge)
-                    hit.chapters?.let { Text(if (it == 1) "1 chapter" else "$it chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) }
+                    hit.chapters?.let { Text(chapterCount(it), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) }
                 }
             }
             Text("The tracker gets the number of chapters that you read, each time it goes up.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
