@@ -474,11 +474,11 @@ class Sources(
         File(folder, "chapters").deleteRecursively()
         File(folder, "chapters").mkdirs()
         fresh.save(folder)
-        val place = ChapterGroups.place(book.page, old?.chapters.orEmpty().map { it.title.orEmpty() }, details.chapters.map { it.title })
+        val places = ChapterGroups.places(old?.chapters.orEmpty().map { it.title.orEmpty() }, fresh.chapters.map { it.title.orEmpty() })
         model.update(book.id) { moved ->
             moved.copy(
                 origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size, finished = false,
-                page = if (moved.lastRead != null) place else moved.page, position = if (moved.lastRead != null) 0.0 else moved.position,
+                page = if (moved.lastRead != null) places.getOrElse(moved.page) { 0 } else moved.page, position = if (moved.lastRead != null) 0.0 else moved.position,
             )
         }
         model.library.value.books.first { it.id == book.id }

@@ -53,18 +53,27 @@ object ChapterGroups {
         return anyNumber.findAll(rest).lastOrNull()?.groupValues?.get(1)?.toDoubleOrNull()
     }
 
-    /** The place in a new list of chapters of the chapter that the user reads in an old list: the chapter with the same number, or else the same part of the list. */
-    fun place(index: Int, old: List<String>, new: List<String>): Int {
-        if (new.isEmpty()) return 0
-        if (index in old.indices) {
-            val number = number(old[index])
-            if (number != null) {
-                val match = new.indexOfFirst { number(it) == number }
-                if (match >= 0) return match
+    /**
+     * The place in a new list of each chapter of an old list: the chapter with the same number in the same volume, or
+     * the chapter with the same number, or else the same part of the list.
+     */
+    fun places(old: List<String>, new: List<String>): List<Int> {
+        if (new.isEmpty()) return old.map { 0 }
+        val same = mutableMapOf<Double, MutableList<Int>>()
+        new.forEachIndexed { index, title -> number(title)?.let { same.getOrPut(it) { mutableListOf() } += index } }
+        val volumes = new.map(::volume)
+        return old.mapIndexed { index, title ->
+            val found = number(title)?.let { same[it] }
+            if (found != null) {
+                val volume = volume(title)
+                // In some series, each volume starts again at chapter 1.
+                found.firstOrNull { volumes[it] == volume } ?: found[0]
+            } else if (old.size <= 1) {
+                0
+            } else {
+                (index.toDouble() / (old.size - 1) * (new.size - 1)).roundToInt()
             }
         }
-        if (old.size <= 1) return 0
-        return minOf((index.toDouble() / (old.size - 1) * (new.size - 1)).roundToInt(), new.size - 1)
     }
 
     /** Ranges of [size] chapters, such as 0 until 50 and 50 until 100. One range when the list is short. */

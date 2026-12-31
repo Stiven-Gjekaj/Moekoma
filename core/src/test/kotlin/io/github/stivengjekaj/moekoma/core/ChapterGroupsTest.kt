@@ -37,9 +37,9 @@ class ChapterGroupsTest {
     @Test fun findsThePlaceOfAChapterInTheListOfAnotherSource() {
         val old = listOf("Ch. 1", "Ch. 2", "Ch. 3", "Ch. 4")
         val new = listOf("Chapter 0", "Chapter 1", "Chapter 2", "Chapter 3", "Chapter 3.5", "Chapter 4")
-        assertEquals("The same number wins.", 3, ChapterGroups.place(2, old, new))
-        assertEquals("With no numbers, the same part of the list.", 2, ChapterGroups.place(3, listOf("A", "B", "C", "D"), listOf("W", "X", "Y")))
-        assertEquals(0, ChapterGroups.place(0, old, emptyList()))
+        assertEquals("The same number wins.", 3, ChapterGroups.places(old, new)[2])
+        assertEquals("With no numbers, the same part of the list.", 2, ChapterGroups.places(listOf("A", "B", "C", "D"), listOf("W", "X", "Y"))[3])
+        assertEquals(listOf(0, 0, 0, 0), ChapterGroups.places(old, emptyList()))
     }
 
     @Test fun splitsALongListIntoRangesOfFifty() {
@@ -66,5 +66,16 @@ class ChapterGroupsTest {
         assertEquals(12.0, ChapterGroups.number("Chapter １２"))
         assertEquals("A number in Chinese characters is a word here.", 12.0, ChapterGroups.number("第１２話 一"))
         assertEquals("1", ChapterGroups.volume("Vol. １"))
+    }
+
+    @Test fun findsTheChapterOfTheSameVolume() {
+        val titles = listOf("Vol. 1 Ch. 1", "Vol. 1 Ch. 2", "Vol. 2 Ch. 1", "Vol. 2 Ch. 2")
+        assertEquals(listOf(0, 1, 2, 3), ChapterGroups.places(titles, titles))
+        assertEquals("The other source has no volumes.", 1, ChapterGroups.places(titles, listOf("Ch. 1", "Ch. 2"))[3])
+    }
+
+    @Test fun findsThePlacesOfALongSeries() {
+        val titles = List(3_000) { "Chapter ${it + 1}" }
+        assertEquals(titles.indices.toList(), ChapterGroups.places(titles, titles))
     }
 }
