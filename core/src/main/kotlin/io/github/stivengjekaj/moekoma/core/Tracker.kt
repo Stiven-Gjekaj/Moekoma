@@ -189,7 +189,8 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         val answer = runCatching { Json.parseToJsonElement(response.body.decodeToString()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
         if (response.status !in 200..299) {
             if (response.status == 401) throw TrackerException.NotSignedIn()
-            val message = answer["message"]?.text() ?: answer["error"]?.text() ?: "HTTP ${response.status}"
+            val message = answer["message"]?.text() ?: answer["error"]?.text()
+                ?: ((answer["errors"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("message")?.text() ?: "HTTP ${response.status}"
             throw TrackerException.Refused(message)
         }
         return answer

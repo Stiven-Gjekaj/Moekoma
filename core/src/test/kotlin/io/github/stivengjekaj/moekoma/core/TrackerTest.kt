@@ -164,6 +164,12 @@ class TrackerTest {
         }
     }
 
+    @Test fun givesTheMessageOfARefusalOfAniList() {
+        val site = FakeSite { 429 to """{"data":null,"errors":[{"message":"Too Many Requests.","status":429}]}""" }
+        val error = assertThrows(TrackerException.Refused::class.java) { runBlocking { Tracker(TrackerKind.AniList, "1", "t", site.fetcher).search("tea") } }
+        assertEquals("Too Many Requests.", error.text)
+    }
+
     @Test fun sendsTheNumbersOfOneEntryOneAfterTheOther() = runBlocking {
         val queue = ProgressQueue()
         val link = TrackLink(TrackerKind.AniList, 7, "S")
