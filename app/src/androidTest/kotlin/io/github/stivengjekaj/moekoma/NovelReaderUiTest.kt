@@ -96,13 +96,13 @@ class NovelReaderUiTest {
     private fun js(script: String): String {
         val done = CountDownLatch(1)
         var result = ""
-        compose.runOnUiThread { find(compose.activity.window.decorView)!!.evaluateJavascript(script) { result = it; done.countDown() } }
+        compose.runOnUiThread { find(compose.activity.window.decorView)?.evaluateJavascript(script) { result = it; done.countDown() } ?: done.countDown() }
         assertTrue("The script gave no answer.", done.await(10, TimeUnit.SECONDS))
         return result
     }
 
     private fun place(): Double {
-        // A web view between two pages has no document, and then the script gives null.
+        // Between two pages there is no web view or no document, and then the script gives no number.
         var place: Double? = null
         compose.waitUntil(10_000) {
             place = js("(function () { return window.scrollY / Math.max(document.documentElement.scrollHeight - window.innerHeight, 1); })()").toDoubleOrNull()
@@ -327,7 +327,8 @@ class NovelReaderUiTest {
         compose.onNodeWithText("140", substring = true).performClick()
         compose.waitUntil(5_000) { now(book).page == 1 }
         waitPage()
-        assertTrue("The page stays at ${place()}.", place() > 0.5)
+        // The new page can start to load after its number is in the library, so the test waits for the place itself.
+        compose.waitUntil("The page goes to the result.", 15_000) { place() > 0.5 }
     }
 
     @Test fun twoQuickKeysAtTheEndDoNotSkipAChapter() {
