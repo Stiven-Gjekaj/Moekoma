@@ -7,6 +7,15 @@ updates" in the decisions.
 A tag such as `v0.1.0` builds the signed APK and attaches it to a release on
 GitHub as `Moekoma.apk`.
 
+## 2.3.0 (2026-12-31)
+
+- The app is in Simplified Chinese when the device or the app uses it. A
+  device in Traditional Chinese shows English, as in Asabunko. No native
+  reader has read all of the texts yet, so a correction is welcome.
+- 27 messages that stayed in English have a Japanese text and a Chinese text.
+- TalkBack reads what a tap does, and the plus and minus buttons, in the
+  language of the app.
+
 ## 2.2.0 (2026-12-31)
 
 Installed sources get their new versions, and there are about 200 repairs in
