@@ -157,6 +157,18 @@ class NovelReaderUiTest {
         body("http://127.0.0.1:${server.localPort}")
     }
 
+    @Test fun restoreKeepsThePlace() {
+        val book = novel(long("One"))
+        val tester = StateRestorationTester(compose)
+        tester.setContent { NovelReaderScreen(container.model, container.settings, book.id) {} }
+        waitPage()
+        scrollTo(book, 0.6)
+        tester.emulateSavedInstanceStateRestore()
+        waitPage()
+        assertEquals("The place on the screen after the restore", 0.6, place(), 0.05)
+        assertEquals("The saved place after the restore", 0.6, now(book).position, 0.05)
+    }
+
     @Test fun historyRowOfTheOpenChapterKeepsThePlace() {
         val book = novel(long("One"), long("Two"))
         container.model.update(book.id) { it.read(chapter = 1, position = 0.6) }

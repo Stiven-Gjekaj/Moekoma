@@ -122,8 +122,9 @@ fun NovelReaderScreen(
     val palette = LocalPalette.current
     var novel by remember { mutableStateOf<Novel?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    var chapter by rememberSaveable(bookId) { mutableIntStateOf(book.page) }
-    var start by rememberSaveable(bookId) { mutableStateOf(book.position) }
+    // The library has the place of the user, also after Android made the app again.
+    var chapter by remember(bookId) { mutableIntStateOf(book.page) }
+    var start by remember(bookId) { mutableStateOf(book.position) }
     var bars by rememberSaveable { mutableStateOf(true) }
     var showChapters by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
