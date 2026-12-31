@@ -16,10 +16,12 @@ import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.Library
 import io.github.stivengjekaj.moekoma.core.LibraryStore
 import io.github.stivengjekaj.moekoma.core.Novel
+import io.github.stivengjekaj.moekoma.core.ReadingMode
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import java.io.File
 import java.time.Duration
 import java.util.UUID
+import java.util.zip.ZipFile
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,6 +185,20 @@ class LibraryModelTest : ModelTest() {
         settle("a message") { model.fault.value != null }
         assertTrue(model.fault.value!!, "folders" in model.fault.value!!)
         assertEquals(listOf(broken), root.listFiles()!!.filter { it.name.startsWith("folders.broken") }.map { it.readText() })
+    }
+
+    @Test fun aSharedComicHasTheFactsOfTheBook() {
+        val book = Book(
+            title = "Tea", author = "Asa", summary = "A quiet morning.", mode = ReadingMode.RightToLeft,
+            fileName = "t.cbz", format = BookFormat.Comic, pageCount = 1,
+        )
+        model.folder(book).mkdirs()
+        File(model.folder(book), "0001.png").writeText("page")
+        val file = File(container.app.cacheDir, "shared/Tea.cbz").apply { delete() }
+        model.share(book)
+        settle("the file") { shadowOf(container.app).peekNextStartedActivity() != null || model.fault.value != null }
+        val info = ZipFile(file).use { zip -> zip.getInputStream(zip.getEntry("ComicInfo.xml")).reader().readText() }
+        for (fact in listOf("Asa", "A quiet morning.", "YesAndRightToLeft")) assertTrue(info, fact in info)
     }
 
     @Test fun aShareThatFailsTellsTheReason() {

@@ -180,7 +180,7 @@ class AppModel(
             val file = try {
                 withContext(Dispatchers.IO) {
                     val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
-                    BookExport.file(book.format, book.title, folder(book), directory)
+                    BookExport.file(book.format, book.title, folder(book), directory, book.author, book.summary, book.mode)
                 }
             } catch (e: java.io.IOException) {
                 fault.value = "The book was not shared: ${e.message}"

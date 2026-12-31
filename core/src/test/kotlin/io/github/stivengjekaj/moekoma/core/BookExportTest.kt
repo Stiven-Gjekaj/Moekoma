@@ -17,7 +17,7 @@ class BookExportTest {
         java.io.File(folder, "cover.jpg").writeBytes(byteArrayOf(4))
         val file = BookExport.file(BookFormat.Comic, "Tide: Vol/1", folder, directory)!!
         assertEquals("A file name has no slash or colon.", "Tide  Vol 1.cbz", file.name)
-        ZipFile(file).use { zip -> assertEquals(listOf("0001.png", "0002.png"), zip.entries().toList().map { it.name }) }
+        ZipFile(file).use { zip -> assertEquals(listOf("ComicInfo.xml", "0001.png", "0002.png"), zip.entries().toList().map { it.name }) }
     }
 
     @Test fun makesAnEpubThatStartsWithItsMimetype() {
