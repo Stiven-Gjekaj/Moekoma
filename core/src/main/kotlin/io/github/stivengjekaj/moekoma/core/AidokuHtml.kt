@@ -20,10 +20,12 @@ internal object AidokuHtml {
     /** A document of a response, in the charset of its header or of its page. */
     fun parse(response: HttpResponse): Document {
         val charset = response.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
-            ?.substringAfter("charset=", "")?.trim(' ', '"', ';')?.ifEmpty { null }
+            ?.let { CHARSET.find(it)?.groupValues?.get(1) }
             ?.takeIf { runCatching { java.nio.charset.Charset.forName(it) }.isSuccess }
         return Jsoup.parse(ByteArrayInputStream(response.body), charset, response.url)
     }
+
+    private val CHARSET = Regex("charset\\s*=\\s*[\"']?([^\\s\"';]+)", RegexOption.IGNORE_CASE)
 
     /** A list of nodes that are not all elements, such as the child nodes of an element. */
     class Nodes(val list: List<Node>)

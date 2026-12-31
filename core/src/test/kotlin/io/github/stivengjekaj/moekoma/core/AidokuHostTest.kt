@@ -210,4 +210,11 @@ class AidokuHostTest {
         assertEquals(-6, host.run { invoke("go")[0].toInt() })
         host.close()
     }
+
+    @Test fun readsAPageInTheCharsetOfItsHeader() {
+        val page = "<p>\u6771</p>".toByteArray(charset("GBK"))
+        for (type in listOf("text/html; charset=gbk", "text/html; Charset=GBK", "text/html;charset=\"gbk\"; x=1", "text/html; charset=gbk; x=1")) {
+            assertEquals(type, "\u6771", AidokuHtml.parse(HttpResponse(200, "https://x.test", mapOf("Content-Type" to type), page)).text())
+        }
+    }
 }
