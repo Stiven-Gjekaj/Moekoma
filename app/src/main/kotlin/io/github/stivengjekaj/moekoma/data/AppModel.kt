@@ -33,10 +33,12 @@ import okhttp3.Request
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,7 +62,7 @@ class AppModel(
     private val booksFolder = File(root, "Books")
     private val state = MutableStateFlow(Library())
     private val saving = Mutex()
-    private var saveJob: Job? = null
+    @Volatile private var saveJob: Job? = null
 
     val library: StateFlow<Library> = state.asStateFlow()
 
@@ -395,33 +397,34 @@ class AppModel(
     // Store
 
     /**
-     * Writes the library a short time after the last change, off the main thread. A page turn changes
-     * the library, so many changes become one write.
+     * Changes the library, and writes it a short time after the last change, off the main thread. A page turn changes
+     * the library, so many changes become one write. Changes can run at the same time, such as the page of the reader
+     * and the end of a download. Then [change] runs again on the newer library, so it must only compute.
      */
     internal fun change(change: (Library) -> Library) {
-        state.value = change(state.value)
-        if (lockedState.value) return
-        saveJob?.cancel()
-        saveJob = scope.launch {
-            delay(SAVE_DELAY)
-            write(state.value)
-        }
+        state.update(change)
+        if (!lockedState.value) save(SAVE_DELAY)
     }
 
     /** Writes the library now, such as when the app goes to the background. */
     fun flush() {
-        val job = saveJob ?: return
-        if (lockedState.value || !job.isActive) return
-        job.cancel()
-        saveJob = null
-        val snapshot = state.value
-        scope.launch { write(snapshot) }
+        if (!lockedState.value && saveJob?.isActive == true) save(0)
     }
 
-    private suspend fun write(snapshot: Library) = withContext(Dispatchers.IO) {
+    @Synchronized
+    private fun save(wait: Long) {
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(wait)
+            write()
+        }
+    }
+
+    /** Writes the newest library. It reads the library in the lock, so an older one does not go over a newer one. */
+    private suspend fun write() = withContext(Dispatchers.IO + NonCancellable) {
         saving.withLock {
             try {
-                LibraryStore.save(snapshot, libraryFile)
+                LibraryStore.save(state.value, libraryFile)
             } catch (e: Exception) {
                 fault.value = "The library was not saved: ${e.message}"
             }
