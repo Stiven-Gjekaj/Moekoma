@@ -86,6 +86,7 @@ import io.github.stivengjekaj.moekoma.core.BookMark
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.NovelSearch
 import io.github.stivengjekaj.moekoma.core.TextDecoding
+import io.github.stivengjekaj.moekoma.core.place
 import io.github.stivengjekaj.moekoma.data.AppModel
 import io.github.stivengjekaj.moekoma.data.SafeWebViewClient
 import io.github.stivengjekaj.moekoma.data.Settings
@@ -192,11 +193,20 @@ fun NovelReaderScreen(
         loaded = true
     }
 
+    // A check for new chapters can put one before the open chapter, which then has a new place. The page stays.
+    LaunchedEffect(book.pageCount) {
+        val old = novel ?: return@LaunchedEffect
+        if (old.chapters.size == book.pageCount) return@LaunchedEffect
+        val new = withContext(Dispatchers.IO) { model.novel(book) } ?: return@LaunchedEffect
+        chapter = new.place(chapter, old) ?: return@LaunchedEffect
+        novel = new
+    }
+
     // A chapter of an online novel downloads when it opens.
     var ready by remember { mutableStateOf<Int?>(null) }
     var fault by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(novel, chapter, attempt) {
+    LaunchedEffect(loaded, opened, attempt) {
         val current = novel ?: return@LaunchedEffect
         val item = current.chapters.getOrNull(chapter) ?: return@LaunchedEffect
         fault = null
@@ -211,9 +221,9 @@ fun NovelReaderScreen(
                 return@LaunchedEffect
             }
         }
-        ready = chapter
+        ready = opened
         // The next chapter downloads now, so that it opens with no wait, as in Asabunko. A fault here stays quiet.
-        val next = current.chapters.getOrNull(chapter + 1)
+        val next = novel?.chapters?.getOrNull(chapter + 1)
         if (fetchChapter != null && next?.remote != null && !File(folder, next.path).isFile) {
             try {
                 fetchChapter(chapter + 1)
@@ -267,7 +277,7 @@ fun NovelReaderScreen(
             fault != null -> Column(Modifier.align(Alignment.Center)) {
                 EmptyArt("The chapter did not load", fault!!) { PillButton("Try again", { attempt++ }) }
             }
-            ready != chapter -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
+            ready != opened -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
             else -> ChapterView(
                 folder = folder,
                 path = current.chapters[chapter.coerceIn(current.chapters.indices)].path,

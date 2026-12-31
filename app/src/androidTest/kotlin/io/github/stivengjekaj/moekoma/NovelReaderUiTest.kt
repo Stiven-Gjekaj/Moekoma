@@ -341,4 +341,23 @@ class NovelReaderUiTest {
         compose.waitUntil(5_000) { now(book).lastRead != null }
         assertEquals(0.6, now(book).position, 0.001)
     }
+
+    @Test fun aNewChapterBeforeTheOpenOneKeepsThePage() {
+        val book = novel(long("One"), long("Two"))
+        show(book)
+        waitPage()
+        scrollTo(book, 0.6)
+        val folder = container.model.folder(book)
+        val old = Novel.load(folder)!!
+        File(folder, "chapters/00003.html").writeText(long("Zero"))
+        old.copy(chapters = listOf(Novel.Chapter("Part 0", "chapters/00003.html", remote = "https://novel.test/new")) + old.chapters).save(folder)
+        container.model.update(book.id) { it.copy(page = 1, pageCount = 3) }
+        settle(1500)
+        assertEquals(0.6, place(), 0.02)
+        js("window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * 0.8)")
+        compose.waitUntil(5_000) { now(book).position > 0.75 }
+        assertEquals("The saved chapter", 1, now(book).page)
+        compose.onNodeWithContentDescription("Next chapter").performClick()
+        compose.waitUntil(5_000) { now(book).page == 2 }
+    }
 }
