@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookFormat
 import io.github.stivengjekaj.moekoma.core.HistoryEntry
+import io.github.stivengjekaj.moekoma.core.open
 import io.github.stivengjekaj.moekoma.data.AppModel
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
@@ -84,7 +85,7 @@ fun HistoryScreen(model: AppModel, onRead: (Book) -> Unit, onBack: () -> Unit) {
                                 chapters[book.id]?.getOrNull(entry.place) ?: "Chapter ${entry.place + 1}"
                             } else null
                             HistoryRow(entry, book, chapter, zone, onRemove = { model.change { it.copy(history = it.history.filterNot { e -> e.id == entry.id }) } }) {
-                                if (chapter != null) model.update(book.id) { it.copy(page = entry.place, position = 0.0) }
+                                if (chapter != null) model.update(book.id) { it.open(entry.place) }
                                 onRead(book)
                             }
                         }

@@ -1,0 +1,81 @@
+package io.github.stivengjekaj.moekoma.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.height
+import io.github.stivengjekaj.moekoma.ContinueReadingWidget
+import io.github.stivengjekaj.moekoma.FakeSource
+import io.github.stivengjekaj.moekoma.chapters
+import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.BookCategory
+import io.github.stivengjekaj.moekoma.core.BookFormat
+import io.github.stivengjekaj.moekoma.core.ChapterUpdate
+import io.github.stivengjekaj.moekoma.core.HistoryEntry
+import io.github.stivengjekaj.moekoma.core.Library
+import io.github.stivengjekaj.moekoma.core.OnlineDetails
+import io.github.stivengjekaj.moekoma.core.OnlinePage
+import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
+import java.util.Locale
+
+/** The Library screen, and the screens that it opens. */
+class LocalScreensTest : ScreenTest() {
+    private fun add(book: Book): Book = book.also { container.model.change { library -> library.copy(books = library.books + it) } }
+
+    private fun now(book: Book) = container.model.library.value.book(book.id)!!
+
+    private fun tap(text: String) = rule.onAllNodes(hasText(text)).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun showLibrary(scale: Float = 1f) = show {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+            LibraryScreen(container.model, container.settings, container.sources, container.downloads) {}
+        }
+    }
+
+    /** The menu of a book in the read list. */
+    private fun menu(title: String) {
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick) and hasAnyDescendant(hasText(title))).onFirst().performSemanticsAction(SemanticsActions.OnLongClick)
+        waitFor("the menu") { has("Delete") }
+    }
+
+    private fun readingNovel() = add(Book(title = "Tea", format = BookFormat.Novel, fileName = "f", pageCount = 5, page = 2, position = 0.7))
+
+    @Test
+    fun theHistoryKeepsThePlaceInTheOpenChapter() {
+        val book = readingNovel()
+        container.model.change { it.copy(history = listOf(HistoryEntry(book = book.id, place = 2, date = Instant.now()), HistoryEntry(book = book.id, place = 1, date = Instant.now()))) }
+        show { HistoryScreen(container.model, onRead = {}) {} }
+        tap("Chapter 3")
+        assertEquals(2 to 0.7, now(book).let { it.page to it.position })
+        tap("Chapter 2")
+        assertEquals(1 to 0.0, now(book).let { it.page to it.position })
+    }
+
+    @Test
+    fun theUpdatesKeepThePlaceInTheOpenChapter() {
+        val book = readingNovel()
+        container.model.change { it.copy(updates = listOf(2, 4).map { place -> ChapterUpdate(book = book.id, chapter = place, found = Instant.now()) }) }
+        show { UpdatesScreen(container.model, container.downloads, onRead = {}) {} }
+        tap("Chapter 3")
+        assertEquals(2 to 0.7, now(book).let { it.page to it.position })
+        tap("Chapter 5")
+        assertEquals(4 to 0.0, now(book).let { it.page to it.position })
+    }
+}

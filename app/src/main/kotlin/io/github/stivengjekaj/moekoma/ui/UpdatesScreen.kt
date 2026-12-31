@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.ChapterUpdate
+import io.github.stivengjekaj.moekoma.core.open
 import io.github.stivengjekaj.moekoma.data.AppModel
 import io.github.stivengjekaj.moekoma.data.Downloads
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
@@ -76,7 +77,7 @@ fun UpdatesScreen(model: AppModel, downloads: Downloads, onRead: (Book) -> Unit,
                         library.book(update.book)?.let { book ->
                             UpdateRow(update, book, model, update.chapter in downloaded[book.id].orEmpty()) {
                                 // The reader opens at the new chapter.
-                                model.update(book.id) { it.copy(page = update.chapter, position = 0.0) }
+                                model.update(book.id) { it.open(update.chapter) }
                                 onRead(book)
                             }
                         }
