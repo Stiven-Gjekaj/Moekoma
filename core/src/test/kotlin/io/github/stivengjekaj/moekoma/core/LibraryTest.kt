@@ -303,4 +303,11 @@ class LibraryTest {
         assertFalse(library.hasBook(entry.copy(series = "urn:book:2")))
         assertEquals("The book is a file.", null, library.books.single().origin)
     }
+
+    @Test fun findsABookWhoseMemoChanged() {
+        val origin = BookOrigin(UUID.randomUUID(), "7", "/m/1")
+        val library = Library(books = listOf(Book(title = "A", fileName = "a", pageCount = 1, origin = origin)))
+        assertEquals("A", library.book(origin.copy(series = "/m/1\n{\"v\":2}"))?.title)
+        assertEquals(null, library.book(origin.copy(series = "/m/12")))
+    }
 }

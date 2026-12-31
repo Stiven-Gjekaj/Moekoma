@@ -156,7 +156,11 @@ data class Library(
     @Serializable(with = KnownMarks::class) val marks: List<BookMark> = emptyList(),
 ) {
     /** The book of a series or a novel of a source, when the library has it. */
-    fun book(origin: BookOrigin): Book? = books.firstOrNull { it.origin == origin }
+    fun book(origin: BookOrigin): Book? {
+        fun key(origin: BookOrigin) = origin.copy(series = stableId(origin.series))
+        val key = key(origin)
+        return books.firstOrNull { book -> book.origin?.let(::key) == key }
+    }
 
     /** True when a book came from this entry of a catalog. */
     fun hasBook(publication: BookOrigin): Boolean = books.any { it.publication == publication }

@@ -55,10 +55,10 @@ data class Novel(
      */
     fun merge(online: List<OnlineChapter>, fileExtension: String = "html"): Merged {
         val old = chapters
-        val source = online.associateBy { key(it.id) }
+        val source = online.associateBy { stableId(it.id) }
         val indices = mutableMapOf<String, Int>()
-        old.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(key(it), index) } }
-        val known = online.mapNotNull { indices[key(it.id)] }
+        old.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(stableId(it), index) } }
+        val known = online.mapNotNull { indices[stableId(it.id)] }
         // When the source changed its order, a place between two old chapters means nothing. The new chapters go to the end.
         val ordered = known.zipWithNext().all { (a, b) -> a <= b }
 
@@ -66,14 +66,14 @@ data class Novel(
         val before = List(old.size + 1) { mutableListOf<Chapter>() }
         var place = if (ordered) known.firstOrNull() ?: old.size else old.size
         var count = old.size
-        for (chapter in online.distinctBy { key(it.id) }) {
-            val index = indices[key(chapter.id)]
+        for (chapter in online.distinctBy { stableId(it.id) }) {
+            val index = indices[stableId(chapter.id)]
             if (index == null) {
                 before[place] += Chapter(chapter.title, "chapters/%05d.%s".format(Locale.ROOT, ++count, fileExtension), chapter.id)
             } else if (ordered) {
                 place = index + 1
                 // A chapter that the source removed stays next to the chapter before it.
-                while (place < old.size && old[place].remote?.let { key(it) in source } != true) place++
+                while (place < old.size && old[place].remote?.let { stableId(it) in source } != true) place++
             }
         }
 
@@ -86,7 +86,7 @@ data class Novel(
             val chapter = old.getOrNull(index) ?: return@forEachIndexed
             places += all.size
             // The source can give a new memo for a chapter that the novel has.
-            all += chapter.remote?.let { source[key(it)] }?.let { chapter.copy(remote = it.id) } ?: chapter
+            all += chapter.remote?.let { source[stableId(it)] }?.let { chapter.copy(remote = it.id) } ?: chapter
         }
         return Merged(copy(chapters = all), added, places)
     }
@@ -99,9 +99,6 @@ data class Novel(
         return chapters.indexOfFirst { it.path == path }.takeIf { it >= 0 }
     }
 
-    /** The part of a chapter ID that stays the same. A Mihon source puts a memo that can change after the first line. */
-    private fun key(id: String) = id.substringBefore('\n')
-
     fun save(folder: File) {
         File(folder, FILE_NAME).writeText(json.encodeToString(serializer(), this))
     }
@@ -113,6 +110,9 @@ data class Novel(
         fun load(folder: File): Novel = json.decodeFromString(serializer(), File(folder, FILE_NAME).readText())
     }
 }
+
+/** The part of the ID of a chapter or a series that stays the same. A Mihon source puts a memo that can change after the first line. */
+internal fun stableId(id: String) = id.substringBefore('\n')
 
 /** Writes text as simple XHTML, so that each importer of text gives the same kind of chapter. */
 object Xhtml {
