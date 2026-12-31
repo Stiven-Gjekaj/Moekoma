@@ -185,9 +185,6 @@ fun PageReader(
     SystemBars(visible = bars)
     KeepScreenOn(prefs.keepScreenOn)
 
-    LaunchedEffect(page) {
-        if (pages.isNotEmpty()) onPage(page)
-    }
     // On an e-ink screen, a black frame clears the ghost image of the last pages.
     LaunchedEffect(turns) {
         if (eInk && prefs.refreshEvery > 0 && turns > 0 && turns % prefs.refreshEvery == 0) {
@@ -207,12 +204,13 @@ fun PageReader(
     // Two pages show side by side when the screen is wider than it is tall. A page of two pages in one image is alone.
     val configuration = LocalConfiguration.current
     val pairs = mode != ReadingMode.Vertical && layout.spreads && configuration.screenWidthDp > configuration.screenHeightDp
-    var widePages by remember(pages) { mutableStateOf(emptySet<Int>()) }
+    // Null until the reader knows the size of each page. No pair shows before that, because it can be a wrong pair.
+    var widePages by remember(pages) { mutableStateOf<Set<Int>?>(null) }
     LaunchedEffect(pages, pairs) {
-        if (pairs) widePages = withContext(Dispatchers.IO) { pages.indices.filter { isWide(pages[it]) }.toSet() }
+        if (pairs && widePages == null) widePages = withContext(Dispatchers.IO) { pages.indices.filter { isWide(pages[it]) }.toSet() }
     }
     val spreads = remember(pages, pairs, layout.shift, widePages) {
-        if (pairs) Spreads.make(pages.size, { it in widePages }, layout.shift) else pages.indices.map { listOf(it) }
+        if (pairs) widePages?.let { wide -> Spreads.make(pages.size, { it in wide }, layout.shift) }.orEmpty() else pages.indices.map { listOf(it) }
     }
     val spread = Spreads.index(page, spreads)
     val currentSpreads by rememberUpdatedState(spreads)
@@ -227,6 +225,11 @@ fun PageReader(
     }
     // "3 of 20", or "2-3 of 20" for a spread of two pages.
     val shown = spreads.getOrNull(spread) ?: listOf(page)
+    // The last page of the book can be the second page of a pair.
+    val reached = if (spread == spreads.lastIndex) shown.last() else page
+    LaunchedEffect(reached) {
+        if (pages.isNotEmpty()) onPage(reached)
+    }
     val pageLabel = if (shown.size > 1) "${shown.first() + 1}-${shown.last() + 1} of ${pages.size}" else "${page + 1} of ${pages.size}"
 
     // The page holds a reference to tap from its first composition, so tap reads the layout and the mode of now.
@@ -247,6 +250,7 @@ fun PageReader(
                 "This book has no pages.", color = palette.textSecondary,
                 modifier = Modifier.align(Alignment.Center),
             )
+            spreads.isEmpty() -> {}
             mode == ReadingMode.Vertical -> VerticalReader(pages, page, eInk, onPage = { page = it }, onTurn = { turns++ }, onTap = { bars = !bars })
             else -> PagedReader(
                 pages, spreads, mode == ReadingMode.RightToLeft, spread, eInk, layout,

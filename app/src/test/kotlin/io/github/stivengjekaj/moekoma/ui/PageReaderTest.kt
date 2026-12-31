@@ -72,4 +72,26 @@ class PageReaderTest : ScreenTest() {
         rule.waitForIdle()
         assertEquals(0, reported.last())
     }
+
+    @Test
+    fun theLastPairIsTheEndOfTheBook() {
+        open(files(5), ReadingMode.LeftToRight, wide = true)
+        waitFor("the pages") { has("1 of 5") }
+        key()
+        assertEquals(1, reported.last())
+        key()
+        waitFor("the last pair") { has("4-5 of 5") }
+        assertEquals(4, reported.last())
+        key(forward = false)
+        assertEquals(1, reported.last())
+    }
+
+    /** The last page is wide, so it is alone, and the page before it is not the end of the book. */
+    @Test
+    fun thePageBeforeAWideLastPageIsNotTheEnd() {
+        open(files(4) + image("wide", 90, 60), ReadingMode.LeftToRight, wide = true, start = 3)
+        waitFor("the page") { has("4 of 5") }
+        rest(300)
+        assertEquals(setOf(3), reported.toSet())
+    }
 }

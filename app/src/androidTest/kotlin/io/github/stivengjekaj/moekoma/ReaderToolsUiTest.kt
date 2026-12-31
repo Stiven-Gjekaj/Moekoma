@@ -101,7 +101,7 @@ class ReaderToolsUiTest {
         compose.onNodeWithContentDescription("Page 3").assertIsDisplayed()
         compose.onNodeWithContentDescription("Page 3").performTouchInput { click(Offset(width * 0.9f, height / 2f)) }
         compose.onNodeWithText("4-5 of 5").assertIsDisplayed()
-        assertEquals(3, container.model.library.value.book(book.id)!!.page)
+        assertEquals(4, container.model.library.value.book(book.id)!!.page)
 
         // The pairs move by one page.
         compose.onNodeWithContentDescription("Page layout").performClick()
