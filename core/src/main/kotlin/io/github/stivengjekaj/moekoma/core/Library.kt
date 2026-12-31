@@ -321,14 +321,19 @@ data class BookMark(
     val text: String,
     val kind: Kind,
     @Serializable(with = InstantSerializer::class) val created: Instant = now(),
+    /**
+     * The number of the UTF-16 units of the chapter before the words of a highlight, with no white space. The same words
+     * can be in the chapter more than one time. A mark of an older version does not have it.
+     */
+    val start: Int? = null,
 ) {
     @Serializable
     enum class Kind { @SerialName("bookmark") Bookmark, @SerialName("highlight") Highlight }
 
     companion object {
         /** A mark at a place that stays between 0 and 1. */
-        fun at(book: UUID, chapter: Int, position: Double, text: String, kind: Kind): BookMark =
-            BookMark(book = book, chapter = chapter, position = part(position), text = text, kind = kind)
+        fun at(book: UUID, chapter: Int, position: Double, text: String, kind: Kind, start: Int? = null): BookMark =
+            BookMark(book = book, chapter = chapter, position = part(position), text = text, kind = kind, start = start)
     }
 }
 
