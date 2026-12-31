@@ -1,12 +1,17 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
+import io.github.stivengjekaj.moekoma.core.Opds
 import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,5 +85,24 @@ class CatalogScreensTest : ScreenTest() {
         rule.onNodeWithText("Try again").performClick()
         waitFor("the next page") { has("Second") }
         assertTrue(has("First"))
+    }
+
+    @Test fun aDownloadGoesOnWhenTheUserLeavesTheBook() {
+        val asked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val base = serve("/book.txt" to { _ -> asked.countDown(); go.await(); "Some text.".toByteArray() })
+        val book = Opds.parse(feed("Shelf", entry("Tea")), "$base/feed").publications.single()
+        val link = SourceLink(id = list, url = "$base/feed", kind = SourceKind.Opds)
+        var visible by mutableStateOf(true)
+        show { if (visible) PublicationScreen(container, link, book, {}, {}) }
+        rule.onNodeWithText("Download").performClick()
+        waitFor("the request") { asked.count == 0L }
+        rule.runOnIdle { visible = false }
+        pause(300)
+        rule.runOnIdle { visible = true }
+        waitFor("the state of the download") { has("Downloading") }
+        go.countDown()
+        until("the book") { container.model.library.value.books.any { it.title == "Tea" } }
+        assertEquals(null, container.model.fault.value)
     }
 }

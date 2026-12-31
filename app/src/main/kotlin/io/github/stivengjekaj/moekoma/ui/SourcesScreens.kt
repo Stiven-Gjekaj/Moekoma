@@ -51,7 +51,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -448,8 +447,7 @@ private fun PublicationTile(container: AppContainer, source: SourceLink, book: O
 @Composable
 fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPublication, onRead: (RemoteBook) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var downloading by remember { mutableStateOf(false) }
+    val active by container.catalogDownloads.collectAsState()
     var downloaded by remember { mutableStateOf(false) }
 
     val stream = book.stream
@@ -486,15 +484,10 @@ fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPub
                     )
                 })
                 book.download?.let { (url, ext) ->
+                    val downloading = url in active
                     PillButton(
                         if (downloaded) "In the library" else if (downloading) "Downloading" else "Download",
-                        {
-                            downloading = true
-                            scope.launch {
-                                downloaded = container.model.download(url, source, book.title, ext)
-                                downloading = false
-                            }
-                        },
+                        { container.downloadPublication(url, source, book.title, ext) { downloaded = it } },
                         enabled = !downloading && !downloaded,
                     )
                 }

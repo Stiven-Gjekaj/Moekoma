@@ -790,7 +790,8 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
                                 }) { Text("Remove", color = palette.danger) }
                                 else -> TextButton(onClick = {
                                     working[info.id] = true
-                                    scope.launch {
+                                    // The install goes on when the user leaves the screen.
+                                    container.scope.launch {
                                         try {
                                             container.sources.install(info, link)
                                         } catch (e: Exception) {

@@ -17,6 +17,7 @@ import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.core.SourceOption
 import java.io.IOException
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +104,27 @@ class OnlineSourceScreenTest : ScreenTest() {
         rest(300)
         assertTrue(has("Title 1") && has("Title 2") && has("tea"))
         assertEquals(listOf("tea 1", "tea 2"), asked.toList())
+    }
+
+    @Test fun anInstallGoesOnWhenTheUserLeavesTheList() {
+        val asked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        lateinit var base: String
+        base = serve(
+            "/list.json" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"1.0.0","url":"$base/c.js","iconUrl":""}]""".toByteArray() },
+            "/c.js" to { _ -> asked.countDown(); go.await(); "module.exports = {}".toByteArray() },
+        )
+        val link = SourceLink(id = list, url = "$base/list.json", kind = SourceKind.LnReader)
+        container.model.change { it.copy(sources = listOf(link)) }
+        var visible by mutableStateOf(true)
+        show { if (visible) SourceListScreen(container, link) {} }
+        waitFor("the source") { has("Quiet") }
+        rule.onNodeWithText("Install").performClick()
+        waitFor("the request") { asked.count == 0L }
+        rule.runOnIdle { visible = false }
+        pause(300)
+        go.countDown()
+        until("the source in the library") { container.model.library.value.installed.any { it.info.id == "quiet" } }
+        assertEquals(null, container.model.fault.value)
     }
 }
