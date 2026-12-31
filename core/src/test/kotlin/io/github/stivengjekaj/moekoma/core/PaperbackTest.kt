@@ -284,4 +284,15 @@ class PaperbackTest {
         assertEquals("Vol. 2 Ch. 1.0E20", source.details(OnlineSeries("a", "A")).chapters[0].title)
         source.close()
     }
+
+    @Test fun opensThePopularSeriesAndNotTheGenres() = runBlocking {
+        val source = small("""
+            async getDiscoverSections() { return [{ id: 'g', title: 'Popular genres', type: 4 }, { id: 't', title: 'Top rated', type: 1 }, { id: 'p', title: 'Popular', type: 1 },
+              { id: 'n', title: 'New genres', type: 4 }, { id: 'u', title: 'Chapters', type: 3 }]; },
+            async getDiscoverSectionItems(section) { return { items: [{ mangaId: section.id, title: section.title }] }; }
+        """)
+        assertEquals(listOf("p"), source.popular(1).items.map { it.id })
+        assertEquals(listOf("u"), source.latest(1).items.map { it.id })
+        source.close()
+    }
 }

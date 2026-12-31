@@ -215,8 +215,12 @@ class PaperbackExtension private constructor(
         }
     }
 
-    private fun section(words: List<String>, type: Int? = null) =
-        sections.firstOrNull { section -> (type != null && section.type == type) || words.any { it in "${section.id} ${section.title}".lowercase() } }
+    /** The section of a type, or else the section with the first of the words that a section has. A section of the type 4 has genres and no series. */
+    private fun section(words: List<String>, type: Int? = null): Section? {
+        val lists = sections.filter { it.type != 4 }
+        return lists.firstOrNull { it.type == type }
+            ?: words.firstNotNullOfOrNull { word -> lists.firstOrNull { word in "${it.id} ${it.title}".lowercase() } }
+    }
 
     private val popularSection get() = section(listOf("popular", "trend", "hot", "top"))
     private val latestSection get() = section(listOf("latest", "update", "recent", "new"), type = 3)
