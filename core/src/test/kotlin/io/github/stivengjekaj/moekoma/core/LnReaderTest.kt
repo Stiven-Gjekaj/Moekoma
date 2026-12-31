@@ -283,4 +283,9 @@ class LnReaderTest {
         assertEquals(listOf("%C4%E3%BA%C3", "你a好", "%E4%BD%A0%E5%A5%BD", "你"), source.search("你好", 1).items.map { it.id })
         source.close()
     }
+
+    @Test fun readsTheOtherPluginsOfAListWithAWrongEntry() {
+        val list = """[{"id":"a","name":"A"},{"id":"b","name":"B","version":"1","url":"https://x.test/b.js"},5]"""
+        assertEquals(listOf("b"), LnReaderIndex.parse(list.toByteArray()).map { it.id })
+    }
 }

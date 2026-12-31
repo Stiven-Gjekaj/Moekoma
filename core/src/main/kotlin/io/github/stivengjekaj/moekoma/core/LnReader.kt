@@ -1,7 +1,6 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -23,7 +22,9 @@ object LnReaderIndex {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun parse(data: ByteArray): List<SourceInfo> = json.decodeFromString(ListSerializer(Item.serializer()), String(data, Charsets.UTF_8)).map { item ->
+    fun parse(data: ByteArray): List<SourceInfo> = json.parseToJsonElement(String(data, Charsets.UTF_8)).jsonArray.mapNotNull { element ->
+        // A wrong entry does not hide the other plugins.
+        val item = runCatching { json.decodeFromJsonElement(Item.serializer(), element) }.getOrNull() ?: return@mapNotNull null
         SourceInfo(
             id = item.id, name = item.name,
             language = item.lang.orEmpty().trim { it.isWhitespace() || it == '‎' || it == '‏' },
