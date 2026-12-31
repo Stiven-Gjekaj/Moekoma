@@ -169,6 +169,30 @@ class NovelReaderUiTest {
         assertEquals("The saved place after the restore", 0.6, now(book).position, 0.05)
     }
 
+    @Test fun bookmarkInTheOpenChapterMovesThePage() {
+        val book = novel(long("One"))
+        container.model.change { it.copy(marks = listOf(BookMark.at(book.id, 0, 0.2, "Mark here", BookMark.Kind.Bookmark))) }
+        show(book)
+        waitPage()
+        scrollTo(book, 0.7)
+        compose.onNodeWithContentDescription("Marks").performClick()
+        compose.onNodeWithContentDescription("Bookmark: Mark here").performClick()
+        settle(2000)
+        assertEquals("The place on the screen", 0.2, place(), 0.05)
+    }
+
+    @Test fun openChapterInTheListKeepsTheSavedPlaceTrue() {
+        val book = novel(long("One"), long("Two"))
+        show(book)
+        waitPage()
+        scrollTo(book, 0.7)
+        compose.onNodeWithContentDescription("Chapters").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Part 1").fetchSemanticsNodes().size > 1 }
+        compose.onAllNodesWithText("Part 1").onLast().performClick()
+        settle(2000)
+        assertEquals("The saved place is the place on the screen", place(), now(book).position, 0.05)
+    }
+
     @Test fun historyRowOfTheOpenChapterKeepsThePlace() {
         val book = novel(long("One"), long("Two"))
         container.model.update(book.id) { it.read(chapter = 1, position = 0.6) }

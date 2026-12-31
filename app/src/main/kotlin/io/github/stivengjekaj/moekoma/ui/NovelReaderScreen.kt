@@ -124,7 +124,7 @@ fun NovelReaderScreen(
     var loaded by remember { mutableStateOf(false) }
     // The library has the place of the user, also after Android made the app again.
     var chapter by remember(bookId) { mutableIntStateOf(book.page) }
-    var start by remember(bookId) { mutableStateOf(book.position) }
+    var start by remember(bookId) { mutableStateOf(ChapterPlace(book.position)) }
     var bars by rememberSaveable { mutableStateOf(true) }
     var showChapters by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
@@ -137,8 +137,6 @@ fun NovelReaderScreen(
     var showSearch by remember { mutableStateOf(false) }
     var searchWords by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(NovelSearch.Found()) }
-    // Words to show when the chapter opens, from a search or a highlight.
-    var pendingFind by remember { mutableStateOf<String?>(null) }
     var showMarks by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val view = LocalView.current
@@ -206,10 +204,19 @@ fun NovelReaderScreen(
         }
     }
 
-    fun go(index: Int, place: Double = 0.0) {
+    /**
+     * The one way to a place of the book. In the chapter that shows, the page moves and reports its new place, so that
+     * the saved place is always the place that shows. Another chapter opens at the place.
+     */
+    fun go(index: Int, to: ChapterPlace = ChapterPlace(0.0)) {
         val chapters = novel?.chapters ?: return
         if (index !in chapters.indices) return
-        start = place
+        if (index == chapter && pageReady == opened) {
+            scope.launch { control.go(to) }
+            return
+        }
+        start = to
+        place = to.part ?: 0.0
         chapter = index
         opened++
         model.update(bookId) { it.read(chapter = index, position = place) }
@@ -254,16 +261,13 @@ fun NovelReaderScreen(
                 onTap = { bars = !bars },
                 onLink = { path -> current.chapters.indexOfFirst { File(folder, it.path).canonicalPath == path }.takeIf { it >= 0 }?.let { go(it) } },
                 // The answer of a second quick key can come after the next chapter opened.
-                onEnd = { page, forward -> if (page == opened) go(chapter + if (forward) 1 else -1, if (forward) 0.0 else 1.0) },
+                onEnd = { page, forward -> if (page == opened) go(chapter + if (forward) 1 else -1, ChapterPlace(if (forward) 0.0 else 1.0)) },
                 control = control,
                 onLoaded = loaded@{ page ->
                     if (page != opened) return@loaded
                     pageReady = page
                     showSavedMarks()
                     if (speakNext) { speakNext = false; startSpeech() }
-                    scope.launch {
-                        pendingFind?.let { words -> pendingFind = null; control.find(words) }
-                    }
                 },
                 onHighlight = { words ->
                     model.change { it.copy(marks = it.marks + BookMark.at(bookId, chapter, place, words, BookMark.Kind.Highlight)) }
@@ -315,9 +319,8 @@ fun NovelReaderScreen(
                     items(found.results) { result ->
                         Column(
                             Modifier.fillMaxWidth().clickable {
-                                pendingFind = result.words
                                 showSearch = false
-                                if (result.chapter == chapter) scope.launch { pendingFind?.let { words -> pendingFind = null; control.find(words) } } else go(result.chapter)
+                                go(result.chapter, ChapterPlace(words = result.words))
                             }.padding(vertical = 10.dp),
                         ) {
                             Text(novel?.chapters?.getOrNull(result.chapter)?.title ?: "Chapter ${result.chapter + 1}", style = MaterialTheme.typography.titleSmall)
@@ -351,12 +354,7 @@ fun NovelReaderScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 showMarks = false
-                                if (mark.kind == BookMark.Kind.Highlight) pendingFind = mark.text
-                                if (mark.chapter == chapter && mark.kind == BookMark.Kind.Highlight) {
-                                    scope.launch { pendingFind?.let { words -> pendingFind = null; control.find(words) } }
-                                } else {
-                                    go(mark.chapter, mark.position)
-                                }
+                                go(mark.chapter, ChapterPlace(mark.position, mark.text.takeIf { mark.kind == BookMark.Kind.Highlight }))
                             }.padding(vertical = 8.dp).semantics(mergeDescendants = true) {
                                 contentDescription = tr((if (mark.kind == BookMark.Kind.Highlight) "Highlight: " else "Bookmark: ") + mark.text)
                             },
@@ -394,7 +392,7 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ChapterView(
-    folder: File, path: String, page: Int, css: String, start: Double, eInk: Boolean, background: Color,
+    folder: File, path: String, page: Int, css: String, start: ChapterPlace, eInk: Boolean, background: Color,
     onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
     control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (String) -> Unit,
 ) {
@@ -415,7 +413,7 @@ private fun ChapterView(
     val shown = remember { intArrayOf(-1) }
 
     fun style(web: WebView, keepPlace: Boolean) {
-        val go = if (keepPlace) "" else "window.moekoma.go($currentStart);"
+        val go = if (keepPlace) "" else "window.moekoma.go(${currentStart.json()});"
         web.evaluateJavascript("window.moekoma.applyStyle(${JSONObject.quote(currentCss + ChapterControl.CSS)}); $go") {
             web.alpha = 1f
             if (keepPlace) return@evaluateJavascript

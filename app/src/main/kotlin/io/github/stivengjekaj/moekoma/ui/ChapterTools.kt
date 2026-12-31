@@ -16,6 +16,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
+/** A place in a chapter. The page goes to the words, and else to the part. With no part, the page then stays where it is. */
+data class ChapterPlace(
+    /** The part of the chapter before the screen, from 0 to 1. */
+    val part: Double? = null,
+    val words: String? = null,
+) {
+    fun json(): String = JSONObject().putOpt("part", part).putOpt("words", words).toString()
+}
+
 /**
  * The calls of the novel reader to the page of a chapter: the sentences for the speech, the search, and the marks, as
  * in Asabunko. A sentence and a mark are ranges of the text of the page, and the CSS Custom Highlight API shows them
@@ -39,8 +48,7 @@ class ChapterControl {
 
     suspend fun clearSentence() { call("window.moekoma && window.moekoma.clear('moekoma-speech'); return true;") }
 
-    /** Shows the first place of the words in the chapter. It gives false when the chapter does not have them. */
-    suspend fun find(words: String): Boolean = call("return !!(window.moekoma && window.moekoma.find(${JSONObject.quote(words)}));") == "true"
+    suspend fun go(place: ChapterPlace) { call("window.moekoma && window.moekoma.go(${place.json()}); return true;") }
 
     suspend fun showMarks(texts: List<String>) { call("window.moekoma && window.moekoma.marks(${JSONArray(texts)}); return true;") }
 
@@ -101,7 +109,14 @@ class ChapterControl {
               window.moekoma = {
                 // The place for the library. A chapter that fits the screen is read.
                 place() { return axis().max > 0 ? part() : 1; },
-                go(part) { goToPart(part); },
+                // Goes to a ChapterPlace.
+                go(place) {
+                  if (place.words) {
+                    const f = flat(), at = f.text.toLowerCase().indexOf(place.words.toLowerCase());
+                    if (at >= 0) { const r = range(f, at, at + place.words.length); CSS.highlights.set('moekoma-find', new Highlight(r)); show(r); return; }
+                  }
+                  if (place.part != null) goToPart(place.part);
+                },
                 // Puts the style of the reader into the page. The text keeps its place.
                 applyStyle(css) {
                   const old = part();
@@ -135,11 +150,6 @@ class ChapterControl {
                   CSS.highlights.set('moekoma-speech', new Highlight(r)); show(r);
                 },
                 clear(name) { CSS.highlights.delete(name); },
-                find(words) {
-                  const f = flat(); const at = f.text.toLowerCase().indexOf(String(words).toLowerCase());
-                  if (at < 0) return false;
-                  const r = range(f, at, at + words.length); CSS.highlights.set('moekoma-find', new Highlight(r)); show(r); return true;
-                },
                 marks(texts) {
                   const f = flat(); const h = new Highlight();
                   for (const t of texts) { const at = f.text.indexOf(t); if (at >= 0) h.add(range(f, at, at + t.length)); }
