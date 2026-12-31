@@ -75,6 +75,7 @@ class Sources(
     private val code = SourceCode(model.root)
     private val context = context.applicationContext
     private val aidokuPlatform by lazy { AndroidAidokuPlatform(this.context) }
+    private val drawnPages by lazy { DrawnPages(File(this.context.cacheDir, "aidoku-pages")) }
     private val paperbackWebView by lazy { PaperbackWebView(this.context) }
 
     init {
@@ -429,7 +430,7 @@ class Sources(
             val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
             val loaded = AidokuSource.load(source.info, file, code.settings(source), networkFetcher(), aidokuPlatform)
-            AidokuOnlineSource(source, loaded, http, File(context.cacheDir, "aidoku-pages/" + source.info.id.replace('/', '_')))
+            AidokuOnlineSource(source, loaded, http, drawnPages)
         }
         SourceKind.Paperback -> {
             val file = code.file(source)

@@ -14,6 +14,7 @@ import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.data.AidokuOnlineSource
 import io.github.stivengjekaj.moekoma.data.AndroidAidokuPlatform
 import io.github.stivengjekaj.moekoma.data.ChapterContent
+import io.github.stivengjekaj.moekoma.data.DrawnPages
 import io.github.stivengjekaj.moekoma.data.networkFetcher
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -40,7 +41,7 @@ class AidokuDeviceTest {
         val listUrl = "http://10.0.2.2:8765/aidoku/index.min.json"
         val info = AidokuIndex.parse(fetcher(HttpRequest(listUrl)).body, listUrl).first { it.id == "en.test" }
         val file = File(context.cacheDir, "test.aix").apply { writeBytes(fetcher(HttpRequest(info.code)).body) }
-        val source = AidokuOnlineSource(InstalledSource(UUID.randomUUID(), info), AidokuSource.load(info, file, null, fetcher, platform), client, File(context.cacheDir, "aidoku-test"))
+        val source = AidokuOnlineSource(InstalledSource(UUID.randomUUID(), info), AidokuSource.load(info, file, null, fetcher, platform), client, DrawnPages(File(context.cacheDir, "aidoku-test")))
         val series = source.popular(1).items.single()
         assertEquals("Aidoku Sunrise", series.title)
         val details = source.details(series)

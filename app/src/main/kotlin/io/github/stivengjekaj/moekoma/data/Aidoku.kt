@@ -55,12 +55,38 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+/** The pages that the Aidoku sources drew, as files in the cache, with one folder for each chapter of a source. */
+class DrawnPages(private val root: File) {
+    init {
+        // No reader shows the pages of the last run of the app.
+        root.deleteRecursively()
+    }
+
+    /** The folder of the pages of a chapter. It also removes the pages of the older chapters of the source. */
+    fun folder(source: String, series: String, chapter: String): File {
+        val folder = File(root, "${source.replace('/', '_')}/${hash("$series\n$chapter".toByteArray())}")
+        folder.mkdirs()
+        folder.setLastModified(System.currentTimeMillis())
+        // The last four chapters stay, and also each chapter of the last hour, because a reader can show a chapter
+        // while the downloads get many others.
+        val old = System.currentTimeMillis() - 60 * 60 * 1000
+        folder.parentFile?.listFiles().orEmpty().map { it to it.lastModified() }.sortedByDescending { it.second }.drop(4)
+            .filter { it.second < old }.forEach { it.first.deleteRecursively() }
+        return folder
+    }
+
+    /** Writes a page. A page that changed gets a new name, because the reader keeps the images by their name. */
+    fun write(folder: File, index: Int, page: ByteArray): File = File(folder, "$index-${hash(page)}.png").apply { writeBytes(page) }
+
+    private fun hash(data: ByteArray) = UUID.nameUUIDFromBytes(data).toString()
+}
+
 /** An Aidoku source as an [OnlineSource]. A page that the source drew goes to a file in the cache. */
 class AidokuOnlineSource(
     private val installed: InstalledSource,
     val source: AidokuSource,
     private val client: OkHttpClient,
-    private val drawn: File,
+    private val drawn: DrawnPages,
 ) : OnlineSource {
     override val info: SourceInfo get() = installed.info
     override val canShowLatest: Boolean get() = source.canShowLatest
@@ -81,13 +107,12 @@ class AidokuOnlineSource(
     override suspend fun content(chapter: OnlineChapter, series: OnlineSeries): ChapterContent = when (val content = source.content(chapter, series)) {
         is AidokuContent.Html -> ChapterContent.Html(content.html)
         is AidokuContent.Pages -> withContext(Dispatchers.IO) {
-            drawn.mkdirs()
-            val stamp = UUID.randomUUID()
+            val folder by lazy { drawn.folder(info.id, series.id, chapter.id) }
             ChapterContent.Pages(content.pages.mapIndexed { index, page ->
                 when (page) {
                     is AidokuPage.Remote -> RemoteImage(installed.id, page.request, "${installed.id}|${page.request.url}")
                     is AidokuPage.Drawn -> {
-                        val file = File(drawn, "$stamp-$index.png").apply { writeBytes(page.png) }
+                        val file = drawn.write(folder, index, page.png)
                         RemoteImage(installed.id, file, "${installed.id}|${file.name}")
                     }
                 }
