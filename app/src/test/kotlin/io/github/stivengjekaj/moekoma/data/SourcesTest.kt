@@ -326,6 +326,20 @@ class SourcesTest : ModelTest() {
         return made to main { runCatching { container.sources.update(listOf(new), link) } }.exceptionOrNull()
     }
 
+    @Test fun theNewVersionOfASourceDownloadsWithThePasswordOfItsList() {
+        val asked = mutableListOf<String?>()
+        val base = serve("/new" to { call -> asked += call.requestHeaders.getFirst("Authorization"); "no code".toByteArray() })
+        for (kind in listOf(SourceKind.LnReader, SourceKind.Mihon)) {
+            val link = SourceLink(url = "$base/list.json", kind = kind, username = "reader")
+            val made = InstalledSource(link.id, FakeSource("9").info)
+            container.model.change { it.copy(sources = listOf(link), installed = listOf(made)) }
+            container.sources.useKey(link, "key")
+            asked.clear()
+            main { runCatching { container.sources.update(listOf(made.info.copy(version = "2", code = "$base/new")), link) } }
+            assertEquals(kind.label, listOf(true), asked.map { it != null })
+        }
+    }
+
     @Test fun aNewVersionThatDoesNotLoadLeavesTheSignInOfTheOldOne() = withKeyStore {
         val (made, fault) = updateSignedIn(extension("new", "throw new Error('broken');"))
         assertTrue(fault.toString(), "broken" in fault?.message.orEmpty())
