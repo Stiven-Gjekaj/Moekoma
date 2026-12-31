@@ -73,7 +73,7 @@ fun UpdatesScreen(model: AppModel, downloads: Downloads, onRead: (Book) -> Unit,
             LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
                 days.forEach { (day, group) ->
                     item(key = day.toString()) {
-                        Text(dayName(day), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() })
+                        DayTitle(day)
                     }
                     items(group, key = { it.id }) { update ->
                         library.book(update.book)?.let { book ->
@@ -110,3 +110,9 @@ private fun UpdateRow(update: ChapterUpdate, book: Book, model: AppModel, downlo
 /** The day of a check or a visit, such as "Saturday, October 24". Each language has its own order of the day and the month. */
 internal fun dayName(day: LocalDate, locale: Locale = Locale.getDefault()): String =
     day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale))
+
+/** The title of the checks or the visits of one day. */
+@Composable
+internal fun DayTitle(day: LocalDate) {
+    Text(dayName(day), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() })
+}

@@ -26,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.core.Book
@@ -76,7 +74,7 @@ fun HistoryScreen(model: AppModel, onRead: (Book) -> Unit, onBack: () -> Unit) {
             LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
                 days.forEach { (day, group) ->
                     item(key = day.toString()) {
-                        Text(dayName(day), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() })
+                        DayTitle(day)
                     }
                     items(group, key = { it.id }) { entry ->
                         library.book(entry.book)?.let { book ->
