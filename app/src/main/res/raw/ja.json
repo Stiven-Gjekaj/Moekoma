@@ -265,7 +265,7 @@
  "Password": "パスワード",
  "Paste": "貼り付け",
  "Paste one URL on each line. Moekoma finds the kind of each source.": "1 行に 1 つの URL を貼り付けてください。Moekoma が各ソースの種類を判別します。",
- "Paste the URLs of your catalogs and source lists. Moekoma installs the English sources of each list, and Search and Discover ask them. Moekoma runs Mihon extensions, Kotatsu parsers, LNReader plugins, Aidoku sources, Paperback extensions, and the sources of a Suwayomi server, and reads OPDS catalogs.": "カタログとソースリストの URL を貼り付けてください。Moekoma は各リストの英語のソースをインストールし、検索と発見がそれらに問い合わせます。Moekoma は Mihon の拡張機能、Kotatsu パーサー、LNReader プラグイン、Aidoku のソース、Paperback の拡張機能、Suwayomi サーバーのソースを実行し、OPDS カタログを読みます。",
+ "Paste the URLs of your catalogs and source lists. Moekoma installs the English sources of each list, and the sources for all languages. Search and Discover ask them. Moekoma runs Mihon extensions, Kotatsu parsers, LNReader plugins, Aidoku sources, Paperback extensions, and the sources of a Suwayomi server, and reads OPDS catalogs.": "カタログとソースリストの URL を貼り付けてください。Moekoma は各リストの英語のソースと、すべての言語に対応するソースをインストールします。検索と発見はそれらに問い合わせます。Moekoma は Mihon の拡張機能、Kotatsu パーサー、LNReader プラグイン、Aidoku のソース、Paperback の拡張機能、Suwayomi サーバーのソースを実行し、OPDS カタログを読みます。",
  "Popular": "人気",
  "Popular comics": "人気のコミック",
  "Popular novels": "人気の小説",

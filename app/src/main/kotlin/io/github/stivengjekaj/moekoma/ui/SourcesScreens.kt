@@ -156,7 +156,7 @@ fun SourcesHomeScreen(container: AppContainer, open: (SettingsRoute) -> Unit, on
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Section(
                 null,
-                footer = "Paste the URLs of your catalogs and source lists. Moekoma installs the English sources of each list, and Search and Discover ask them. Moekoma runs Mihon extensions, Kotatsu parsers, LNReader plugins, Aidoku sources, Paperback extensions, and the sources of a Suwayomi server, and reads OPDS catalogs.",
+                footer = "Paste the URLs of your catalogs and source lists. Moekoma installs the English sources of each list, and the sources for all languages. Search and Discover ask them. Moekoma runs Mihon extensions, Kotatsu parsers, LNReader plugins, Aidoku sources, Paperback extensions, and the sources of a Suwayomi server, and reads OPDS catalogs.",
             ) {
                 LinkRow(if (library.sources.isEmpty()) "Add sources" else "Edit the source list", bold = true, color = palette.accent) { open(SettingsRoute.EditSources) }
             }
