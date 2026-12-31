@@ -236,7 +236,10 @@ class LnReaderPlugin private constructor(
         val file = settings ?: return
         val saved = runCatching { json.parseToJsonElement(file.readText()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
         file.parentFile?.mkdirs()
-        file.writeText(JsonObject(saved + (id to converted)).toString())
+        // A write that stops half way does not break the settings that the file has.
+        val part = File(file.path + ".part")
+        part.writeText(JsonObject(saved + (id to converted)).toString())
+        part.renameTo(file)
     }
 
     override fun close() = runtime.close()
