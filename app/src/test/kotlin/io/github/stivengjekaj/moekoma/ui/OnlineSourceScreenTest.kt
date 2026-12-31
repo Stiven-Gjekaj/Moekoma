@@ -9,6 +9,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import io.github.stivengjekaj.moekoma.FakeSource
+import io.github.stivengjekaj.moekoma.core.SourceInfo
+import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
 import io.github.stivengjekaj.moekoma.core.OptionValue
@@ -127,6 +129,25 @@ class OnlineSourceScreenTest : ScreenTest() {
         go.countDown()
         until("the source in the library") { container.model.library.value.installed.any { it.info.id == "quiet" } }
         assertEquals(null, container.model.fault.value)
+    }
+
+    @Test fun aRowShowsTheInstalledVersionAndUpdatesIt() {
+        lateinit var base: String
+        base = serve(
+            "/list.json" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"1.0.1","url":"$base/c.js","iconUrl":""}]""".toByteArray() },
+            "/c.js" to { _ -> "exports.default = { id: 'quiet', name: 'Quiet', site: 'http://x.test/', version: '1.0.1', popularNovels: async () => [] }".toByteArray() },
+        )
+        val link = SourceLink(id = list, url = "$base/list.json", kind = SourceKind.LnReader)
+        val info = SourceInfo("quiet", "Quiet", "English", "1.0.0", code = "$base/c.js", novels = true)
+        container.model.change { it.copy(sources = listOf(link), installed = listOf(InstalledSource(list, info))) }
+        show { SourceListScreen(container, link) {} }
+        waitFor("the new version") { has("Version 1.0.1 is available") }
+        assertTrue(has("Version 1.0.0") && has("Remove"))
+        rule.onNodeWithText("Update").performClick()
+        waitFor("the end of the update") { container.model.fault.value != null || texts().none { it == "Update" } && has("Remove") }
+        assertEquals(null, container.model.fault.value)
+        assertEquals(listOf("1.0.1"), container.model.library.value.installed.map { it.info.version })
+        assertTrue(!has("is available"))
     }
 
     @Test fun aListThatDidNotLoadLoadsAgain() {

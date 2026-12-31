@@ -774,31 +774,35 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
                     Text(language.ifEmpty { "Other" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
                 }
                 items(shown.filter { it.language == language }, key = { "s:" + it.id }) { info ->
-                    val isInstalled = library.installed.any { it.list == link.id && it.info.id == info.id }
+                    val installed = library.installed.firstOrNull { it.list == link.id && it.info.id == info.id }
+                    val isOld = installed != null && installed.info.version != info.version
                     Card(padding = PaddingValues(0.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp)) {
                             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                                 Text(info.name, style = MaterialTheme.typography.titleSmall)
-                                Text(listOfNotNull("Version ${info.version}".takeIf { info.version.isNotEmpty() }, "18+".takeIf { info.adult }).joinToString(" · "),
+                                Text(listOfNotNull((installed?.info ?: info).version.takeIf { it.isNotEmpty() }?.let { "Version $it" }, "18+".takeIf { info.adult }).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                if (isOld) Text("Version ${info.version} is available", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                             }
-                            when {
-                                working[info.id] == true -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(12.dp).size(24.dp))
-                                isInstalled -> TextButton(onClick = {
-                                    library.installed.firstOrNull { it.list == link.id && it.info.id == info.id }?.let(container.sources::uninstall)
-                                }) { Text("Remove", color = palette.danger) }
-                                else -> TextButton(onClick = {
-                                    working[info.id] = true
-                                    // The install goes on when the user leaves the screen.
-                                    container.scope.launch {
-                                        try {
-                                            container.sources.install(info, link)
-                                        } catch (e: Exception) {
-                                            container.model.fault.value = "${info.name} did not install: ${e.message}"
-                                        }
-                                        working.remove(info.id)
+                            fun work(fault: String, body: suspend () -> Unit) {
+                                working[info.id] = true
+                                // The work goes on when the user leaves the screen.
+                                container.scope.launch {
+                                    try {
+                                        body()
+                                    } catch (e: Exception) {
+                                        container.model.fault.value = "${info.name} $fault: ${e.message}"
                                     }
-                                }) { Text("Install", color = palette.accent) }
+                                    working.remove(info.id)
+                                }
+                            }
+                            if (working[info.id] == true) {
+                                CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(12.dp).size(24.dp))
+                            } else if (installed == null) {
+                                TextButton(onClick = { work("did not install") { container.sources.install(info, link) } }) { Text("Install", color = palette.accent) }
+                            } else {
+                                if (isOld) TextButton(onClick = { work("did not update") { container.sources.update(listOf(info), link) } }) { Text("Update", color = palette.accent) }
+                                TextButton(onClick = { container.sources.uninstall(installed) }) { Text("Remove", color = palette.danger) }
                             }
                         }
                     }
