@@ -56,9 +56,9 @@ data class Novel(
     fun merge(online: List<OnlineChapter>, fileExtension: String = "html"): Merged {
         val old = chapters
         val source = online.associateBy { stableId(it.id) }
-        val indices = mutableMapOf<String, Int>()
-        old.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(stableId(it), index) } }
-        val known = online.distinctBy { stableId(it.id) }.mapNotNull { indices[stableId(it.id)] }
+        val indices = firstPlaces(old) { it.remote }
+        val listed = online.distinctBy { stableId(it.id) }
+        val known = listed.mapNotNull { indices[stableId(it.id)] }
         // When the source changed its order, a place between two old chapters means nothing. The new chapters go to the end.
         val ordered = known.zipWithNext().all { (a, b) -> a <= b }
 
@@ -66,7 +66,7 @@ data class Novel(
         val before = List(old.size + 1) { mutableListOf<Chapter>() }
         var place = if (ordered) known.firstOrNull() ?: old.size else old.size
         var count = old.size
-        for (chapter in online.distinctBy { stableId(it.id) }) {
+        for (chapter in listed) {
             val index = indices[stableId(chapter.id)]
             if (index == null) {
                 before[place] += Chapter(chapter.title, "chapters/%05d.%s".format(Locale.ROOT, ++count, fileExtension), chapter.id)
@@ -101,9 +101,13 @@ data class Novel(
 
     /** The place in this novel of each chapter of the source that the novel has, by the ID in the list of the source. */
     fun places(online: List<OnlineChapter>): Map<String, Int> {
-        val indices = mutableMapOf<String, Int>()
-        chapters.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(stableId(it), index) } }
+        val indices = firstPlaces(chapters) { it.remote }
         return online.mapNotNull { chapter -> indices[stableId(chapter.id)]?.let { chapter.id to it } }.toMap()
+    }
+
+    /** The first place of each ID in a list of chapters, by the part of the ID that stays the same. */
+    private fun <T> firstPlaces(list: List<T>, id: (T) -> String?): Map<String, Int> = buildMap {
+        list.forEachIndexed { index, chapter -> id(chapter)?.let { putIfAbsent(stableId(it), index) } }
     }
 
     fun save(folder: File) {
@@ -117,8 +121,7 @@ data class Novel(
      */
     fun index(place: Int, online: List<OnlineChapter>): Int? {
         if (place !in chapters.indices) return null
-        val indices = mutableMapOf<String, Int>()
-        online.forEachIndexed { index, chapter -> indices.putIfAbsent(stableId(chapter.id), index) }
+        val indices = firstPlaces(online) { it.id }
         fun index(chapter: Chapter) = chapter.remote?.let { indices[stableId(it)] }
         return chapters.drop(place).firstNotNullOfOrNull(::index) ?: chapters.take(place).asReversed().firstNotNullOfOrNull(::index)
     }
