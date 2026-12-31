@@ -62,6 +62,7 @@ fun DiscoverScreen(container: AppContainer, openTitle: (TitleRoute) -> Unit, ope
     val rows by feed.rows.collectAsState()
     val featured by feed.featured.collectAsState()
     val loading by feed.loading.collectAsState()
+    val failed by feed.failed.collectAsState()
     LaunchedEffect(library.installed.map { it.id }) { feed.load() }
     // A passed browser check asks the sources again.
     val passes by BrowserChecks.passes.collectAsState()
@@ -96,6 +97,13 @@ fun DiscoverScreen(container: AppContainer, openTitle: (TitleRoute) -> Unit, ope
             }
         } else {
             item { DiscoverHero(featured, ::open) }
+            if (failed && !loading) item {
+                Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No source answered", style = MaterialTheme.typography.titleMedium)
+                    Text("Check the network, then try again.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                    PillButton("Try again", { feed.load(force = true) })
+                }
+            }
             items(rows, key = { it.id }) { row ->
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = Gutter).semantics { heading() })

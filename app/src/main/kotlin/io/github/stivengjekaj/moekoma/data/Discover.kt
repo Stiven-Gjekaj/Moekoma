@@ -37,6 +37,10 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
     private val loadingState = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = loadingState.asStateFlow()
 
+    private val failedState = MutableStateFlow(false)
+    /** True when no source answered the last load. The titles of an older load stay. */
+    val failed: StateFlow<Boolean> = failedState.asStateFlow()
+
     /** The installed sources of the last load. A change of the sources loads the feed again. */
     private var loadedFor: List<String>? = null
     private var current: Job? = null
@@ -55,8 +59,12 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
         loadingFor = ids
         loadingState.value = true
         val mine = scope.launch(start = CoroutineStart.LAZY) {
-            fetch(asked)
-            loadedFor = ids
+            // A load with no answer does not count, so the next visit asks again.
+            loadedFor = null
+            if (publish(asked)) {
+                loadedFor = ids
+                addDetails(asked)
+            }
         }
         current = mine
         // A load that a newer load stopped can end later. Only the end of the newest load counts.
@@ -69,11 +77,13 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
         mine.start()
     }
 
-    private suspend fun fetch(asked: List<InstalledSource>) {
+    /** Asks the sources and shows their titles. False when no source answered. */
+    private suspend fun publish(asked: List<InstalledSource>): Boolean {
         if (asked.isEmpty()) {
             rowsState.value = emptyList()
             featuredState.value = emptyList()
-            return
+            failedState.value = false
+            return true
         }
         val lists = coroutineScope { asked.map { source -> async { lists(source) } }.awaitAll() }
         currentCoroutineContext().ensureActive()
@@ -92,13 +102,24 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
         val updates = mixed(latest, 24)
         if (updates.isNotEmpty()) next += Row("latest", "New chapters", updates)
         if (popular.size > 1) popular.forEach { (source, items) -> next += Row("source:" + source.id, "Popular on ${source.info.name}", items) }
+        failedState.value = next.isEmpty()
+        if (next.isEmpty()) {
+            // The titles of the sources that are still installed stay.
+            val ids = asked.map { it.id }.toSet()
+            rowsState.value = rowsState.value.map { row -> row.copy(items = row.items.filter { it.hit.source in ids }) }.filter { it.items.isNotEmpty() }
+            featuredState.value = featuredState.value.filter { it.item.hit.source in ids }
+            return false
+        }
         rowsState.value = next
+        // The banner shows the first titles of the mix.
+        featuredState.value = mixed(popular, 5).map { Featured(it) }
+        return true
+    }
 
-        // The banner shows the first titles of the mix, with their summary and their genres.
-        val top = mixed(popular, 5)
-        featuredState.value = top.map { Featured(it) }
+    /** Asks for the summary and the genres of the titles of the banner. */
+    private suspend fun addDetails(asked: List<InstalledSource>) {
         coroutineScope {
-            top.forEachIndexed { index, item ->
+            featuredState.value.map { it.item }.forEachIndexed { index, item ->
                 val source = asked.firstOrNull { it.id == item.hit.source } ?: return@forEachIndexed
                 launch {
                     val details = runCatching { sources.load(source).details(item.hit.series) }.getOrNull() ?: return@launch

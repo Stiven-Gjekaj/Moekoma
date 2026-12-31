@@ -4,10 +4,12 @@ import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,5 +54,23 @@ class DiscoverFeedTest : ModelTest() {
         answer.complete(Unit)
         until("the end of the load") { !feed.loading.value }
         assertEquals(1, calls.get())
+    }
+
+    @Test fun aLoadWithNoNetworkKeepsTheTitlesAndTheNextVisitAsksAgain() {
+        val source = FakeSource("d")
+        install(source)
+        source.onPopular = { tea }
+        feed.load()
+        until("the titles") { feed.rows.value.isNotEmpty() && !feed.loading.value }
+        source.onPopular = { throw IOException("no network") }
+        feed.load(force = true)
+        until("the end of the load") { !feed.loading.value }
+        assertEquals(1, feed.rows.value.size)
+        assertEquals(1, feed.featured.value.size)
+        assertTrue(feed.failed.value)
+        source.onPopular = { OnlinePage(listOf(OnlineSeries("2", "Rain")), false) }
+        feed.load()
+        until("the new titles") { feed.rows.value.first().items.single().hit.series.title == "Rain" }
+        assertFalse(feed.failed.value)
     }
 }
