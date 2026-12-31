@@ -147,9 +147,22 @@ object Opds {
     /** Makes a link absolute as text. A template keeps its braces, which a URI does not take. */
     fun absolute(href: String, base: String): String {
         if (href.startsWith("http://") || href.startsWith("https://")) return href
+        // Each field in braces gets a plain word while the URI resolves the link.
+        val fields = FIELD.findAll(href).map { it.value }.toList()
+        var word = 0
+        var link = resolve(FIELD.replace(href) { "moekoma-field-${word++}-" }, base) ?: return href
+        fields.forEachIndexed { index, field -> link = link.replace("moekoma-field-$index-", field) }
+        return link
+    }
+
+    /** A field of a template, such as {searchTerms} or {?query,title}. */
+    private val FIELD = Regex("\\{[^}]*\\}")
+
+    /** Makes a link absolute that a URI does not take. */
+    private fun join(href: String, base: String): String {
+        if (href.startsWith("http://") || href.startsWith("https://")) return href
         val uri = URI(base)
-        var origin = "${uri.scheme ?: "https"}://${uri.host ?: ""}"
-        if (uri.port >= 0) origin += ":${uri.port}"
+        val origin = "${uri.scheme ?: "https"}://${uri.rawAuthority ?: ""}"
         if (href.startsWith("/")) return origin + href
         val path = uri.rawPath ?: "/"
         val directory = if (path.endsWith("/")) path else path.substringBeforeLast('/', "") + "/"
@@ -161,7 +174,7 @@ object Opds {
         if (href.isNullOrEmpty()) return null
         // RFC 3986 keeps the path of the base for a link that is only a query. The URI of Java does not.
         if (href.startsWith("?")) return base.substringBefore('?').substringBefore('#') + href
-        return runCatching { URI(base).resolve(URI(href.replace(" ", "%20"))).toString() }.getOrNull() ?: absolute(href, base)
+        return runCatching { URI(base).resolve(URI(href.replace(" ", "%20"))).toString() }.getOrNull() ?: join(href, base)
     }
 
     /**

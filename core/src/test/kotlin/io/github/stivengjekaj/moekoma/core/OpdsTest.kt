@@ -157,4 +157,15 @@ class OpdsTest {
     @Test fun readsAFeedAfterAByteOrderMark() {
         assertEquals("Shelf", Opds.parse("\uFEFF{\"metadata\":{\"title\":\"Shelf\"},\"publications\":[]}".toByteArray(), "https://x.test/").title)
     }
+
+    @Test fun resolvesTheTemplateOfALink() {
+        for ((href, base, link) in listOf(
+            Triple("//cdn.test/s?q={searchTerms}", "https://x.test/opds/v2/catalog", "https://cdn.test/s?q={searchTerms}"),
+            Triple("?q={searchTerms}", "https://x.test/opds/v2/catalog", "https://x.test/opds/v2/catalog?q={searchTerms}"),
+            Triple("s{?query}", "http://[::1]:8080/opds/a", "http://[::1]:8080/opds/s{?query}"),
+            Triple("s{?query}", "http://my_server:8080/opds/a", "http://my_server:8080/opds/s{?query}"),
+            Triple("s?q={searchTerms}&p={startPage?}", "https://x.test/my%20books/a", "https://x.test/my%20books/s?q={searchTerms}&p={startPage?}"),
+            Triple("/p/{pageNumber}?w={maxWidth}", "https://x.test/opds/a", "https://x.test/p/{pageNumber}?w={maxWidth}"),
+        )) assertEquals(link, Opds.absolute(href, base))
+    }
 }
