@@ -358,9 +358,12 @@ object LibraryStore {
 
     /**
      * Copies a library file that the app cannot read next to it, as library.broken-<date>.json,
-     * so that no save can write over it. It gives the copy.
+     * so that no save can write over it. When a copy of the same file is there, it stays the only one. It gives the copy.
      */
     fun keepBroken(file: File, at: Instant = now()): File {
+        val bytes = file.readBytes()
+        val copies = file.absoluteFile.parentFile?.listFiles { other -> other.name.startsWith("library.broken-") && other.length() == file.length() }
+        copies.orEmpty().firstOrNull { it.readBytes().contentEquals(bytes) }?.let { return it }
         val stamp = at.toString().removeSuffix("Z").replace(':', '-')
         val copy = File(file.parentFile, "library.broken-$stamp.json")
         file.copyTo(copy, overwrite = true)

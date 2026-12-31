@@ -261,4 +261,13 @@ class LibraryTest {
         assertEquals(emptyMap<UUID, Set<Int>>(), taken.takeWaitingChapters().second)
         assertEquals(3, taken.updates.size)
     }
+
+    @Test fun keepsOneCopyOfADamagedLibrary() {
+        val file = File(temporaryFolder(), "library.json").apply { writeText("damaged") }
+        val first = LibraryStore.keepBroken(file, Instant.ofEpochSecond(1_800_000_000))
+        assertEquals(first.name, LibraryStore.keepBroken(file, Instant.ofEpochSecond(1_800_000_100)).name)
+        file.writeText("DAMAGED")
+        val second = LibraryStore.keepBroken(file, Instant.ofEpochSecond(1_800_000_200))
+        assertEquals("Another fault is another copy.", listOf("damaged", "DAMAGED"), listOf(first, second).map { it.readText() })
+    }
 }
