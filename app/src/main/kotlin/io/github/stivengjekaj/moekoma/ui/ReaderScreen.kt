@@ -160,8 +160,9 @@ fun PageReader(
     }
     val spread = Spreads.index(page, spreads)
     val currentSpreads by rememberUpdatedState(spreads)
-    /** Goes by one spread. A spread of two pages counts as one turn. */
     val view = LocalView.current
+
+    /** Goes by one spread. A spread of two pages counts as one turn. */
     fun turn(by: Int) {
         val all = currentSpreads
         val next = all.getOrNull(Spreads.index(page, all) + by)
@@ -204,12 +205,11 @@ fun PageReader(
             )
         }
 
+        val chrome = @Composable { Chrome(title, page, pages.size, pageLabel, mode, layout, onClose, onMode = onMode, onLayout = onLayout, onPage = ::go) }
         if (eInk) {
-            if (bars) Chrome(title, page, pages.size, pageLabel, mode, layout, onClose, onMode = onMode, onLayout = onLayout, onPage = ::go)
+            if (bars) chrome()
         } else {
-            AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut()) {
-                Chrome(title, page, pages.size, pageLabel, mode, layout, onClose, onMode = onMode, onLayout = onLayout, onPage = ::go)
-            }
+            AnimatedVisibility(bars, enter = fadeIn(), exit = fadeOut()) { chrome() }
         }
         if (flash) Box(Modifier.fillMaxSize().background(Color.Black))
     }
