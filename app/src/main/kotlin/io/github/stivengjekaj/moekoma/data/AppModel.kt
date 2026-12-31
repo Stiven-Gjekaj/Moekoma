@@ -31,6 +31,8 @@ import okhttp3.Credentials
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -339,7 +341,10 @@ class AppModel(
     }
 
     /** The bytes of a URL of a source, with its password. */
-    suspend fun fetch(url: String, source: SourceLink?): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun fetch(url: String, source: SourceLink?): ByteArray = request(url, source) { it.bytes() }
+
+    /** Reads the answer of a URL of a source, with its password. */
+    private suspend fun <T> request(url: String, source: SourceLink?, read: (ResponseBody) -> T): T = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url)
             .header("Accept", "application/atom+xml, application/opds+json, application/json;q=0.9, */*;q=0.8")
             .apply { headers(url, source).forEach { (key, value) -> header(key, value) } }
@@ -352,30 +357,35 @@ class AppModel(
                     else "The server answered ${response.code}.",
                 )
             }
-            response.body.bytes()
+            read(response.body)
         }
     }
 
     /** Downloads a book from a source and imports it into the library. */
     suspend fun download(url: String, source: SourceLink?, title: String, fileExtension: String): Boolean {
         if (refusesBooks()) return false
-        val bytes = try {
-            fetch(url, source)
+        val safe = title.replace('/', '-').replace(':', '-').ifEmpty { "Book" }
+        val name = "$safe.$fileExtension"
+        val file = File(context.cacheDir, "download-${UUID.randomUUID()}.$fileExtension")
+        val result = try {
+            // The answer goes into the file in parts, because a book can be larger than the memory of the app.
+            request(url, source) { body -> file.outputStream().use { body.byteStream().copyTo(it) } }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    importBook(object : ImportSource {
+                        override val fileName = name
+                        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
+                        override fun bytes() = file.readBytes()
+                    })
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             fault.value = "The book was not downloaded: ${e.message}"
             return false
-        }
-        val safe = title.replace('/', '-').replace(':', '-').ifEmpty { "Book" }
-        val name = "$safe.$fileExtension"
-        val file = File(context.cacheDir, "download-${UUID.randomUUID()}.$fileExtension").apply { writeBytes(bytes) }
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                importBook(object : ImportSource {
-                    override val fileName = name
-                    override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-                    override fun bytes() = file.readBytes()
-                })
-            }.also { file.delete() }
+        } finally {
+            file.delete()
         }
         result.onSuccess { book -> change { it.copy(books = it.books + book) } }
             .onFailure { fault.value = "$name: ${describe(it)}" }

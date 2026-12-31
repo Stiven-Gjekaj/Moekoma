@@ -115,6 +115,15 @@ class LibraryModelTest : ModelTest() {
         assertFalse(sent("not a url", "https://home.test/list"))
     }
 
+    @Test fun aDownloadLeavesNoFileInTheCache() {
+        val server = serve("/a.txt" to { _ -> "One.\n\nTwo.".toByteArray() }, "/b.txt" to { _ -> error("no") })
+        assertTrue(main { model.download("$server/a.txt", null, "A: tale", "txt") })
+        assertEquals("A- tale", model.library.value.books.single().title)
+        assertFalse(main { model.download("$server/b.txt", null, "B", "txt") })
+        assertTrue(model.fault.value!!, "500" in model.fault.value!!)
+        assertEquals(emptyList<String>(), container.app.cacheDir.list().orEmpty().filter { it.startsWith("download-") })
+    }
+
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
 }
 
