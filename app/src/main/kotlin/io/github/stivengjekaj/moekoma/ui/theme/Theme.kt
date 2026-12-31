@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -131,6 +132,9 @@ private fun Palette.scheme(): ColorScheme {
 fun MoekomaTheme(appearance: Appearance, content: @Composable () -> Unit) {
     val palette = paletteFor(appearance)
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = palette.scheme(), typography = typography, content = content)
+        MaterialTheme(colorScheme = palette.scheme(), typography = typography) {
+            // The app has no Surface, and a text or an icon with no color is black without this.
+            CompositionLocalProvider(LocalContentColor provides palette.textPrimary, content = content)
+        }
     }
 }
