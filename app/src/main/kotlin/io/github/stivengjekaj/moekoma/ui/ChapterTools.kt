@@ -16,13 +16,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
-/** A place in a chapter. The page goes to the words, and else to the part. With no part, the page then stays where it is. */
+/** A place in a chapter. The page goes to the words, else to the element, and else to the part. With no part, the page then stays where it is. */
 data class ChapterPlace(
     /** The part of the chapter before the screen, from 0 to 1. */
     val part: Double? = null,
     val words: String? = null,
+    /** The ID or the name of an element, such as a note. */
+    val element: String? = null,
 ) {
-    fun json(): String = JSONObject().putOpt("part", part).putOpt("words", words).toString()
+    fun json(): String = JSONObject().putOpt("part", part).putOpt("words", words).putOpt("element", element).toString()
 }
 
 /**
@@ -115,6 +117,8 @@ class ChapterControl {
                     const f = flat(), at = f.text.toLowerCase().indexOf(place.words.toLowerCase());
                     if (at >= 0) { const r = range(f, at, at + place.words.length); CSS.highlights.set('moekoma-find', new Highlight(r)); show(r); return; }
                   }
+                  const element = place.element && (document.getElementById(place.element) || document.getElementsByName(place.element)[0]);
+                  if (element && element.getClientRects().length) { show(element); return; }
                   if (place.part != null) goToPart(place.part);
                 },
                 // Puts the style of the reader into the page. The text keeps its place.

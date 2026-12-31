@@ -211,6 +211,16 @@ class NovelReaderUiTest {
         assertFalse("The novel is finished when it opens.", now(book).finished)
     }
 
+    @Test fun linkToAPlaceInAnotherChapter() {
+        val book = novel("<html><body><p><a id=\"go\" href=\"00002.html#p120\">Note</a></p></body></html>", long("Two"))
+        show(book)
+        waitPage()
+        js("document.getElementById('go').click()")
+        compose.waitUntil(5_000) { now(book).page == 1 }
+        waitPage()
+        assertTrue("The page opens at ${place()}, not at the place of the link.", place() > 0.5)
+    }
+
     @Test fun openingNeverSavesTheStart() {
         val book = novel(long("One"), position = 0.6)
         val seen = Collections.synchronizedList(mutableListOf<Double>())

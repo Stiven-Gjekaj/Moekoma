@@ -259,7 +259,13 @@ fun NovelReaderScreen(
                     model.update(bookId) { it.read(chapter = chapter, position = value) }
                 },
                 onTap = { bars = !bars },
-                onLink = { path -> current.chapters.indexOfFirst { File(folder, it.path).canonicalPath == path }.takeIf { it >= 0 }?.let { go(it) } },
+                onLink = { path, element ->
+                    // Two chapters can have the same file. Then a link stays in the open one.
+                    val places = current.chapters.indices.filter { File(folder, current.chapters[it].path).canonicalPath == path }
+                    (if (chapter in places) chapter else places.firstOrNull())?.let { index ->
+                        go(index, if (element == null) ChapterPlace(0.0) else ChapterPlace(element = element))
+                    }
+                },
                 // The answer of a second quick key can come after the next chapter opened.
                 onEnd = { page, forward -> if (page == opened) go(chapter + if (forward) 1 else -1, ChapterPlace(if (forward) 0.0 else 1.0)) },
                 control = control,
@@ -393,7 +399,7 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 @Composable
 private fun ChapterView(
     folder: File, path: String, page: Int, css: String, start: ChapterPlace, eInk: Boolean, background: Color,
-    onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
+    onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (path: String, element: String?) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
     control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (String) -> Unit,
 ) {
     val highlight by rememberUpdatedState(onHighlight)
@@ -490,14 +496,7 @@ private fun ChapterView(
                     override fun shouldOverrideUrlLoading(web: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
                         if (url.host == BOOK_HOST) {
-                            val target = File(root, url.path ?: "").canonicalPath
-                            val shown = web.url?.let { Uri.parse(it).path }?.let { File(root, it).canonicalPath }
-                            // A link in the same chapter only moves the page.
-                            if (target == shown && url.fragment != null) {
-                                web.evaluateJavascript("document.getElementById(${JSONObject.quote(url.fragment)})?.scrollIntoView()", null)
-                            } else {
-                                link(target)
-                            }
+                            link(File(root, url.path ?: "").canonicalPath, url.fragment)
                         } else if (url.scheme == "http" || url.scheme == "https") {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
                         }
