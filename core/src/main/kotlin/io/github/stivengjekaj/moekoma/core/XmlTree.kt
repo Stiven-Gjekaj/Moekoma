@@ -38,42 +38,28 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
 
     /** The text of this element and of all elements below it, with the spaces made one. */
     val allText: String
-        get() = collapse((listOf(text) + children.map { it.allText }).joinToString(" "))
-
-    /** Makes each run of spaces one space. A no-break space is a space too, as in Swift. */
-    private fun collapse(text: String): String = buildString {
-        for (ch in text) {
-            if (ch.isWhitespace()) {
-                if (isNotEmpty() && last() != ' ') append(' ')
-            } else {
-                append(ch)
-            }
-        }
-    }.trimEnd()
+        get() = (listOf(text) + children.map { it.allText }).joinToString(" ").onOneLine()
 
     companion object {
         /**
-         * Parses a document. A document of XHTML can use the entities of HTML, such as &nbsp;,
-         * which XML does not know. The parser tries again with them changed into characters.
+         * Parses a document. A document of XHTML can use the entities of HTML, such as &nbsp;, which XML does not know.
+         * The parser stops at them, or leaves them out when the document has a DOCTYPE. So they become characters first.
          */
         fun parse(data: ByteArray): XmlElement? {
-            build(InputSource(data.inputStream()))?.let { return it }
-            var text = TextDecoding.decodeMarkup(data)
-            for ((entity, value) in htmlEntities) text = text.replace(entity, value)
-            return build(InputSource(StringReader(text)))
+            // The parser gets characters, so the declaration with the encoding of the file goes.
+            val text = TextDecoding.decodeMarkup(data).replace(Regex("""^\s*<\?xml[^>]*\?>"""), "")
+            val known = Regex("&([A-Za-z][A-Za-z0-9]*);").replace(text) { match ->
+                val value = if (match.groupValues[1] in xmlEntities) match.value else Xhtml.unescape(match.value)
+                if (value == match.value) value else Xhtml.escape(value)
+            }
+            return build(InputSource(StringReader(known)))
         }
 
-        internal val htmlEntities = mapOf(
-            "&nbsp;" to " ", "&mdash;" to "—", "&ndash;" to "–", "&hellip;" to "…",
-            "&lsquo;" to "‘", "&rsquo;" to "’", "&ldquo;" to "“", "&rdquo;" to "”",
-            "&copy;" to "©", "&reg;" to "®", "&trade;" to "™", "&middot;" to "·",
-            "&bull;" to "•", "&laquo;" to "«", "&raquo;" to "»", "&times;" to "×",
-        )
+        private val xmlEntities = setOf("amp", "lt", "gt", "quot", "apos")
 
         private fun build(source: InputSource): XmlElement? = runCatching {
             val factory = DocumentBuilderFactory.newInstance()
             factory.isNamespaceAware = true
-            factory.isExpandEntityReferences = false
             // A file of a book must not load another file or a URL.
             runCatching { factory.setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
@@ -111,4 +97,18 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
             return element
         }
     }
+}
+
+/** Makes each run of spaces one space. A no-break space is a space too, as in Swift. */
+internal fun String.onOneLine(): String {
+    val text = this
+    return buildString {
+        for (ch in text) {
+            if (ch.isWhitespace()) {
+                if (isNotEmpty() && last() != ' ') append(' ')
+            } else {
+                append(ch)
+            }
+        }
+    }.trimEnd()
 }

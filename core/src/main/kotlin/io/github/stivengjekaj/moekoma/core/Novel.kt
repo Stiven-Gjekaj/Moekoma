@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.jsoup.parser.Parser
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -89,6 +90,9 @@ object Xhtml {
         }
         return out.toString()
     }
+
+    /** Changes the entities of HTML into their characters. An entity that HTML does not know stays. */
+    fun unescape(text: String): String = Parser.unescapeEntities(text, true)
 
     fun document(title: String?, body: String, language: String? = null): String {
         val lang = language?.let { " xml:lang=\"${escape(it)}\" lang=\"${escape(it)}\"" } ?: ""
