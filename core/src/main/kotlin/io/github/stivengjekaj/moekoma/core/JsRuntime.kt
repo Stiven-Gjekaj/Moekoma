@@ -58,6 +58,8 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
     private val lock = Mutex()
     private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val running = ConcurrentHashMap<Long, Job>()
+    /** The requests that the script stopped. The script can stop a request before the coroutine of the request starts. */
+    private val stopped = ConcurrentHashMap.newKeySet<Long>()
     private val wakes = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
     @Volatile private var answer: String? = null
     var timeoutMillis = 60_000L
@@ -157,6 +159,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
             val job = fetches.async { fetcher(request) }
             val id = (args[4] as Number).toLong()
             running[id] = job
+            if (id in stopped) job.cancel()
             val response = try {
                 job.await()
             } catch (e: CancellationException) {
@@ -167,6 +170,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
                 return@AsyncFunctionBinding JsObject(mapOf("error" to (e.message ?: e.javaClass.simpleName)))
             } finally {
                 running.remove(id)
+                stopped.remove(id)
                 job.cancel()
             }
             // A Map of Kotlin becomes a Map of JavaScript, and a JsObject becomes a plain object.
@@ -176,7 +180,12 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
                 "cookies" to cookies(response).toString(),
             ))
         })
-        js.defineBinding("__kt_stopFetch", FunctionBinding { args -> running[(args[0] as Number).toLong()]?.cancel(); null })
+        js.defineBinding("__kt_stopFetch", FunctionBinding { args ->
+            val id = (args[0] as Number).toLong()
+            stopped.add(id)
+            running[id]?.cancel()
+            null
+        })
         js.defineBinding("__kt_encode", FunctionBinding { args -> encode(args[0] as String, args[1] as String) })
         js.defineBinding("__kt_decode", FunctionBinding { args -> decode(args[0] as? ByteArray ?: ByteArray(0), args[1] as? String ?: "") })
         // The answer is true when the time ended, and false when the script does not need the timer now.
