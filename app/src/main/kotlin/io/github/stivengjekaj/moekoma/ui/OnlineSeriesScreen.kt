@@ -111,7 +111,6 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     var newestFirst by rememberSaveable { mutableStateOf(false) }
     var byVolume by rememberSaveable { mutableStateOf(false) }
     var range by remember { mutableStateOf<Int?>(null) }
-    var sourceMenu by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
     // A passed browser check loads the page again.
     val passes by BrowserChecks.passes.collectAsState()
@@ -262,37 +261,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     SubScreen("", onBack) {
         LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val cover = (details?.series?.cover ?: chosen.series.cover)?.let { RemoteImage.cover(chosen.source, it) }
-                    SourceCover(cover, chosen.series.title, Modifier.width(110.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(details?.series?.title ?: chosen.series.title, style = MaterialTheme.typography.titleLarge)
-                        details?.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary) }
-                        details?.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) }
-                        Box {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.heightIn(min = 36.dp).clickable(enabled = hits.size > 1) { sourceMenu = true }
-                                    .semantics { contentDescription = tr("Source, ${installed?.info?.name ?: ""}") },
-                            ) {
-                                Text(installed?.info?.name ?: "Source", style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                                if (hits.size > 1) {
-                                    Text(" · ${hits.size} sources", style = MaterialTheme.typography.bodySmall, color = palette.accent)
-                                    Icon(Icons.Outlined.UnfoldMore, null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
-                                hits.forEach { hit ->
-                                    DropdownMenuItem(
-                                        text = { Text(line(hit)) },
-                                        leadingIcon = { if (hit == chosen) Icon(Icons.Outlined.Check, null) else Spacer(Modifier.size(24.dp)) },
-                                        onClick = { chosen = hit; userChose = true; range = null; sourceMenu = false },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                SeriesHeader(chosen, hits, details, installed?.info?.name, { line(it) }) { hit -> chosen = hit; userChose = true; range = null }
             }
             if (details != null) {
                 item {
@@ -418,6 +387,44 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                                 ChapterRow(details, index, isRead(index), isCurrent(index), faultOf(index), { open(index, details) }, { markRead(index, details) }) { mark(index) }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The cover, the title, and the facts of a series, with the menu of its sources. [line] tells what a source gave. */
+@Composable
+private fun SeriesHeader(chosen: SearchHit, hits: List<SearchHit>, details: OnlineDetails?, source: String?, line: (SearchHit) -> String, onChoose: (SearchHit) -> Unit) {
+    val palette = LocalPalette.current
+    var sourceMenu by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val cover = (details?.series?.cover ?: chosen.series.cover)?.let { RemoteImage.cover(chosen.source, it) }
+        SourceCover(cover, chosen.series.title, Modifier.width(110.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(details?.series?.title ?: chosen.series.title, style = MaterialTheme.typography.titleLarge)
+            details?.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary) }
+            details?.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) }
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.heightIn(min = 36.dp).clickable(enabled = hits.size > 1) { sourceMenu = true }
+                        .semantics { contentDescription = tr("Source, ${source ?: ""}") },
+                ) {
+                    Text(source ?: "Source", style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                    if (hits.size > 1) {
+                        Text(" · ${hits.size} sources", style = MaterialTheme.typography.bodySmall, color = palette.accent)
+                        Icon(Icons.Outlined.UnfoldMore, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                    }
+                }
+                DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
+                    hits.forEach { hit ->
+                        DropdownMenuItem(
+                            text = { Text(line(hit)) },
+                            leadingIcon = { if (hit == chosen) Icon(Icons.Outlined.Check, null) else Spacer(Modifier.size(24.dp)) },
+                            onClick = { onChoose(hit); sourceMenu = false },
+                        )
                     }
                 }
             }
