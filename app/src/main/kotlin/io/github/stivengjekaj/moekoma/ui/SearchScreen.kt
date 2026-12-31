@@ -95,7 +95,7 @@ class SearchModel(private val container: AppContainer, private val scope: Corout
         job = scope.launch {
             container.sources.search(next, sources) { id, items ->
                 if (query != next) return@search
-                results.add(items, id)
+                results.add(items, id, novels = sources.any { it.id == id && it.info.novels })
                 groups = results.sorted
                 answered++
             }
@@ -148,7 +148,7 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
 
     fun sourceOf(id: String): InstalledSource? = installed.firstOrNull { it.id == id }
     // The groups of the chosen kind: all, comics, or novels.
-    val shown = if (kind == 0) model.groups else model.groups.filter { group -> sourceOf(group.hits[0].source)?.info?.novels == (kind == 2) }
+    val shown = if (kind == 0) model.groups else model.groups.filter { it.novels == (kind == 2) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
@@ -228,7 +228,7 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
                             style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary,
                         )
                     }
-                    items(shown, key = { it.key }) { group ->
+                    items(shown, key = { it.id }) { group ->
                         val cover = group.cover?.let { hit -> hit.series.cover?.let { RemoteImage.cover(hit.source, it) } }
                         val detail = if (group.hits.size == 1) sourceOf(group.hits[0].source)?.info?.name ?: "Source" else "${group.hits.size} sources"
                         TitleTile(group.title, detail, cover, badge = group.hits.size) { openTitle(TitleRoute(group.hits, findOthers = false)) }

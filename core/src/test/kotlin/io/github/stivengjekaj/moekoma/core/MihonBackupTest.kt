@@ -80,8 +80,15 @@ class MihonBackupTest {
         assertEquals(listOf("c/1", "c/2", "c/3").map { "/$it" }, novel.chapters.map { it.remote })
     }
 
-    @Test fun startsABookThatTheUserDidNotReadAtTheFirstChapter() {
+    @Test fun keepsTheTimeOfABookWithNoChapterThatTheUserFinished() {
         val entry = MihonBackup.parse(backup()).entries.single().copy(read = emptySet())
+        val (book, _) = MihonBackup.book(entry, UUID.randomUUID(), "Quiet Scans", emptyList())
+        assertEquals(listOf(book), Library(books = listOf(book)).continueReading)
+        assertEquals(0, book.page)
+    }
+
+    @Test fun startsABookThatTheUserDidNotReadAtTheFirstChapter() {
+        val entry = MihonBackup.parse(backup()).entries.single().copy(read = emptySet(), lastRead = null)
         val (book, _) = MihonBackup.book(entry, UUID.randomUUID(), "Quiet Scans", emptyList())
         assertEquals(0, book.page)
         assertNull(book.lastRead)
@@ -96,5 +103,16 @@ class MihonBackupTest {
 
     @Test fun refusesAFileThatIsNotABackup() {
         assertThrows(MihonBackup.NotABackupException::class.java) { MihonBackup.parse("hello".toByteArray()) }
+        val cut = backup().let { it.copyOf(it.size / 2) }
+        assertThrows(MihonBackup.NotABackupException::class.java) { MihonBackup.parse(cut) }
+    }
+
+    @Test fun countsAChapterThatComesTwoTimesOneTime() {
+        val manga = Message().number(1, 7).text(2, "/m").text(3, "Double")
+            .message(16, chapter("/c/1", "Ch. 1", 1f, 3, read = false)).message(16, chapter("/c/1", "Ch. 1", 1f, 2, read = true))
+            .message(16, chapter("/c/2", "Ch. 2", 2f, 1, read = false)).message(16, chapter("/c/3", "Ch. 3", 3f, 0, read = false))
+        val entry = MihonBackup.parse(Message().message(1, manga).bytes).entries.single()
+        assertEquals(setOf(0), entry.read)
+        assertEquals(1, MihonBackup.book(entry, UUID.randomUUID(), "x", emptyList()).first.page)
     }
 }

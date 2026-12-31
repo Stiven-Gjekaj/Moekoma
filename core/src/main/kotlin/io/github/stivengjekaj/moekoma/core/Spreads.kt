@@ -5,18 +5,23 @@ object Spreads {
     /**
      * The pages of each spread, in the order of the book. The first page is alone, as the cover of a book is. A wide
      * page, such as a page of two pages in one image, is alone. With [shift], each pair moves by one page, for a book
-     * where the scan puts the pairs on the other pages.
+     * where the scan puts the pairs on the other pages. When a wide page at the start of the book stops that move, the
+     * first page after the wide page is alone, so that the pairs after it move.
      */
     fun make(count: Int, wide: (Int) -> Boolean, shift: Boolean): List<List<Int>> {
-        if (count <= 0) return emptyList()
+        val normal = make(count, wide, alone = 0)
+        if (!shift) return normal
+        val moved = make(count, wide, alone = null)
+        val first = (0 until count).firstOrNull(wide)
+        return if (moved != normal || first == null) moved else make(count, wide, alone = first + 1)
+    }
+
+    /** The spreads, with the page [alone] in no pair. */
+    private fun make(count: Int, wide: (Int) -> Boolean, alone: Int?): List<List<Int>> {
         val spreads = mutableListOf<List<Int>>()
         var index = 0
-        if (!shift) {
-            spreads += listOf(0)
-            index = 1
-        }
         while (index < count) {
-            if (wide(index) || index + 1 >= count || wide(index + 1)) {
+            if (index == alone || wide(index) || index + 1 >= count || wide(index + 1)) {
                 spreads += listOf(index)
                 index += 1
             } else {

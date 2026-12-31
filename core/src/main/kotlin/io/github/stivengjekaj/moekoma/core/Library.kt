@@ -3,11 +3,19 @@ package io.github.stivengjekaj.moekoma.core
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -68,6 +76,8 @@ data class Book(
     val mode: ReadingMode? = null,
     /** The online source of the book, or null for a book from a file. */
     val origin: BookOrigin? = null,
+    /** The entry of an OPDS catalog that gave the file, or null. Its series is the ID of the entry. The book itself is a file. */
+    val publication: BookOrigin? = null,
     /**
      * True when the book is in the read list. A series that the user only opened is not.
      * Before the read list, the user added each book on purpose, so a book with no value is listed.
@@ -78,7 +88,7 @@ data class Book(
     /** The categories of the read list that the book is in. */
     val categories: List<@Serializable(with = UuidSerializer::class) UUID> = emptyList(),
     /** The entries of the book on the trackers, such as AniList. */
-    val tracking: List<TrackLink> = emptyList(),
+    @Serializable(with = KnownTrackers::class) val tracking: List<TrackLink> = emptyList(),
 ) {
     /** The part of the book that the user read, from 0 to 1. */
     val progress: Double
@@ -87,7 +97,7 @@ data class Book(
             if (format == BookFormat.Novel || format == BookFormat.Series) {
                 if (pageCount <= 0) return 0.0
                 val chapter = page.coerceIn(0, pageCount - 1)
-                return ((chapter + position.coerceIn(0.0, 1.0)) / pageCount).coerceAtMost(1.0)
+                return ((chapter + part(position)) / pageCount).coerceAtMost(1.0)
             }
             if (pageCount <= 1) return 0.0
             return page.coerceIn(0, pageCount - 1).toDouble() / (pageCount - 1)
@@ -102,7 +112,7 @@ data class Book(
     /** Keeps the chapter and the place in it. The end of the last chapter marks the novel as finished. */
     fun read(chapter: Int, position: Double, at: Instant = now()): Book {
         val clamped = chapter.coerceIn(0, maxOf(pageCount - 1, 0))
-        val place = position.coerceIn(0.0, 1.0)
+        val place = part(position)
         return copy(
             page = clamped, position = place, lastRead = at,
             finished = finished || (clamped == pageCount - 1 && place >= 0.98),
@@ -113,6 +123,9 @@ data class Book(
 
     fun markUnread(): Book = copy(finished = false, page = 0, position = 0.0, lastRead = null)
 }
+
+/** A part from 0 to 1. A value that is not a number gives 0, because JSON has no such value and the library then does not save. */
+private fun part(value: Double): Double = if (value.isNaN()) 0.0 else value.coerceIn(0.0, 1.0)
 
 /** The orders of the read list. */
 enum class ReadListOrder(val label: String) {
@@ -140,10 +153,17 @@ data class Library(
     /** The chapters and the books that the user opened, the newest first. */
     val history: List<HistoryEntry> = emptyList(),
     /** The bookmarks and the highlights of the novels. */
-    val marks: List<BookMark> = emptyList(),
+    @Serializable(with = KnownMarks::class) val marks: List<BookMark> = emptyList(),
 ) {
     /** The book of a series or a novel of a source, when the library has it. */
-    fun book(origin: BookOrigin): Book? = books.firstOrNull { it.origin == origin }
+    fun book(origin: BookOrigin): Book? {
+        fun key(origin: BookOrigin) = origin.copy(series = stableId(origin.series))
+        val key = key(origin)
+        return books.firstOrNull { book -> book.origin?.let(::key) == key }
+    }
+
+    /** True when a book came from this entry of a catalog. */
+    fun hasBook(publication: BookOrigin): Boolean = books.any { it.publication == publication }
 
     /**
      * Links each book of a list that left the source list to an installed source with the same ID. A line that the
@@ -199,13 +219,39 @@ data class Library(
      * Keeps the new chapters of a book at the top of the updates. A chapter that is in the list already does not come
      * two times. The list keeps at most [UPDATE_LIMIT] chapters.
      */
-    fun record(chapters: List<Pair<Int, String?>>, book: UUID, at: Instant = now()): Library {
+    fun record(chapters: List<Pair<Int, String?>>, book: UUID, at: Instant = now(), waits: Boolean? = null): Library {
         val known = updates.filter { it.book == book }.map { it.chapter }.toSet()
         // The last chapter comes first, as in the list of the source.
         val new = chapters.filter { it.first !in known }.sortedByDescending { it.first }
-            .map { (index, title) -> ChapterUpdate(book = book, chapter = index, title = title, found = at) }
+            .map { (index, title) -> ChapterUpdate(book = book, chapter = index, title = title, found = at, waits = waits) }
         return copy(updates = (new + updates).take(UPDATE_LIMIT))
     }
+
+    /** The library with no chapter that waits for Wi-Fi, and the chapters that waited, by book. */
+    fun takeWaitingChapters(): Pair<Library, Map<UUID, Set<Int>>> {
+        val waiting = updates.filter { it.waits == true }.groupBy({ it.book }, { it.chapter }).mapValues { it.value.toSet() }
+        return copy(updates = updates.map { if (it.waits == true) it.copy(waits = null) else it }) to waiting
+    }
+
+    /**
+     * Moves each place in a book to the new place of its chapter, after new chapters came between the old ones.
+     * [places] has the new index of each old chapter.
+     */
+    fun moveChapters(book: UUID, places: List<Int>): Library {
+        fun moved(index: Int) = places.getOrElse(index) { index }
+        return copy(
+            books = books.map { if (it.id == book) it.copy(page = moved(it.page)) else it },
+            marks = marks.map { if (it.book == book) it.copy(chapter = moved(it.chapter)) else it },
+            history = history.map { if (it.book == book) it.copy(place = moved(it.place)) else it },
+            updates = updates.map { if (it.book == book) it.copy(chapter = moved(it.chapter)) else it },
+        )
+    }
+
+    /**
+     * Moves each place in a book to its place in another source. The updates are chapters of the old source, so they
+     * leave. An update that stayed also kept a new chapter with the same place out of the list.
+     */
+    fun changeSource(book: UUID, places: List<Int>): Library = copy(updates = updates.filter { it.book != book }).moveChapters(book, places)
 
     /** The updates of the books that are in the library, the newest first. */
     val shownUpdates: List<ChapterUpdate>
@@ -279,14 +325,19 @@ data class BookMark(
     val text: String,
     val kind: Kind,
     @Serializable(with = InstantSerializer::class) val created: Instant = now(),
+    /**
+     * The number of the UTF-16 units of the chapter before the words of a highlight, with no white space. The same words
+     * can be in the chapter more than one time. A mark of an older version does not have it.
+     */
+    val start: Int? = null,
 ) {
     @Serializable
     enum class Kind { @SerialName("bookmark") Bookmark, @SerialName("highlight") Highlight }
 
     companion object {
         /** A mark at a place that stays between 0 and 1. */
-        fun at(book: UUID, chapter: Int, position: Double, text: String, kind: Kind): BookMark =
-            BookMark(book = book, chapter = chapter, position = position.coerceIn(0.0, 1.0), text = text, kind = kind)
+        fun at(book: UUID, chapter: Int, position: Double, text: String, kind: Kind, start: Int? = null): BookMark =
+            BookMark(book = book, chapter = chapter, position = part(position), text = text, kind = kind, start = start)
     }
 }
 
@@ -298,6 +349,8 @@ data class ChapterUpdate(
     val chapter: Int,
     val title: String? = null,
     @Serializable(with = InstantSerializer::class) val found: Instant,
+    /** True when the chapter waits for Wi-Fi to download by itself. */
+    val waits: Boolean? = null,
 )
 
 /** The entry of a book on a tracker. [sent] is the number of chapters that the tracker has now from the app. */
@@ -306,6 +359,20 @@ data class TrackLink(val kind: TrackerKind, val id: Int, val title: String, val 
 
 @Serializable
 enum class TrackerKind { @SerialName("anilist") AniList, @SerialName("myanimelist") MyAnimeList }
+
+/**
+ * A list that leaves out each entry with a kind that this version does not know, such as a tracker of a newer version.
+ * One such entry must not stop the read of the library.
+ */
+internal abstract class KnownKinds<T>(entry: KSerializer<T>, private val kinds: SerialDescriptor) : JsonTransformingSerializer<List<T>>(ListSerializer(entry)) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element !is JsonArray) element
+        else JsonArray(element.filter { ((it as? JsonObject)?.get("kind") as? JsonPrimitive)?.content in kinds.elementNames })
+}
+
+internal object KnownTrackers : KnownKinds<TrackLink>(TrackLink.serializer(), TrackerKind.serializer().descriptor)
+
+internal object KnownMarks : KnownKinds<BookMark>(BookMark.serializer(), BookMark.Kind.serializer().descriptor)
 
 /** The file comes from a newer version of the app. */
 class NewerFormException(val form: Int) : Exception("The library has the form $form, which is newer than ${Library.CURRENT_FORM}.")
@@ -330,9 +397,12 @@ object LibraryStore {
 
     /**
      * Copies a library file that the app cannot read next to it, as library.broken-<date>.json,
-     * so that no save can write over it. It gives the copy.
+     * so that no save can write over it. When a copy of the same file is there, it stays the only one. It gives the copy.
      */
     fun keepBroken(file: File, at: Instant = now()): File {
+        val bytes = file.readBytes()
+        val copies = file.absoluteFile.parentFile?.listFiles { other -> other.name.startsWith("library.broken-") && other.length() == file.length() }
+        copies.orEmpty().firstOrNull { it.readBytes().contentEquals(bytes) }?.let { return it }
         val stamp = at.toString().removeSuffix("Z").replace(':', '-')
         val copy = File(file.parentFile, "library.broken-$stamp.json")
         file.copyTo(copy, overwrite = true)

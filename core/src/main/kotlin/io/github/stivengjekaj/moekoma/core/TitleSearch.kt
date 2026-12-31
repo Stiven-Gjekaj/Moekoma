@@ -4,13 +4,23 @@ import java.text.Normalizer
 
 /** Finds one title in many sources. Two sources can write the same title in a different form. */
 object TitleMatch {
-    private val marks = Regex("\\p{M}+")
+    private val accents = Regex("[\\u0300-\\u036F]+")
 
-    /** The title with only its letters and digits, in lowercase and with no accents. */
+    /** The marks that are a part of a letter, such as a vowel in Hindi. */
+    private val marks = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK)
+
+    /**
+     * The title with only its letters and digits, in lowercase and with no accents. A title that has none of them, such
+     * as "★★★", keeps its signs.
+     */
     fun key(title: String): String {
-        // NFKD splits a letter from its accent and makes a full-width letter a normal letter.
-        val folded = marks.replace(Normalizer.normalize(title, Normalizer.Form.NFKD), "").lowercase()
-        return folded.filter { it.isLetterOrDigit() }
+        // NFKD splits a letter from its accent and makes a full-width letter a normal letter. NFC then puts the other
+        // marks back, because "が" and "か" are two letters.
+        val plain = accents.replace(Normalizer.normalize(title, Normalizer.Form.NFKD), "")
+        val folded = Normalizer.normalize(plain, Normalizer.Form.NFC).lowercase()
+        if (folded.none { it.isLetterOrDigit() }) return folded.trim()
+        // The variation selectors only choose the look of a sign.
+        return folded.filter { it.isLetterOrDigit() || it.category in marks && it !in '\uFE00'..'\uFE0F' }
     }
 
     /**
@@ -54,33 +64,38 @@ data class SearchHit(
 /** One title of a search, with each source that has it. */
 data class SearchGroup(
     val key: String,
+    /** True for a novel. A comic and a novel with the same title are two groups. */
+    val novels: Boolean,
     /** The title as the first source writes it. */
     val title: String,
     /** The first hit that gives a cover. */
     val cover: SearchHit?,
     val hits: List<SearchHit>,
-)
+) {
+    val id: String get() = (if (novels) "novel " else "comic ") + key
+}
 
 /** The results of a search in many sources. The results of each source come in at a different time. */
 class SearchResults(val query: String) {
     private val groups = mutableListOf<SearchGroup>()
     private val index = mutableMapOf<String, Int>()
 
-    /** Adds the series of one source. A series with the same title as a series of another source goes into its group. */
-    fun add(items: List<OnlineSeries>, source: String) {
+    /** Adds the series of one source. A series with the same title as a series of another source of its kind goes into its group. */
+    fun add(items: List<OnlineSeries>, source: String, novels: Boolean = false) {
         for (series in items) {
             val key = TitleMatch.key(series.title)
             if (key.isEmpty()) continue
             val hit = SearchHit(source, series)
-            val at = index[key]
+            val new = SearchGroup(key, novels, series.title, hit.takeIf { series.cover != null }, listOf(hit))
+            val at = index[new.id]
             if (at != null) {
                 val group = groups[at]
                 // One source can give the same title two times. The group keeps the first.
                 if (group.hits.any { it.source == source }) continue
                 groups[at] = group.copy(hits = group.hits + hit, cover = group.cover ?: hit.takeIf { series.cover != null })
             } else {
-                index[key] = groups.size
-                groups += SearchGroup(key, series.title, hit.takeIf { series.cover != null }, listOf(hit))
+                index[new.id] = groups.size
+                groups += new
             }
         }
     }

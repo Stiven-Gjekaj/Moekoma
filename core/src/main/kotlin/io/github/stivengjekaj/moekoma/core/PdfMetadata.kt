@@ -10,8 +10,12 @@ object PdfMetadata {
 
     fun read(data: ByteArray): Info {
         val text = String(data, Charsets.ISO_8859_1)
+        // A PDF with encryption encrypts its strings too. Such a PDF can open with no password.
+        if (encrypted.containsMatchIn(text)) return Info(null, null)
         return Info(field(text, "Title"), field(text, "Author"))
     }
+
+    private val encrypted = Regex("""/Encrypt\s*(?:\d+\s+\d+\s+R|<<)""")
 
     /** The last value of the key, because an update of a PDF adds a new Info dictionary at the end. */
     private fun field(text: String, key: String): String? {
@@ -96,10 +100,14 @@ object PdfMetadata {
         return decode(bytes)
     }
 
-    /** A text string of a PDF is UTF-16 with a byte order mark, or PDFDocEncoding, which is close to Latin-1. */
+    /** The characters 0x80 to 0xA0 of PDFDocEncoding. The others are as in Latin-1. */
+    private const val SIGNS = "\u2022\u2020\u2021\u2026\u2014\u2013\u0192\u2044\u2039\u203A\u2212\u2030\u201E\u201C\u201D\u2018" +
+        "\u2019\u201A\u2122\uFB01\uFB02\u0141\u0152\u0160\u0178\u017D\u0131\u0142\u0153\u0161\u017E\uFFFD\u20AC"
+
+    /** A text string of a PDF is UTF-16 with a byte order mark, UTF-8 with its mark, or PDFDocEncoding. */
     private fun decode(bytes: ByteArray): String = when {
         bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
         bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        else -> String(bytes, Charsets.ISO_8859_1)
+        else -> String(bytes, Charsets.ISO_8859_1).map { if (it in '\u0080'..'\u00A0') SIGNS[it.code - 0x80] else it }.joinToString("")
     }
 }

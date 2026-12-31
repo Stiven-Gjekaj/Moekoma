@@ -95,14 +95,18 @@ object MihonBackup {
     class NotABackupException : Exception("The file is not a backup of Mihon.")
 
     fun parse(bytes: ByteArray): Content {
-        val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
-        val file = runCatching { ProtoBuf.decodeFromByteArray(File.serializer(), data) }.getOrElse { throw NotABackupException() }
+        val file = runCatching {
+            val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
+            ProtoBuf.decodeFromByteArray(File.serializer(), data)
+        }.getOrElse { throw NotABackupException() }
         if (file.manga.isEmpty() && file.categories.isEmpty() && file.sources.isEmpty()) throw NotABackupException()
         val names = file.sources.associate { it.sourceId to it.name }
         val categories = file.categories.associate { it.order to it.name }
         val entries = file.manga.map { manga ->
             // A Mihon source gives the newest chapter first, with the lowest source order.
-            val chapters = manga.chapters.sortedByDescending { it.sourceOrder }
+            // A book has each chapter one time, so a chapter that comes again must not move the places.
+            val chapters = manga.chapters.sortedByDescending { it.sourceOrder }.distinctBy { it.url }
+            val read = manga.chapters.filter { it.read }.map { it.url }.toSet()
             val lastRead = manga.history.maxOfOrNull { it.lastRead }?.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
             Entry(
                 source = manga.source.toString(), sourceName = names[manga.source] ?: manga.source.toString(), url = manga.url, title = manga.title,
@@ -116,7 +120,7 @@ object MihonBackup {
                         group = chapter.scanlator?.trim()?.ifEmpty { null },
                     )
                 },
-                read = chapters.indices.filter { chapters[it].read }.toSet(),
+                read = chapters.indices.filter { chapters[it].url in read }.toSet(),
                 categories = manga.categories.mapNotNull { categories[it] },
                 added = manga.dateAdded.takeIf { it > 0 }?.let(Instant::ofEpochMilli),
                 lastRead = lastRead,
@@ -142,7 +146,8 @@ object MihonBackup {
         val book = Book(
             title = entry.title, author = entry.author, summary = entry.summary, format = BookFormat.Series, fileName = sourceName,
             pageCount = novel.chapters.size, added = (entry.added ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
-            lastRead = if (last != null) (entry.lastRead ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS) else null,
+            // The user can start a series and finish no chapter.
+            lastRead = if (last != null || entry.lastRead != null) (entry.lastRead ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS) else null,
             page = page, position = if (finished) 1.0 else 0.0, finished = finished,
             origin = BookOrigin(list, entry.source, entry.url), listed = entry.favorite,
             categories = entry.categories.mapNotNull { name -> categories.firstOrNull { it.name == name }?.id },

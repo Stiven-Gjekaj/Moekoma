@@ -105,4 +105,52 @@ class EpubImporterTest {
         val root = XmlElement.parse("<?xml version=\"1.0\"?><!DOCTYPE p [<!ENTITY x SYSTEM \"${secret.toURI()}\">]><p>&x;</p>".toByteArray())
         assertFalse((root?.allText ?: "").contains("secret"))
     }
+
+    /** The chapters of an EPUB with these items and files, and its folder. The last chapter of the spine is "a.xhtml". */
+    private fun chapters(items: String, spine: String = "", type: String = "application/xhtml+xml", files: List<Pair<String, ByteArray>> = emptyList(), opfPath: String = "content.opf"): Pair<List<Novel.Chapter>, File> {
+        val opf = """<package xmlns="http://www.idpf.org/2007/opf"><metadata/>
+            <manifest>$items<item id="a" href="a.xhtml" media-type="$type"/></manifest>
+            <spine>$spine<itemref idref="a"/></spine></package>"""
+        val folder = importZip("a.epub", epub(opf, listOf("a.xhtml" to chapter("x")) + files, opfPath)).second
+        return Novel.load(folder).chapters to folder
+    }
+
+    @Test fun findsAnNcxThatTheSpineDoesNotName() {
+        val ncx = "<ncx><navMap><navPoint><navLabel><text>First</text></navLabel><content src=\"a.xhtml\"/></navPoint></navMap></ncx>"
+        val (chapters, _) = chapters("<item id=\"n\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>", files = listOf("toc.ncx" to ncx.toByteArray()))
+        assertEquals("First", chapters.single().title)
+    }
+
+    @Test fun readsAChapterWithTheOldTypeOfEpub2() {
+        assertEquals(1, chapters("", type = "text/x-oeb1-document").first.size)
+    }
+
+    @Test fun findsTheFileOfALinkThatIsNotExact() {
+        fun item(id: String, href: String) = "<item id=\"$id\" href=\"$href\" media-type=\"application/xhtml+xml\"/>"
+        val nav = "<html><body><nav type=\"toc\"><a href=\"Two.xhtml\">Two</a><a href=\"part%20three.xhtml\">Three</a></nav></body></html>"
+        val (chapters, folder) = chapters(
+            item("two", "Two.xhtml") + item("three", "part%20three.xhtml") + item("four", "four.xhtml") +
+                "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>",
+            "<itemref idref=\"two\"/><itemref idref=\"three\"/><itemref idref=\"four\"/>",
+            files = listOf("two.xhtml" to chapter("2"), "part%20three.xhtml" to chapter("3"), "nav.xhtml" to nav.toByteArray()),
+        )
+        // The fourth chapter has no file in the archive, so it cannot open.
+        assertEquals(listOf("Two" to "content/two.xhtml", "Three" to "content/part%20three.xhtml", null to "content/a.xhtml"), chapters.map { it.title to it.path })
+        assertTrue(File(folder, "content").list()!!.contains("two.xhtml"))
+    }
+
+    @Test fun findsAPackageWithAnotherCase() {
+        val files = epub("""<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="a"/></spine></package>""", listOf("oebps/a.xhtml" to chapter("x")), "OEBPS/content.opf")
+            .map { (name, data) -> name.replace("OEBPS", "oebps") to data }
+        assertEquals("content/oebps/a.xhtml", Novel.load(importZip("a.epub", files).second).chapters.single().path)
+    }
+
+    @Test fun refusesAnEncryptedChapterWithAnyName() {
+        fun files(link: String) = listOf("a.xml" to ByteArray(50) { 7 }, "font.otf" to ByteArray(50), "META-INF/encryption.xml" to
+            "<encryption><EncryptedData><CipherData><CipherReference URI=\"$link\"/></CipherData></EncryptedData></encryption>".toByteArray())
+        val item = "<item id=\"x\" href=\"a.xml\" media-type=\"application/xhtml+xml\"/>"
+        assertThrows(NovelException.Encrypted::class.java) { chapters(item, "<itemref idref=\"x\"/>", files = files("a.xml")) }
+        assertEquals(2, chapters(item, "<itemref idref=\"x\"/>", files = files("font.otf")).first.size)
+    }
 }

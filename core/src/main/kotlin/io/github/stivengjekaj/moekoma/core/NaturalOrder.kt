@@ -6,19 +6,22 @@ import java.text.Normalizer
  * The order of the pages: "page 2" comes before "page 10".
  * It compares a path one folder at a time, so that a folder of chapter 2 comes
  * before a folder of chapter 10. Case and full-width forms do not count, as in Asabunko.
+ * The extension of a file has no effect on the order of two different names, so that "p1.jpg" comes before "p1-2.jpg".
  */
 object NaturalOrder : Comparator<String> {
     override fun compare(a: String, b: String): Int {
-        val left = a.split('/').filter { it.isNotEmpty() }
-        val right = b.split('/').filter { it.isNotEmpty() }
+        val left = a.replace(extension, "").split('/').filter { it.isNotEmpty() }
+        val right = b.replace(extension, "").split('/').filter { it.isNotEmpty() }
         for (i in 0 until minOf(left.size, right.size)) {
             val result = comparePart(left[i], right[i])
             if (result != 0) return result
         }
         if (left.size != right.size) return left.size.compareTo(right.size)
-        // Two names that differ only in case keep one order each time.
+        // Two names that differ only in case or in the extension keep one order each time.
         return a.compareTo(b)
     }
+
+    private val extension = Regex("""\.[A-Za-z][A-Za-z0-9]*$""")
 
     fun sorted(paths: List<String>): List<String> = paths.sortedWith(this)
 

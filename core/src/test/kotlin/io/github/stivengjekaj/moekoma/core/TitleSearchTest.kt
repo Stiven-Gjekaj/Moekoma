@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,5 +76,28 @@ class TitleSearchTest {
         assertEquals("1", TitleMatch.best(items.take(2), "Tide Walker")?.id)
         // A title that only holds the search is not the same title.
         assertEquals(null, TitleMatch.best(listOf(OnlineSeries("2", "The Tide Walker")), "Tide Walker"))
+    }
+
+    @Test fun keepsTheMarksThatMakeADifferentLetter() {
+        assertNotEquals(TitleMatch.key("かき"), TitleMatch.key("がき"))
+        assertNotEquals(TitleMatch.key("की"), TitleMatch.key("कु"))
+        assertEquals("A mark can be a character of its own.", TitleMatch.key("が"), TitleMatch.key("か\u3099"))
+        assertEquals(TitleMatch.key("Love"), TitleMatch.key("Love \u2764\uFE0F"))
+    }
+
+    @Test fun showsATitleOfSymbols() {
+        val results = SearchResults("★★★")
+        results.add(listOf(OnlineSeries("1", "★★★"), OnlineSeries("2", "☆"), OnlineSeries("3", " ")), "A")
+        assertEquals(listOf("★★★", "☆"), results.sorted.map { it.title })
+        assertEquals(3, TitleMatch.score("★★★", "★★★"))
+    }
+
+    @Test fun aComicAndANovelWithTheSameTitleAreTwoGroups() {
+        val results = SearchResults("sunrise")
+        results.add(listOf(OnlineSeries("a", "Sunrise")), "A")
+        results.add(listOf(OnlineSeries("b", "Sunrise")), "B", novels = true)
+        results.add(listOf(OnlineSeries("c", "sunrise")), "C", novels = true)
+        assertEquals(listOf(listOf("B", "C"), listOf("A")), results.sorted.map { group -> group.hits.map { it.source } })
+        assertEquals(2, results.sorted.map { it.id }.toSet().size)
     }
 }

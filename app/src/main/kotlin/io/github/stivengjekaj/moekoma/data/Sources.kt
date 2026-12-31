@@ -439,8 +439,11 @@ class Sources(
         book
     }
 
-    /** Gets each book with new chapters and the index of its first new chapter, such as for the downloads of new chapters. */
-    var onNewChapters: (Book, Int) -> Unit = { _, _ -> }
+    /** Downloads the chapters of the updates that wait for Wi-Fi, when the device has it. */
+    var downloadWaitingChapters: () -> Unit = {}
+
+    /** Gets a book and the new place of each of its old chapters, after new chapters came between them. */
+    var onChaptersMoved: (UUID, List<Int>) -> Unit = { _, _ -> }
 
     /** Asks the source for new chapters of a book. It gives the number of new chapters. */
     suspend fun refresh(book: Book): Int = withContext(Dispatchers.IO) {
@@ -448,16 +451,20 @@ class Sources(
         val origin = book.origin ?: return@withContext 0
         val details = load(source).details(OnlineSeries(origin.series, book.title))
         val folder = model.folder(book)
-        val (novel, added) = Novel.load(folder).merge(details.chapters)
-        if (added > 0) {
-            novel.save(folder)
-            model.update(book.id) { it.copy(pageCount = novel.chapters.size, finished = false) }
-            // The new chapters are at the end of the book. They go into the updates.
-            val first = novel.chapters.size - added
-            model.change { library -> library.record((first until novel.chapters.size).map { it to novel.chapters[it].title }, book.id) }
-            model.library.value.book(book.id)?.let { onNewChapters(it, first) }
+        val old = Novel.load(folder)
+        val (novel, added, places) = old.merge(details.chapters)
+        if (novel != old) novel.save(folder)
+        if (added.isNotEmpty()) {
+            // A new chapter can come between two old ones. Then the places in the chapters after it move.
+            onChaptersMoved(book.id, places)
+            model.change { library ->
+                val waits = if (library.book(book.id)?.autoDownload == true) true else null
+                library.moveChapters(book.id, places).update(book.id) { it.copy(pageCount = novel.chapters.size, finished = false) }
+                    .record(added.map { it to novel.chapters[it].title }, book.id, waits = waits)
+            }
+            downloadWaitingChapters()
         }
-        added
+        added.size
     }
 
     /**
@@ -466,6 +473,8 @@ class Sources(
      * downloads of the book first.
      */
     suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) {
+        // A move to a source with no chapters loses the place of the user.
+        if (details.chapters.isEmpty()) throw IOException("The book has no chapters.")
         val folder = model.folder(book)
         val old = runCatching { Novel.load(folder) }.getOrNull()
         val (fresh, _) = Novel(
@@ -474,12 +483,17 @@ class Sources(
         File(folder, "chapters").deleteRecursively()
         File(folder, "chapters").mkdirs()
         fresh.save(folder)
-        val place = ChapterGroups.place(book.page, old?.chapters.orEmpty().map { it.title.orEmpty() }, details.chapters.map { it.title })
-        model.update(book.id) { moved ->
-            moved.copy(
-                origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size, finished = false,
-                page = if (moved.lastRead != null) place else moved.page, position = if (moved.lastRead != null) 0.0 else moved.position,
-            )
+        val places = ChapterGroups.places(old?.chapters.orEmpty().map { it.title.orEmpty() }, fresh.chapters.map { it.title.orEmpty() })
+        model.change { library ->
+            library.changeSource(book.id, places).update(book.id) { moved ->
+                val page = if (moved.lastRead == null) 0 else moved.page.coerceIn(0, fresh.chapters.lastIndex)
+                // A finished book stays finished when the new source has no chapter after the last one of the user.
+                val finished = moved.finished && page == fresh.chapters.lastIndex
+                moved.copy(
+                    origin = originOf(to, details.series.id), fileName = to.info.name, pageCount = fresh.chapters.size,
+                    page = page, finished = finished, position = if (finished) moved.position else 0.0,
+                )
+            }
         }
         model.library.value.books.first { it.id == book.id }
     }
@@ -504,6 +518,8 @@ class Sources(
      * library does not take minutes. With [listedOnly], only the books of the read list ask.
      */
     suspend fun refreshAll(listedOnly: Boolean = false): Check = coroutineScope {
+        // The chapters of an earlier check can wait, also when this check finds no new ones.
+        downloadWaitingChapters()
         val books = model.library.value.books.filter { it.origin != null && (!listedOnly || it.listed) }
         val gate = Semaphore(4)
         val results = books.map { book -> async { gate.withPermit { book to runCatching { refresh(book) }.getOrNull() } } }.awaitAll()

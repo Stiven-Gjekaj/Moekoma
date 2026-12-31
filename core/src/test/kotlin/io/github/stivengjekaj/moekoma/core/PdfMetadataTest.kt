@@ -49,4 +49,16 @@ class PdfMetadataTest {
     @Test fun readsAnOctalEscape() {
         assertEquals("Café", PdfMetadata.read(pdf("/Title (Caf\\351)")).title)
     }
+
+    @Test fun givesNothingForAFileWithEncryption() {
+        val data = String(pdf("/Title (\u0012\u00D6k) /Author (\u00E2x)"), Charsets.ISO_8859_1)
+        for (value in listOf("6 0 R", "<< /Filter /Standard >>")) {
+            val info = PdfMetadata.read(data.replace("/Info 3 0 R", "/Info 3 0 R /Encrypt $value").toByteArray(Charsets.ISO_8859_1))
+            assertEquals(PdfMetadata.Info(null, null), info)
+        }
+    }
+
+    @Test fun readsTheQuotesAndTheDashesOfPdfDocEncoding() {
+        assertEquals("Dawn’s Tea — €1 “é”", PdfMetadata.read(pdf("/Title (Dawn\\220s Tea \\204 \\2401 \\215\\351\\216)")).title)
+    }
 }

@@ -20,14 +20,23 @@ object BookExport {
         BookFormat.Series -> false
     }
 
-    /** Writes the file into [directory] with the title as its name, and gives it. Null when the book has no file to share. */
-    fun file(format: BookFormat, title: String, folder: File, directory: File): File? {
+    /**
+     * Writes the file into [directory] with the title as its name, and gives it. Null when the book has no file to share.
+     * A comic gets a ComicInfo.xml with the title, the author, the summary, and the mode.
+     */
+    fun file(
+        format: BookFormat, title: String, folder: File, directory: File,
+        author: String? = null, summary: String? = null, mode: ReadingMode? = null,
+    ): File? {
         if (!canShare(format, folder)) return null
         directory.mkdirs()
-        val base = title.split(Regex("[/\\\\:?%*|\"<>]")).joinToString(" ").trim().ifEmpty { "Book" }
+        val base = title.split(Regex("[/\\\\:?%*|\"<>]")).joinToString(" ").trim()
+            .let(::cut).trim().ifEmpty { "Book" }
         return when (format) {
             BookFormat.Comic -> File(directory, "$base.cbz").also { target ->
-                zip(target, ComicImporter.pages(folder).map { it.name to it })
+                val manga = if (mode == ReadingMode.RightToLeft) "YesAndRightToLeft" else null
+                val info = ComicInfo(title = title, writer = author, summary = summary, manga = manga)
+                zip(target, ComicImporter.pages(folder).map { it.name to it }, first = "ComicInfo.xml" to info.toXml().toByteArray())
             }
             BookFormat.Pdf -> File(directory, "$base.pdf").also { target -> File(folder, PDF_NAME).copyTo(target, overwrite = true) }
             BookFormat.Novel -> File(directory, "$base.epub").also { target ->
@@ -39,6 +48,19 @@ object BookExport {
             }
             BookFormat.Series -> null
         }
+    }
+
+    /** The start of the name that fits into the 255 bytes of a name on Android, with a dot and four letters after it. */
+    private fun cut(name: String): String {
+        var end = 0
+        var bytes = 0
+        while (end < name.length) {
+            val next = end + Character.charCount(name.codePointAt(end))
+            bytes += name.substring(end, next).toByteArray().size
+            if (bytes > 250) break
+            end = next
+        }
+        return name.substring(0, end)
     }
 
     /**

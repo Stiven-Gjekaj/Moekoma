@@ -32,6 +32,16 @@ data class ComicInfo(
             return "$numbered: $title"
         }
 
+    /** The ComicInfo.xml with these facts. */
+    fun toXml(): String {
+        val fields = listOf(
+            "Title" to title, "Series" to series, "Number" to number, "Volume" to volume, "Summary" to summary,
+            "Writer" to writer, "LanguageISO" to languageISO, "Manga" to manga,
+        )
+        val lines = fields.mapNotNull { (name, value) -> value?.let { "<$name>${Xhtml.escape(it)}</$name>\n" } }
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ComicInfo>\n${lines.joinToString("")}</ComicInfo>\n"
+    }
+
     companion object {
         /** Reads ComicInfo.xml. It returns null when the data is not XML. */
         fun parse(input: InputStream): ComicInfo? {

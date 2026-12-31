@@ -3,6 +3,7 @@ package io.github.stivengjekaj.moekoma.core
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
+import java.util.Locale
 
 /** The import of a Kindle book failed. */
 sealed class MobiException(message: String) : ImportException(message) {
@@ -27,7 +28,13 @@ sealed class MobiException(message: String) : ImportException(message) {
 object MobiImporter {
     fun importBook(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
         folder.mkdirs()
-        read(data, ComicImporter.title(fileName)).write(folder)
+        val book = try {
+            read(data, ComicImporter.title(fileName))
+        } catch (e: RuntimeException) {
+            // The numbers of a damaged file can point after the end of a record.
+            throw MobiException.NotMobi()
+        }
+        book.write(folder)
     }
 
     /** A book that the importer read, before it writes its files. */
@@ -52,7 +59,7 @@ object MobiImporter {
             }
             File(folder, "text").mkdirs()
             val chapters = parts.mapIndexed { index, part ->
-                val name = "text/%05d.html".format(index + 1)
+                val name = "text/%05d.html".format(Locale.ROOT, index + 1)
                 File(folder, name).writeText(part)
                 Novel.Chapter(title = heading(part), path = name)
             }
@@ -83,6 +90,8 @@ object MobiImporter {
 
     private fun mobi6(db: PalmDb, header: MobiHeader, fallbackTitle: String): Book {
         val raw = text(db, header, 0)
+        val plain = if (db.type == "TEXtREAd") plainParts(raw) else null
+        if (plain != null) return Book(fallbackTitle, null, null, null, plain, emptyList(), emptyList(), null)
         var html = decodeText(raw, header.encoding)
         val images = resources(db, header, 0)
         // <img recindex="00003"> points to the third image record.
@@ -93,13 +102,20 @@ object MobiImporter {
         // A filepos link points to a byte of the full text. The parts are files now, so the link goes.
         html = replace("""filepos\s*=\s*["']?\d+["']?""", html) { "href=\"#\"" }
         val pieces = replace("""<mbp:pagebreak\s*/?>""", body(html)) { "\u0001" }.split("\u0001").map { it.trim() }
-            .filter { strippedText(it).isNotEmpty() || "<img" in it }
+            .filter { EpubImporter.stripTags(it).isNotEmpty() || "<img" in it }
         if (pieces.isEmpty()) throw MobiException.NoText()
         val parts = pieces.map { piece -> document(heading("<body>$piece"), piece) }
         return Book(
             header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
             header.exth.language, parts, images.files, emptyList(), images.cover,
         )
+    }
+
+    /** The parts of a PalmDOC book of plain text, or null when the text is HTML. */
+    private fun plainParts(raw: ByteArray): List<String>? {
+        val text = TextDecoding.decode(raw)
+        if (text.isBlank() || Regex("</?[a-z][^<>]*>", RegexOption.IGNORE_CASE) in text) return null
+        return TextImporter.split(text).map { (title, words) -> document(title, TextImporter.body(title, words)) }
     }
 
     // KF8
@@ -110,7 +126,7 @@ object MobiImporter {
         var flows = listOf(raw)
         val fdst = header.fdstIndex?.let { runCatching { db.record(start + it) }.getOrNull() }
         if (fdst != null && fdst.size >= 12 && String(fdst, 0, 4, Charsets.ISO_8859_1) == "FDST") {
-            val count = fdst.u32(8).toInt()
+            val count = minOf(fdst.u32(8), fdst.size / 8L).toInt()
             val found = (0 until count).mapNotNull { index ->
                 if (16 + index * 8 + 4 > fdst.size) return@mapNotNull null
                 val from = fdst.u32(12 + index * 8).toInt()
@@ -139,12 +155,12 @@ object MobiImporter {
             val index = offset + 1
             val text = String(flow, Charsets.UTF_8)
             val kind = if (text.trim().startsWith("<svg")) "svg" else "css"
-            "flow%04d.%s".format(index, kind) to links(text, images, emptyList()).toByteArray()
+            "flow%04d.%s".format(Locale.ROOT, index, kind) to links(text, images, emptyList()).toByteArray()
         }
         val styleNames = styles.map { it.first }
         val svgs = styles.filter { it.first.endsWith(".svg") }.associate { it.first to String(it.second, Charsets.UTF_8) }
         val parts = pieces.map { inlineSvg(links(decodeText(it, header.encoding), images, styleNames), svgs) }
-            .filter { html -> strippedText(body(html)).isNotEmpty() || "<img" in html || "<svg" in html }
+            .filter { html -> EpubImporter.stripTags(body(html)).isNotEmpty() || "<img" in html || "<svg" in html }
         if (parts.isEmpty()) throw MobiException.NoText()
         return Book(
             header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
@@ -165,8 +181,7 @@ object MobiImporter {
             if (skeleton.start < 0 || skeleton.start + skeleton.length > text.size) continue
             var base = skeleton.start + skeleton.length
             var part = text.copyOfRange(skeleton.start, base)
-            repeat(skeleton.fragments) {
-                if (next >= fragments.size) return@repeat
+            repeat(minOf(skeleton.fragments, fragments.size - next)) {
                 val fragment = fragments[next++]
                 if (base + fragment.length > text.size) return@repeat
                 val piece = text.copyOfRange(base, base + fragment.length)
@@ -209,7 +224,8 @@ object MobiImporter {
     /** The text of the book: the text records, with no trailing entries, and decompressed. */
     fun text(db: PalmDb, header: MobiHeader, start: Int): ByteArray {
         if (header.encryption != 0) throw MobiException.Encrypted()
-        val text = ByteArrayOutputStream(maxOf(header.textLength, 16))
+        // The length of a damaged file can be much larger than the file.
+        val text = ByteArrayOutputStream(header.textLength.coerceIn(16, maxOf(db.size, 16)))
         for (index in 1..maxOf(header.recordCount, 1)) {
             if (start + index >= db.records.size) break
             var record = db.record(start + index)
@@ -311,7 +327,7 @@ object MobiImporter {
             val record = runCatching { db.record(index) }.getOrNull()
             val kind = record?.let(::imageKind)
             if (record != null && kind != null) {
-                val name = "%05d.%s".format(number, kind)
+                val name = "%05d.%s".format(Locale.ROOT, number, kind)
                 result.byNumber[number] = name
                 result.files += name to record
             } else if (record != null && record.size >= 4 && String(record, 0, 4, Charsets.ISO_8859_1) in endMarks) {
@@ -361,16 +377,12 @@ object MobiImporter {
     fun heading(html: String): String? {
         for (pattern in listOf(headingPattern, titlePattern, paragraphPattern)) {
             val match = pattern.find(html) ?: continue
-            val text = strippedText(match.groupValues[1])
+            val text = EpubImporter.stripTags(match.groupValues[1])
             if (pattern === paragraphPattern && text.length > 80) return null
             if (text.isNotEmpty()) return text.take(120)
         }
         return null
     }
-
-    fun strippedText(html: String): String =
-        html.replace(Regex("<[^>]+>"), " ").replace("&nbsp;", " ").replace("&#160;", " ")
-            .split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
     private fun document(title: String?, body: String) = """
         |<!DOCTYPE html>
@@ -396,10 +408,14 @@ internal fun ByteArray.u32(offset: Int): Long =
 /** The records of a Palm database, the container of a MOBI file. */
 class PalmDb(private val data: ByteArray) {
     val records: List<IntRange>
+    val size get() = data.size
+
+    /** "BOOKMOBI", or "TEXtREAd" for a PalmDOC book. */
+    val type: String
 
     init {
         if (data.size < 78) throw MobiException.NotMobi()
-        val type = String(data, 60, 8, Charsets.ISO_8859_1)
+        type = String(data, 60, 8, Charsets.ISO_8859_1)
         if (type != "BOOKMOBI" && type != "TEXtREAd") throw MobiException.NotMobi()
         val count = data.u16(76)
         if (data.size < 78 + count * 8) throw MobiException.NotMobi()
@@ -471,7 +487,7 @@ class MobiHeader(record: ByteArray) {
             val nameOffset = field(84)
             val nameSize = field(88)
             if (nameOffset != null && nameSize != null && nameOffset >= 0 && nameSize >= 0 && nameOffset + nameSize <= record.size) {
-                fullName = String(record, nameOffset, nameSize, Charsets.UTF_8).nonEmpty()
+                fullName = MobiImporter.decodeText(record.copyOfRange(nameOffset, nameOffset + nameSize), encoding).nonEmpty()
             }
             firstImage = field(108)
             if (length >= 0xE4 && 16 + 0xE4 <= record.size) extraFlags = record.u16(0xF2)
@@ -490,7 +506,7 @@ class MobiHeader(record: ByteArray) {
         if (start < 0 || start + 12 > record.size || String(record, start, 4, Charsets.ISO_8859_1) != "EXTH") return exth
         val count = record.u32(start + 8).toInt()
         var at = start + 12
-        fun text(value: ByteArray) = MobiImporter.decodeText(value, encoding).trim().ifEmpty { null }
+        fun text(value: ByteArray) = Xhtml.unescape(MobiImporter.decodeText(value, encoding)).nonEmpty()
         repeat(count) {
             if (at + 8 > record.size) return exth
             val type = record.u32(at).toInt()
@@ -499,7 +515,7 @@ class MobiHeader(record: ByteArray) {
             val value = record.copyOfRange(at + 8, at + size)
             exth = when {
                 type == 100 -> exth.copy(author = listOfNotNull(exth.author, text(value)).joinToString(", ").ifEmpty { null })
-                type == 103 -> exth.copy(summary = text(value)?.let(EpubImporter::stripTags))
+                type == 103 -> exth.copy(summary = EpubImporter.stripTags(MobiImporter.decodeText(value, encoding)).nonEmpty())
                 type == 503 -> exth.copy(title = text(value))
                 type == 524 -> exth.copy(language = text(value))
                 type == 201 && value.size >= 4 -> exth.copy(coverOffset = value.u32(0).toInt())
@@ -545,7 +561,7 @@ object MobiIndex {
         if (record.size < 28 || String(record, 0, 4, Charsets.ISO_8859_1) != "INDX") return emptyList()
         val idxt = record.u32(20).toInt()
         val count = record.u32(24).toInt()
-        if (idxt + 4 + count * 2 > record.size) return emptyList()
+        if (idxt < 0 || count < 0 || idxt + 4L + count * 2L > record.size) return emptyList()
         val offsets = List(count) { record.u16(idxt + 4 + it * 2) }
         val entries = mutableListOf<Entry>()
         for ((number, offset) in offsets.withIndex()) {

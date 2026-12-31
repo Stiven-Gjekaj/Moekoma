@@ -38,7 +38,7 @@ object FolderScan {
     fun find(root: TreeNode, seen: Set<String>): List<Found> {
         val found = mutableListOf<Found>()
         fun walk(folder: TreeNode) {
-            val children = folder.children().filter { !it.name.startsWith(".") }
+            val children = folder.children().filter { !ComicImporter.isHidden(it.name) }
             val books = children.filter { !it.isFolder && BookImporter.extension(it.name) in BookImporter.supportedExtensions }
             val images = children.filter { !it.isFolder && ComicImporter.isPage(it.name) }
             val folders = children.filter { it.isFolder }

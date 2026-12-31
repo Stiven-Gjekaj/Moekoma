@@ -118,10 +118,26 @@ class MobiImporterTest {
         put(0xFFFF_FFFFL, 0x44)
         val record0 = be16(1) + be16(0) + be32(text.size.toLong()) + be16(1) + be16(4096) + be16(encryption) + be16(0) + mobi + exth
         // The name of the book is not set, so the title comes from the EXTH header.
-        val records = listOf(record0, text) + images
+        return palmFile("BOOKMOBI", listOf(record0, text) + images)
+    }
+
+    /** A book with the text and, for a MOBI book, a header with these fields. The records come after the text. */
+    private fun book(
+        text: ByteArray, records: List<ByteArray> = emptyList(), fields: Map<Int, Long>? = emptyMap(), length: Long = text.size.toLong(), name: ByteArray = ByteArray(0),
+    ): ByteArray {
+        var first = be16(1) + be16(0) + be32(length) + be16(1) + be16(4096) + be32(0)
+        if (fields == null) return palmFile("TEXtREAd", listOf(first, text) + records)
+        first += "MOBI".toByteArray() + be32(0xF8) + ByteArray(0xF8 - 8) { -1 }
+        val all = mapOf(28 to 65001L, 36 to 6L, 0x80 to 0L, 0xF0 to 0L, 84 to first.size.toLong(), 88 to name.size.toLong()) + fields
+        for ((offset, value) in all) be32(value).copyInto(first, offset)
+        return palmFile("BOOKMOBI", listOf(first + name, text) + records)
+    }
+
+    /** A Palm database with the records. */
+    private fun palmFile(type: String, records: List<ByteArray>): ByteArray {
         var offset = 78 + records.size * 8 + 2
         val file = ByteArrayOutputStream()
-        file.write(ByteArray(60) + "BOOKMOBI".toByteArray() + ByteArray(8) + be16(records.size))
+        file.write(ByteArray(60) + type.toByteArray() + ByteArray(8) + be16(records.size))
         for (record in records) {
             file.write(be32(offset.toLong()) + ByteArray(4))
             offset += record.size
@@ -133,4 +149,47 @@ class MobiImporterTest {
 
     private fun be32(value: Long) = bytes((value shr 24).toInt() and 0xFF, (value shr 16).toInt() and 0xFF, (value shr 8).toInt() and 0xFF, value.toInt() and 0xFF)
     private fun be16(value: Int) = bytes((value shr 8) and 0xFF, value and 0xFF)
+
+    @Test fun readsTheEntitiesOfTheTitleOfAChapter() {
+        assertEquals("Tom & Jerry’s café", MobiImporter.heading("<body><h1>Tom &amp; Jerry&rsquo;s&nbsp;caf&#233;</h1></body>"))
+    }
+
+    @Test fun refusesADamagedBookWithNoFaultOfJava() {
+        val head = "INDX".toByteArray() + be32(28) + ByteArray(16) + be32(1) + "TAGX".toByteArray() + be32(12) + be32(1)
+        // The record says 2,147,483,647 entries and has none of them.
+        val entries = "INDX".toByteArray() + ByteArray(16) + be32(28) + be32(0x7FFFFFFF) + ByteArray(8)
+        val flows = "FDST".toByteArray() + be32(12) + be32(0x7FFFFFFF)
+        // The table of the tags is far after the end of the record.
+        val far = "INDX".toByteArray() + be32(0x7FFFFFFF) + ByteArray(40)
+        val text = "<p>Hello</p>".toByteArray()
+        // The text has a wrong length, or a record has wrong numbers, but the text is there.
+        for (file in listOf(
+            book(text, length = 0x7FFFFFFF),
+            book(text, listOf(head, entries), mapOf(36 to 8L, 0xF8 to 2L, 0xFC to 2L)),
+            book(text, listOf(flows), mapOf(36 to 8L, 0xC0 to 2L)),
+        )) assertTrue("Hello" in File(importFile("a.azw3", file).second, "text/00001.html").readText())
+        assertThrows(MobiException.NotMobi::class.java) { importFile("a.azw3", book(text, listOf(far), mapOf(36 to 8L, 0xF8 to 2L, 0xFC to 2L))) }
+    }
+
+    @Test fun makesChaptersAndParagraphsOfAPlainPalmDocText() {
+        fun chapters(words: String): List<String> {
+            val folder = importFile("a.prc", book(words.toByteArray(), fields = null)).second
+            return Novel.load(folder).chapters.map { "${it.title} " + File(folder, it.path).readText() }
+        }
+        val plain = chapters("Café one, 1 < 2.\n\nLine two.\n")
+        assertTrue(plain[0], "<p>Café one, 1 &lt; 2.</p>\n<p>Line two.</p>" in plain[0])
+        assertEquals(listOf("Chapter 1", "Chapter 2"), chapters("Chapter 1\nOne.\nChapter 2\nTwo.\n").map { it.take(9) })
+        assertTrue("<h1>Title</h1>" in chapters("<h1>Title</h1><p>x</p>")[0])
+    }
+
+    @Test fun readsTheNameOfTheBookInItsEncoding() {
+        val name = "Café".toByteArray(Charsets.ISO_8859_1)
+        assertEquals("Café", importFile("a.mobi", book("<p>x</p>".toByteArray(), fields = mapOf(28 to 1252L), name = name)).first.title)
+    }
+
+    @Test fun readsTheEntitiesOfTheFactsOfABook() {
+        val book = importFile("a.mobi", mobiFile("<p>x</p>".toByteArray(), emptyList(), "Ann &amp; Bo", "Tom &amp; Jerry&#39;s")).first
+        assertEquals("Tom & Jerry's", book.title)
+        assertEquals("Ann & Bo", book.author)
+    }
 }

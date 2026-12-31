@@ -213,11 +213,11 @@ class Downloads(private val context: Context, private val model: AppModel, priva
         return novel.chapters.any { isDownloaded(book, folder, it) }
     }
 
-    /** Downloads each chapter of a book from [start] that is not on the device. */
-    fun downloadChapters(book: Book, start: Int = 0) {
+    /** Downloads each chapter of a book from [start] that is not on the device. With [only], the other chapters do not download. */
+    fun downloadChapters(book: Book, start: Int = 0, only: Set<Int>? = null) {
         val folder = model.folder(book)
         val novel = model.novel(book) ?: return
-        enqueue(novel.chapters.indices.filter { it >= start && !isDownloaded(book, folder, novel.chapters[it]) }.map { Job(book.id, it) })
+        enqueue(novel.chapters.indices.filter { it >= start && (only == null || it in only) && !isDownloaded(book, folder, novel.chapters[it]) }.map { Job(book.id, it) })
     }
 
     /** Removes the downloaded chapters of a book before [end], which are the chapters that the user read. */
