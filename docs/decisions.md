@@ -778,3 +778,26 @@ the form of a function before you write it again here. Do not guess it.
   the installed sources again.
 - Reason: a site changes often, and an old version of its source stops working.
 - Asabunko does the same.
+
+## 2026-12-31: Simplified Chinese
+
+- The app shows Simplified Chinese. `res/raw/zh_hans.json` has the same keys
+  as `ja.json`. A new language needs its file and one line in `Words.kt`, the
+  texts of Android in `values`, and one line in `locales_config.xml`.
+- The words come from Asabunko, so that the two apps say the same thing in the
+  same way. A novel and a comic use one word for a chapter, 章.
+- One text is different from Asabunko: "To" is 到 and not 移动到. In Moekoma it
+  is also the end of a range in a filter, next to "From".
+- A device in Traditional Chinese shows English. Asabunko does this too,
+  because iOS does not give a Simplified text to a Traditional device. One
+  difference stays: iOS goes to the next language of the user, and Moekoma
+  looks only at the first one.
+- Reason: the two forms have different characters and different words. The app
+  does not show a form that the user did not choose.
+- A locale such as zh-CN or zh-TW does not name its script. The app asks ICU
+  for the likely script, and does not keep a list of regions.
+- A message that holds another message keeps the inner one in English, in
+  Japanese and in Chinese.
+- No native reader read the new texts before this change.
+- The checks: a test that each language has the same keys and the same
+  placeholders, and a device test that finds a cut text on each tab.
