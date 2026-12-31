@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,15 +72,15 @@ import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import java.io.File
 
-/** The cover of a book, with the shape of a paperback and a soft shadow. An e-ink screen gets no shadow. */
+/** The frame of a cover, with the shape of a paperback. The title shows until the [image] covers it. */
 @Composable
-fun CoverView(file: File, title: String, modifier: Modifier = Modifier) {
+fun CoverFrame(title: String, modifier: Modifier = Modifier, shadow: Boolean = false, image: @Composable BoxScope.() -> Unit) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(Corner - 4.dp)
     Box(
         modifier
             .aspectRatio(2f / 3f)
-            .then(if (palette.isEInk) Modifier else Modifier.shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f)))
+            .then(if (shadow) Modifier.shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f)) else Modifier)
             .clip(shape)
             .background(palette.surfaceHigh)
             .border(palette.outlineWidth, palette.outline, shape),
@@ -89,6 +90,14 @@ fun CoverView(file: File, title: String, modifier: Modifier = Modifier) {
             title, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary,
             textAlign = TextAlign.Center, maxLines = 5, modifier = Modifier.padding(10.dp),
         )
+        image()
+    }
+}
+
+/** The cover of a book with a soft shadow. An e-ink screen gets no shadow. */
+@Composable
+fun CoverView(file: File, title: String, modifier: Modifier = Modifier) {
+    CoverFrame(title, modifier, shadow = !LocalPalette.current.isEInk) {
         if (file.exists()) {
             AsyncImage(model = file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         }
@@ -219,11 +228,8 @@ fun EmptyArt(title: String, text: String, covers: List<Any> = emptyList(), actio
 /** A cover of a source, which the image loader gets through the source. */
 @Composable
 fun SourceCover(image: Any?, title: String, modifier: Modifier = Modifier) {
-    val palette = LocalPalette.current
     val context = LocalContext.current
-    val shape = RoundedCornerShape(Corner - 4.dp)
-    Box(modifier.aspectRatio(2f / 3f).clip(shape).background(palette.surfaceHigh).border(palette.outlineWidth, palette.outline, shape), contentAlignment = Alignment.Center) {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, textAlign = TextAlign.Center, maxLines = 5, modifier = Modifier.padding(10.dp))
+    CoverFrame(title, modifier) {
         if (image != null) {
             val request = remember(image) { ImageRequest.Builder(context).data(image).size(600).build() }
             AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
