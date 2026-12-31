@@ -94,4 +94,19 @@ class PageReaderTest : ScreenTest() {
         rest(300)
         assertEquals(setOf(3), reported.toSet())
     }
+
+    private fun swipesAfterAKey(zoom: Boolean): List<Int> {
+        open(files(6), ReadingMode.LeftToRight)
+        waitFor("page 1") { loaded(1) }
+        if (zoom) rule.onNodeWithContentDescription("Page 1").performTouchInput { doubleClick(center) }
+        rule.waitForIdle()
+        key()
+        val pages = mutableListOf(reported.last())
+        repeat(3) { rule.onRoot().performTouchInput { swipeLeft() }; rule.waitForIdle(); pages += reported.last() }
+        return pages
+    }
+
+    @Test fun aSwipeTurnsThePageAfterAKey() = assertEquals(listOf(1, 2, 3, 4), swipesAfterAKey(zoom = false))
+
+    @Test fun aSwipeTurnsThePageAfterAZoomAndAKey() = assertEquals(listOf(1, 2, 3, 4), swipesAfterAKey(zoom = true))
 }

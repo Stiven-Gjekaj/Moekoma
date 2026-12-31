@@ -57,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -297,12 +298,17 @@ private fun PagedReader(
 ) {
     val onPage = onSpread
     val pager = rememberPagerState(initialPage = page) { spreads.size }
-    var zoomed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     // The pager follows a page that the slider, a tap, or a key chooses. An e-ink screen jumps with no animation, and
     // a turn that comes while the last turn moves jumps too, so that quick taps do not wait for each other.
     val target by rememberUpdatedState(page)
+    // A zoom belongs to its page, so a page that the user did not zoom takes a swipe.
+    var zoomedAt by remember { mutableStateOf<Int?>(null) }
+    val zoomed by remember { derivedStateOf { zoomedAt == target } }
+    fun onZoom(index: Int, zoom: Boolean) {
+        if (zoom) zoomedAt = index else if (zoomedAt == index) zoomedAt = null
+    }
     val turns = remember { intArrayOf(0) }
     LaunchedEffect(page) {
         if (pager.currentPage == page) return@LaunchedEffect
@@ -377,13 +383,13 @@ private fun PagedReader(
         ) { index ->
             val group = spreads[index]
             if (group.size == 1) {
-                ZoomablePage(pages[group[0]], group[0], layout.fit, layout.crop, onTap = onTap, onZoom = { if (index == pager.currentPage) zoomed = it })
+                ZoomablePage(pages[group[0]], group[0], layout.fit, layout.crop, index == page, onTap = onTap, onZoom = { onZoom(index, it) })
             } else {
                 // In a manga the first page of a pair is at the right.
                 Row(Modifier.fillMaxSize()) {
                     (if (rightToLeft) group.reversed() else group).forEach { at ->
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            ZoomablePage(pages[at], at, layout.fit, layout.crop, onTap = onTap, onZoom = { if (index == pager.currentPage) zoomed = it })
+                            ZoomablePage(pages[at], at, layout.fit, layout.crop, index == page, onTap = onTap, onZoom = { onZoom(index, it) })
                         }
                     }
                 }
@@ -392,9 +398,9 @@ private fun PagedReader(
     }
 }
 
-/** A page that zooms with a pinch and a double tap. While it is zoomed, a drag moves the page and not the pager. */
+/** A page that zooms with a pinch and a double tap. While it is zoomed, a drag moves the page and not the pager. The zoom ends when the page is not [open]. */
 @Composable
-private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, onTap: (TapZone) -> Unit, onZoom: (Boolean) -> Unit) {
+private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, open: Boolean, onTap: (TapZone) -> Unit, onZoom: (Boolean) -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -412,6 +418,8 @@ private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, onT
         offset = clamp(o, s)
         if ((s > 1.01f) != wasZoomed) onZoom(s > 1.01f)
     }
+
+    LaunchedEffect(open) { if (!open) set(1f, Offset.Zero) }
 
     Box(
         Modifier
