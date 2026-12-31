@@ -344,7 +344,11 @@ private fun removeCookies(url: String) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun SignInPage(login: SourceForm.Login, onClose: () -> Unit, done: (FormInput) -> Unit) {
-    val url = login.url ?: return onClose()
+    val url = login.url
+    if (url == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     val scheme = login.callbackScheme ?: "aidoku"
     var view by remember { mutableStateOf<WebView?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
