@@ -5,6 +5,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -257,5 +258,13 @@ class AidokuSourceTest {
             assertEquals("https://quiet.test/", source.plainRequest("https://quiet.test/1.jpg").headers["Referer"])
             source.close()
         }
+    }
+
+    @Test fun readsTheOtherSourcesOfAListWithAWrongEntry() {
+        val entries = """[{"id":"a","name":"A","version":1,"downloadURL":"a.aix","languages":["en"]},{"id":"b","version":1,"downloadURL":"b.aix"},7]"""
+        for (list in listOf(entries, """{"name":"L","sources":$entries}""")) {
+            assertEquals(listOf("a"), AidokuIndex.parse(list.toByteArray(), "https://x.test/index.min.json").map { it.id })
+        }
+        assertThrows(IllegalArgumentException::class.java) { AidokuIndex.parse("""{"error":"none"}""".toByteArray(), "https://x.test/index.min.json") }
     }
 }

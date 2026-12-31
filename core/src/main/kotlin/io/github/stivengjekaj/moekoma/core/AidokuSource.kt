@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.net.URI
@@ -28,16 +29,14 @@ object AidokuIndex {
         val file: String? = null, val icon: String? = null, val lang: String? = null, val nsfw: Int? = null,
     )
 
-    @Serializable
-    private class Listed(val sources: List<Item>)
-
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The links of the list are relative to the folder of [url]. */
     fun parse(data: ByteArray, url: String): List<SourceInfo> {
         val text = String(data, Charsets.UTF_8)
-        val items = runCatching { json.decodeFromString(Listed.serializer(), text).sources }.getOrNull()
-            ?: json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Item.serializer()), text)
+        val root = json.parseToJsonElement(text)
+        // An entry that is not correct does not hide the other entries.
+        val items = ((root as? JsonObject)?.get("sources") ?: root).jsonArray.mapNotNull { runCatching { json.decodeFromJsonElement(Item.serializer(), it) }.getOrNull() }
         val folder = URI(url)
         return items.mapNotNull { item ->
             val download = item.downloadURL ?: item.file?.let { "sources/$it" } ?: return@mapNotNull null
