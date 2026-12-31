@@ -10,6 +10,24 @@ import org.junit.Test
 import java.io.File
 
 class SourceListTest {
+    @Test fun keepsASourceWhoseUserNameHasASpace() {
+        val links = SourceList.parse("https://jane%20doe@komga.local/opds").map { it.link }
+        assertEquals("jane doe", links.single().username)
+        val text = SourceList.format(links)
+        assertEquals(text, links, SourceList.parse(text, existing = links).map { it.link })
+    }
+
+    @Test fun keepsAUserNameThatNeedsEncoding() {
+        for (user in listOf("a b", "a#b", "a?b", "a[b", "a\\b", "a+b", "a%b", "a@b", "日本")) {
+            val link = SourceLink(url = "https://k.local/opds", username = user)
+            val text = SourceList.format(listOf(link))
+            assertTrue("$user in $text", ' ' !in text)
+            val read = SourceList.parse(text, existing = listOf(link)).single().link
+            assertEquals(text, user, read.username)
+            assertEquals(text, link.url, read.url)
+        }
+    }
+
     @Test fun readsOneSourceOnEachLineWithItsKind() {
         val text = """
             # My sources
