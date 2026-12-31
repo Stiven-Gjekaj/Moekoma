@@ -387,13 +387,20 @@ class Sources(
     private suspend fun loaded(source: InstalledSource): OnlineSource {
         LoadedSources.get(source.id)?.let { return it }
         val running = synchronized(loading) {
-            loading[source.id] ?: scope.async(Dispatchers.IO) { make(source) }.also { loading[source.id] = it }
+            loading[source.id] ?: scope.async(Dispatchers.IO) {
+                try {
+                    make(source).also { made ->
+                        LoadedSources.set(source.id, made)
+                        // The user can remove the source while it loads.
+                        if (installed.none { it.id == source.id }) LoadedSources.remove(source.id)
+                    }
+                } finally {
+                    // The load ends the entry, and not a caller, because a caller can leave before the others.
+                    synchronized(loading) { loading.remove(source.id) }
+                }
+            }.also { loading[source.id] = it }
         }
-        try {
-            return running.await().also { LoadedSources.set(source.id, it) }
-        } finally {
-            synchronized(loading) { loading.remove(source.id) }
-        }
+        return running.await()
     }
 
     private val changedSettings = MutableStateFlow<Map<String, Int>>(emptyMap())

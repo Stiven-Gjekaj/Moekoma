@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,5 +105,23 @@ class SourcesTest : ModelTest() {
         val book = addSeries(install(source), 1)
         source.onContent = { ChapterContent.Html("<img src=\"https://a.test/1.jpg\">") }
         assertTrue(main { container.sources.chapterFile(book, 0) }.isFile)
+    }
+
+    @Test fun aSourceThatTheUserRemovesWhileItLoadsLeavesTheMemory() {
+        val made = install(FakeSource("a"), SourceKind.Suwayomi)
+        LoadedSources.remove(made.id)
+        // Nothing loads before the source is gone, because the load asks for the library of the app.
+        val load = container.scope.async { runCatching { container.sources.load(made) } }
+        container.sources.uninstall(made)
+        until("the end of the load") { load.isCompleted }
+        assertNull(LoadedSources.get(made.id))
+    }
+
+    @Test fun aCallerThatLeavesDoesNotEndTheLoadOfTheOthers() {
+        val made = install(FakeSource("a"), SourceKind.Suwayomi)
+        LoadedSources.remove(made.id)
+        val left = container.scope.async { container.sources.load(made) }
+        left.cancel()
+        until("the source") { LoadedSources.get(made.id) != null }
     }
 }
