@@ -48,6 +48,8 @@ import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** One filter or setting of a source, in the form of its kind. */
 @Composable
@@ -185,6 +187,7 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
     val palette = LocalPalette.current
     var options by remember { mutableStateOf<List<SourceOption>?>(null) }
     var values by remember { mutableStateOf<Map<String, OptionValue>>(emptyMap()) }
+    val saving = remember { Mutex() }
     var asForm by remember { mutableStateOf(false) }
     var fault by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -221,8 +224,12 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
                 items(list) { option ->
                     OptionEditor(option, values[option.id] ?: option.initial) { value ->
                         values = values + (option.id to value)
-                        // The change goes to the source also when the user leaves the screen.
-                        container.scope.launch { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
+                        // The change goes to the source also when the user leaves the screen. A save waits for the
+                        // save before it, so that the source keeps the last value.
+                        container.scope.launch {
+                            saving.withLock { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
+                            container.sources.settingsChanged(installed)
+                        }
                     }
                 }
                 item {

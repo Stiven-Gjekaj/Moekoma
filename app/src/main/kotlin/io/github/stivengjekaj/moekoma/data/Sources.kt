@@ -43,6 +43,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -394,6 +395,13 @@ class Sources(
             synchronized(loading) { loading.remove(source.id) }
         }
     }
+
+    private val changedSettings = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** A number for each source that goes up when the source kept a new setting, so that its list loads again. */
+    val settingChanges: StateFlow<Map<String, Int>> = changedSettings.asStateFlow()
+
+    fun settingsChanged(source: InstalledSource) = changedSettings.update { it + (source.id to (it[source.id] ?: 0) + 1) }
 
     /** The source of an installed ID, for the image loader. */
     suspend fun load(id: String): OnlineSource {

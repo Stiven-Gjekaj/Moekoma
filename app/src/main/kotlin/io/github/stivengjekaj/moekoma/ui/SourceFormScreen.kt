@@ -106,6 +106,7 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         scope.launch {
             try {
                 form = container.sources.load(installed).formAction(current.id, row.id, input)
+                container.sources.settingsChanged(installed)
                 fault = null
             } catch (e: Exception) {
                 fault = e.message ?: "The setting did not change."
@@ -121,6 +122,7 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         scope.launch {
             try {
                 container.sources.load(installed).submitForm(current.id)
+                container.sources.settingsChanged(installed)
                 onBack()
             } catch (e: Exception) {
                 fault = e.message ?: "The settings were not saved."

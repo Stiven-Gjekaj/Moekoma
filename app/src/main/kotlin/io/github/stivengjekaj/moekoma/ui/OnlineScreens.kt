@@ -647,7 +647,7 @@ class SourceListState {
     val scroll = LazyGridState()
     // Many sites give one title two times, on one page or on two pages.
     val pages = PageLoader<List<OnlineSeries>, Int> { list, more -> (list + more).distinctBy { it.id }.takeIf { it.size > list.size } }
-    /** The list, the search, and the filters of [pages]. */
+    /** The list, the search, the filters, and the count of the changes of the settings of [pages]. */
     var loaded: Any? = null
 }
 
@@ -683,8 +683,10 @@ fun OnlineSourceScreen(
         }
         return PageLoader.Page(result.items.distinctBy { it.id }, (number + 1).takeIf { result.hasMore && result.items.isNotEmpty() })
     }
-    LaunchedEffect(state.latest, searching, applied) {
-        val list = Triple(state.latest, searching, applied)
+    // A change of a setting can change the list of the source.
+    val changes = container.sources.settingChanges.collectAsState().value[installed.id] ?: 0
+    LaunchedEffect(state.latest, searching, applied, changes) {
+        val list = listOf(state.latest, searching, applied, changes)
         if (state.loaded == list) return@LaunchedEffect
         state.loaded = list
         pages.load(scope) { answer(1) }
