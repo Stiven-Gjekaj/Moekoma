@@ -93,7 +93,8 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
             }
             if (got.isEmpty()) throw IllegalStateException("The chapter has no pages.")
             // The book keeps the place in the chapter as a part from 0 to 1.
-            val place = if (chapter == book.page) book.position else 0.0
+            val now = container.model.library.value.book(bookId) ?: book
+            val place = if (chapter == now.page) now.position else 0.0
             start = (place * (got.size - 1)).roundToInt().coerceIn(0, got.size - 1)
             page = start
             pages = got
@@ -108,6 +109,8 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
         if (to !in 0 until count) return
         container.model.update(bookId) { it.read(chapter = to, position = 0.0) }
         chapter = to
+        // The pages of the last chapter go at once. If not, they give their place to the new chapter.
+        pages = null
         opened++
     }
 

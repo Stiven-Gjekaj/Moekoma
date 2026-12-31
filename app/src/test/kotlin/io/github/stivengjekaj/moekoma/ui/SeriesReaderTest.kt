@@ -99,6 +99,18 @@ class SeriesReaderTest : ScreenTest() {
     }
 
     @Test
+    fun theNextChapterStartsAtItsStartWhenItDoesNotLoad() {
+        source.onContent = { if (it.id == "c2") throw IllegalStateException("The site is down.") else pages(3) }
+        val book = open(2) { it.copy(position = 1.0) }
+        waitFor("the last page") { has("3 of 3") }
+        tap("Next chapter")
+        waitFor("the fault") { has("The site is down.") }
+        assertEquals(1, now(book).page)
+        assertEquals(0.0, now(book).position, 0.0)
+        assertEquals("The user did not read the last chapter.", false, now(book).finished)
+    }
+
+    @Test
     fun theOpenChapterInTheListOpensAtItsStart() {
         source.onContent = { pages(3) }
         val book = open(2) { it.copy(position = 1.0) }
