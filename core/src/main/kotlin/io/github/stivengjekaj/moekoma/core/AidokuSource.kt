@@ -284,7 +284,9 @@ class AidokuSource private constructor(
             genres = manga.tags.orEmpty(),
             chapters = list.filter { !it.locked }.map { chapter ->
                 OnlineChapter(
-                    id = chapter.key, title = chapter.displayTitle, number = chapter.chapterNumber?.toDouble(),
+                    id = chapter.key, title = chapter.displayTitle,
+                    // The text of the number keeps its digits: 7.1 and not 7.099999904632568.
+                    number = chapter.chapterNumber?.takeIf(Float::isFinite)?.toString()?.toDouble(),
                     date = chapter.dateUploaded?.let(::day),
                     group = chapter.scanlators?.joinToString(", "),
                 )

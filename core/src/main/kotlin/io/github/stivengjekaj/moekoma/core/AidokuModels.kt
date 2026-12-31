@@ -39,7 +39,7 @@ object Aidoku {
         }
 
         /** The status in words, from the variants of MangaStatus. */
-        val statusName: String? get() = listOf("Ongoing", "Completed", "Cancelled", "Hiatus").getOrNull(status.toInt() - 1)
+        val statusName: String? get() = listOf("Ongoing", "Completed", "Cancelled", "Hiatus").getOrNull((status - 1).coerceIn(-1, 4).toInt())
 
         companion object {
             fun read(r: PostcardReader) = with(r) {
@@ -81,8 +81,8 @@ object Aidoku {
 
         /** "Vol. 2 Ch. 12: The Rain", "Ch. 12", or the title of the source. */
         val displayTitle: String get() {
-            fun number(value: Float) = if (value == Math.round(value).toFloat()) Math.round(value).toString() else value.toString()
-            val head = listOfNotNull(volumeNumber?.let { "Vol. ${number(it)}" }, chapterNumber?.let { "Ch. ${number(it)}" }).joinToString(" ")
+            fun number(value: Float?) = value?.takeIf(Float::isFinite)?.let { if (it == Math.rint(it.toDouble()).toFloat() && Math.abs(it) < 1e9f) it.toLong().toString() else it.toString() }
+            val head = listOfNotNull(number(volumeNumber)?.let { "Vol. $it" }, number(chapterNumber)?.let { "Ch. $it" }).joinToString(" ")
             val name = title?.ifEmpty { null } ?: return head.ifEmpty { key }
             return if (head.isEmpty()) name else "$head: $name"
         }

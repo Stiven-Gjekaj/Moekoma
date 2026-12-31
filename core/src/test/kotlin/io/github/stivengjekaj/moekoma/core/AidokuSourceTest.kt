@@ -239,4 +239,15 @@ class AidokuSourceTest {
             source.close()
         }
     }
+
+    @Test fun readsAChapterNumberInItsDigits() = runBlocking {
+        for ((number, chapter) in listOf(7.1f to (7.1 to "Ch. 7.1: A"), 12f to (12.0 to "Ch. 12: A"), 1e20f to (1e20 to "Ch. 1.0E20: A"), Float.NaN to (null to "A"), Float.POSITIVE_INFINITY to (null to "A"))) {
+            val source = one(Aidoku.Chapter("1", "A", chapterNumber = number))
+            val read = source.details(OnlineSeries("a", "A")).chapters.single()
+            assertEquals(chapter, read.number to read.title)
+            source.close()
+        }
+        assertEquals(null, Aidoku.Manga("a", "A", status = 4_294_967_297).statusName)
+        assertEquals("Ongoing", Aidoku.Manga("a", "A", status = 1).statusName)
+    }
 }
