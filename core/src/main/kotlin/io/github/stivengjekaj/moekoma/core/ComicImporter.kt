@@ -51,9 +51,17 @@ object ComicImporter {
             if (!staging.mkdirs()) throw java.io.IOException("The folder of the book was not made.")
             val staged = mutableListOf<Pair<String, File>>()
             var info: ComicInfo? = null
+            var infoDepth = Int.MAX_VALUE
             files.forEach { path, open ->
                 when {
-                    isComicInfo(path) -> info = open().use { ComicInfo.parse(it) }
+                    isComicInfo(path) -> {
+                        // An archive of many chapters can have one for each folder. The one at the top is for the book.
+                        val depth = path.count { it == '/' }
+                        if (depth < infoDepth) open().use { ComicInfo.parse(it) }?.let { found ->
+                            info = found
+                            infoDepth = depth
+                        }
+                    }
                     isPage(path) -> {
                         val file = File(staging, staged.size.toString())
                         open().use { input -> file.outputStream().use { input.copyTo(it) } }

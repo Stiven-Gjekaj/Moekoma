@@ -89,4 +89,14 @@ class ComicImporterTest {
         for (index in listOf(0, 1000, 9998, 9999)) File(folder, ComicImporter.pageName(index, "png")).writeBytes(page(1))
         assertEquals(listOf("0001.png", "1001.png", "9999.png", "10000.png"), ComicImporter.pages(folder).map { it.name })
     }
+
+    @Test fun takesTheComicInfoAtTheTopOfTheArchive() {
+        val top = "ComicInfo.xml" to comicInfo(mapOf("Series" to "Good"))
+        val second = comicInfo(mapOf("Series" to "Good", "Number" to "2"))
+        fun title(vararg files: Pair<String, ByteArray>) = importZip("a.cbz", listOf("1.png" to page(1)) + files).first.title
+        assertEquals("Good", title(top, "c2/ComicInfo.xml" to second))
+        assertEquals("Good", title("c2/ComicInfo.xml" to second, top))
+        assertEquals("Good", title(top, "c2/ComicInfo.xml" to "not XML".toByteArray()))
+        assertEquals("Good 2", title("ComicInfo.xml" to "not XML".toByteArray(), "c2/ComicInfo.xml" to second))
+    }
 }
