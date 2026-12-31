@@ -158,7 +158,9 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
     var query by rememberSaveable { mutableStateOf("") }
     var filters by remember { mutableStateOf(emptySet<LibraryFilter>()) }
     var filterMenu by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf<UUID?>(null) }
+    // The category of the chip that the user tapped last, and no category after the user deletes it.
+    var chosenCategory by remember { mutableStateOf<UUID?>(null) }
+    val category = chosenCategory?.takeIf { id -> library.categories.any { it.id == id } }
     // The online books with a chapter on the device, for the filter "On the device".
     var onDevice by remember { mutableStateOf(emptySet<UUID>()) }
     val downloadState by downloads.state.collectAsState()
@@ -325,7 +327,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                         }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        CategoryChips(library.categories, category, { category = it }) { editingCategories = true }
+                        CategoryChips(library.categories, category, { chosenCategory = it }) { editingCategories = true }
                     }
                     if (readList.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {

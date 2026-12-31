@@ -101,4 +101,20 @@ class LocalScreensTest : ScreenTest() {
         }
         assertEquals(listOf(BookFormat.Novel, BookFormat.Series).toSet(), tracked.toSet())
     }
+
+    @Test
+    fun aDeletedCategoryShowsAllBooks() {
+        val category = BookCategory(name = "Evening")
+        container.model.change { it.copy(categories = listOf(category)) }
+        add(Book(title = "Coffee", format = BookFormat.Novel, fileName = "f", pageCount = 5, categories = listOf(category.id)))
+        add(Book(title = "Tea", format = BookFormat.Novel, fileName = "f", pageCount = 5))
+        showLibrary()
+        tap("Evening")
+        waitFor("the books of the category") { !has("Tea") }
+        container.model.change { library -> library.copy(categories = emptyList(), books = library.books.map { it.copy(categories = emptyList()) }) }
+        waitFor("all books") { has("Tea") && has("Coffee") }
+    }
+
+    /** Only the native graphics measure the width of a text. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
 }
