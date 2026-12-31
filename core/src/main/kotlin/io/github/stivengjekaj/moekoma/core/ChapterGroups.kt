@@ -12,7 +12,7 @@ object ChapterGroups {
     )
 
     private val volumePattern = Regex("""(?i)\b(?:vol(?:ume)?\.?|v\.)\s*(\d+(?:\.\d+)?)""")
-    private val numberPattern = Regex("""(?i)(?:ch(?:apter|\.)?|episode|ep\.?|#)\s*(\d+(?:\.\d+)?)""")
+    private val numberPattern = Regex("""(?i)(?:(?<!\p{L})(?:ch(?:apter|\.)?|episode|ep\.?)|#)\s*(\d+(?:\.\d+)?)""")
     private val anyNumber = Regex("""(\d+(?:\.\d+)?)""")
 
     /** The number of the volume in a title, such as "2" in "Vol. 2 Ch. 10" or "Volume 2: The Sea". */

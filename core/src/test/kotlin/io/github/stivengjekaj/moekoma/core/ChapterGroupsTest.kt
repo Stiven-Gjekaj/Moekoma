@@ -54,4 +54,11 @@ class ChapterGroupsTest {
     @Test fun keepsAVolumeNumberThatIsTooLarge() {
         assertEquals("99999999999999999999", ChapterGroups.volume("Vol. 99999999999999999999"))
     }
+
+    @Test fun doesNotTakeTheEndOfAWordForTheWordOfAChapter() {
+        assertEquals(5.0, ChapterGroups.number("Step 2 - Chapter 5"))
+        assertEquals(5.0, ChapterGroups.number("March 3: Chapter 5"))
+        assertEquals(3.0, ChapterGroups.number("Vol.2Ch.3"))
+        assertEquals(4.0, ChapterGroups.number("Extra #4"))
+    }
 }
