@@ -27,7 +27,16 @@ data class Novel(
         val path: String,
         /** The ID of the chapter in its online source. Its file comes when the user opens it. */
         val remote: String? = null,
-    )
+    ) {
+        init {
+            // The pages of a chapter are in a folder with the path less its extension. A backup of another person can
+            // have a path that leaves the folder of the book.
+            require(staysInBook(path) && staysInBook(path.substringBeforeLast('.'))) { "The path leaves the folder of the book." }
+        }
+
+        private fun staysInBook(path: String) =
+            EpubImporter.safePath(path) != null && '\u0000' !in path && path.substringAfterLast('/') != "."
+    }
 
     /**
      * Adds the chapters of the source that the novel does not have yet, in the order of the source.

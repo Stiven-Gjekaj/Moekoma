@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
 import java.util.UUID
@@ -73,6 +74,18 @@ class BackupTest {
         assertThrows(Backup.NotABackupException::class.java) { Backup.decode("not json".toByteArray()) }
         val newer = assertThrows(Backup.NewerBackupException::class.java) { Backup.decode("""{"form": 9, "app": "Asabunko"}""".toByteArray()) }
         assertEquals(9, newer.form)
+    }
+
+    @Test fun refusesAChapterPathThatLeavesTheFolderOfItsBook() {
+        val folder = temporaryFolder()
+        for (path in listOf("../other.html", "chapters/../../other.html", "/etc/hosts", "", ".", "..", "a\\u0000.html", ".html", "..html", "...html", "chapters/...html")) {
+            val novel = """{"title":"Dawn","chapters":[{"path":"$path"}]}"""
+            val backup = """{"app":"Asabunko","form":1,"created":"2027-01-15T08:00:00Z","library":{"form":1},"chapters":["6F9619FF-8B86-D011-B42D-00C04FC964FF",$novel]}"""
+            assertThrows(path, Backup.NotABackupException::class.java) { Backup.decode(backup.toByteArray()) }
+            File(folder, Novel.FILE_NAME).writeText(novel)
+            assertThrows(path, IllegalArgumentException::class.java) { Novel.load(folder) }
+        }
+        for (path in listOf("chapters/00001.html", "chapter.html", "content/OEBPS/part.one/text", "content/a..b.xhtml")) Novel.Chapter(path = path)
     }
 
     @Test fun namesTheFileWithTheLocalTime() {
