@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -512,10 +513,13 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
 private fun ContinueCard(book: Book, model: AppModel) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(Corner)
+    // The card grows with the text. Its width stays in a narrow screen.
+    val scale = LocalDensity.current.fontScale
+    val height = 117.dp * maxOf(scale, 1f)
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
-            .height(141.dp)
+            .height(height + 24.dp)
             .clip(shape)
             .background(palette.surface)
             .border(palette.outlineWidth, palette.outline, shape)
@@ -523,7 +527,7 @@ private fun ContinueCard(book: Book, model: AppModel) {
             .semantics(mergeDescendants = true) {},
     ) {
         CoverView(model.cover(book), book.title, Modifier.width(78.dp))
-        Column(Modifier.width(150.dp).height(117.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.width(150.dp * scale.coerceIn(1f, 230f / 150f)).height(height), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             val unit = if (book.format == BookFormat.Comic || book.format == BookFormat.Pdf) "Page" else "Chapter"
             Text("$unit ${book.page + 1} of ${book.pageCount}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)

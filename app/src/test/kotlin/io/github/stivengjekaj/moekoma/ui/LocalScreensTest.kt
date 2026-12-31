@@ -117,4 +117,25 @@ class LocalScreensTest : ScreenTest() {
 
     /** Only the native graphics measure the width of a text. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+
+    @Test
+    fun theCardOfContinueReadingGrowsWithTheText() {
+        add(Book(title = "The long evening of the tea house at the sea", format = BookFormat.Comic, fileName = "f", pageCount = 20, page = 2, lastRead = Instant.now()))
+        showLibrary(scale = 2f)
+        fun height(text: String) = rule.onNode(hasText(text), useUnmergedTree = true).getUnclippedBoundsInRoot().height
+        // A line of bodySmall has at least its font size of 12 sp.
+        assertTrue("The place has a height of ${height("Page 3 of 20")}.", height("Page 3 of 20").value >= 24f)
+    }
+
+    private fun slowSource(id: String, gate: CompletableDeferred<Unit>?, count: Int = 1) = FakeSource(id).also { source ->
+        source.onSearch = { _, _ -> gate?.await(); OnlinePage(listOf(OnlineSeries("$id-1", "Tea")), false) }
+        source.onDetails = { OnlineDetails(it, chapters = chapters(*Array(count) { n -> "c${n + 1}" })) }
+    }
+
+    private fun choose(source: String) {
+        tap(if (has("Choose a source")) "Choose a source" else "first")
+        waitFor("the sources") { has(source) }
+        rule.onAllNodes(hasText(source)).let { it[it.fetchSemanticsNodes().size - 1] }.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+    }
 }
