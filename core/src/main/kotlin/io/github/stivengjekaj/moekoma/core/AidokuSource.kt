@@ -326,9 +326,9 @@ class AidokuSource private constructor(
             val pages = PostcardReader(call("get_page_list", mangaBytes, chapterBytes)).list { Aidoku.Page.read(this) }
             val texts = pages.mapNotNull { (it.content as? Aidoku.PageContent.Text)?.text }
             if (texts.isNotEmpty() && texts.size == pages.size) return@run AidokuContent.Html(html(texts.joinToString("\n\n")))
-            AidokuContent.Pages(pages.mapNotNull { page ->
+            val shown = pages.map { page ->
                 when (val content = page.content) {
-                    is Aidoku.PageContent.Url -> {
+                    is Aidoku.PageContent.Url -> if (content.url.isBlank()) null else {
                         val request = (if (hasImageRequest) runCatching { imageRequest(content.url, content.context) }.getOrNull() else null) ?: plainRequest(content.url)
                         if (processes) AidokuPage.Processed(request, content.context) else AidokuPage.Remote(request)
                     }
@@ -340,7 +340,10 @@ class AidokuSource private constructor(
                     }
                     else -> null
                 }
-            })
+            }
+            if (shown.all { it == null }) throw AidokuException.Message("The chapter has no pages.")
+            // A page that cannot show keeps its place, so that the numbers of the other pages are correct.
+            AidokuContent.Pages(shown.map { it ?: AidokuPage.Remote(HttpRequest("about:blank")) })
         }
     }
 

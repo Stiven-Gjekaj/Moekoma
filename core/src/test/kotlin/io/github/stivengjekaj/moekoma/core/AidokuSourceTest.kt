@@ -297,4 +297,31 @@ class AidokuSourceTest {
             source.close()
         }
     }
+
+    private suspend fun addresses(vararg pages: ByteArray, fetcher: Fetcher = fixedFetcher(emptyMap())): List<String> {
+        val source = one(pages = AidokuModule.pages(*pages), fetcher = fetcher)
+        try {
+            return (read(source) as AidokuContent.Pages).pages.map { page ->
+                when (page) {
+                    is AidokuPage.Remote -> page.request.url
+                    is AidokuPage.Drawn -> page.png.decodeToString()
+                    is AidokuPage.Processed -> error("This source does not change its pages.")
+                }
+            }
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test fun keepsThePlaceOfAPageThatCannotShow() = runBlocking {
+        val image = AidokuModule.image("https://x.test/3.jpg")
+        assertEquals(listOf("about:blank", "about:blank", "https://x.test/3.jpg"), addresses(AidokuModule.image(""), AidokuModule.text("A note"), image))
+    }
+
+    @Test fun givesAFaultWhenNoPageCanShow() {
+        for (pages in listOf(emptyArray(), arrayOf(AidokuModule.image("")))) {
+            val fault = assertThrows(AidokuException.Message::class.java) { runBlocking { addresses(*pages) } }
+            assertEquals("The chapter has no pages.", fault.message)
+        }
+    }
 }
