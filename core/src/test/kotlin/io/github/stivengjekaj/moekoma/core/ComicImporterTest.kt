@@ -99,4 +99,9 @@ class ComicImporterTest {
         assertEquals("Good", title(top, "c2/ComicInfo.xml" to "not XML".toByteArray()))
         assertEquals("Good 2", title("ComicInfo.xml" to "not XML".toByteArray(), "c2/ComicInfo.xml" to second))
     }
+
+    @Test fun findsThePagesOfFoldersThatStartWithDots() {
+        // The paths of a TAR of "." start with "./".
+        assertEquals(2, importZip("a.cbz", listOf("./1.png" to page(1), "...and the sea/2.png" to page(2), ".hidden/3.png" to page(3), "../4.png" to page(4))).first.pageCount)
+    }
 }
