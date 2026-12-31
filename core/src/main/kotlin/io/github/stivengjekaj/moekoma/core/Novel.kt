@@ -117,7 +117,7 @@ object TextDecoding {
     fun decode(data: ByteArray): String {
         if (data.startsWith(0xEF, 0xBB, 0xBF)) return String(data, 3, data.size - 3, Charsets.UTF_8)
         if (data.startsWith(0xFF, 0xFE) || data.startsWith(0xFE, 0xFF)) return String(data, Charsets.UTF_16)
-        strict(data, Charsets.UTF_8)?.let { return it }
+        (strict(data, Charsets.UTF_8) ?: damagedUtf8(data))?.let { return it }
         // Many old web novels are in Shift JIS or GB18030. GB18030 reads almost any bytes,
         // so Shift JIS comes first when it gives kana. GB text in Shift JIS gives half-width kana.
         strict(data, Charset.forName("Shift_JIS"))?.let { text ->
@@ -130,6 +130,17 @@ object TextDecoding {
         val high = data.count { it.toInt() and 0xFF >= 0x80 }
         if (high * 10 > data.size) strict(data, Charset.forName("GB18030"))?.let { return it }
         return String(data, Charset.forName("windows-1252"))
+    }
+
+    /**
+     * The text when the data is UTF-8 with a few wrong bytes, or null. Text in another encoding has almost no correct
+     * character of two bytes or more.
+     */
+    private fun damagedUtf8(data: ByteArray): String? {
+        val text = String(data, Charsets.UTF_8)
+        val wrong = text.count { it == '\uFFFD' }
+        val correct = text.count { it.code >= 0x80 } - wrong
+        return text.takeIf { wrong * 4 <= correct }
     }
 
     private fun strict(data: ByteArray, charset: Charset): String? = try {
