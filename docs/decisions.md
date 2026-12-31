@@ -753,3 +753,28 @@ the form of a function before you write it again here. Do not guess it.
   no card behind it. A thin black line closes the pale edges of the mark,
   because cream does not show on white.
 - Reason: the images had a glow that looked dirty on a light page.
+
+## 2026-12-31: An installed source gets its new version
+
+- A save of the source list gives each installed source the version of its
+  list. The app also looks one time a day, when it opens. That look installs no
+  other source and removes none, so a source that the user removed stays away.
+  A list that does not answer shows no fault then.
+- With "Download only on Wi-Fi", the look of each day waits for a network that
+  costs no money.
+- The list of the sources shows the installed version, and a button "Update"
+  when the list has a different one.
+- The app compares the versions, and does not order them. The list decides.
+  Reason: a version can be the tag of a release with no numbers, and a list can
+  take back a version that does not work.
+- The new code downloads next to the old one. The app loads it with a copy of
+  the settings. Only a version that loads takes the place of the old one. If it
+  does not load, the old version stays in use.
+- The settings, the cookies, and the sign-in of a source stay.
+- A new APK of a Mihon extension passes the checks of a first install: the
+  library, and the key of the repository. The APK is a file of the app and not
+  an app of Android, so Android asks the user nothing.
+- This replaces, for a new version only, the rule that a save does not download
+  the installed sources again.
+- Reason: a site changes often, and an old version of its source stops working.
+- Asabunko does the same.
