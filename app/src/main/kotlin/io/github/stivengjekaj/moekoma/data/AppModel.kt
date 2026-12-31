@@ -108,22 +108,37 @@ class AppModel(
     }
 
     /**
-     * Puts the backup in the place of the library, and writes the chapters of each online book that comes back. It gives
-     * the plan, with the titles of the books from files that are not on this device. A restore is the way out of a library
-     * file that did not load.
+     * Puts the backup in the place of the library, with the chapters of each online book that comes back. It gives the
+     * plan, with the titles of the books from files that are not on this device. A restore is the way out of a library file
+     * that did not load.
      */
     suspend fun restore(backup: Backup): Backup.Plan = withContext(Dispatchers.IO) {
         val plan = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+        val before = state.value
         for ((id, novel) in plan.chapters) {
-            val folder = File(booksFolder, id.toString().uppercase())
-            File(folder, "chapters").mkdirs()
-            if (!File(folder, Novel.FILE_NAME).isFile) novel.save(folder)
+            val old = before.book(id)
+            putChapters(novel, File(booksFolder, id.toString().uppercase()), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
         }
         withContext(Dispatchers.Main) {
             lockedState.value = false
             change { plan.library }
         }
         plan
+    }
+
+    /**
+     * Writes the chapters into the folder of a book, in the place of the chapters that are there. The file of a chapter
+     * stays only when the old chapters have the same chapter at the same path. With [sameSource] false, no file stays,
+     * because two sources can use the same ID for two chapters.
+     */
+    private fun putChapters(novel: Novel, folder: File, sameSource: Boolean) {
+        val files = File(folder, "chapters").apply { mkdirs() }
+        val old = if (sameSource) runCatching { Novel.load(folder) }.getOrNull()?.chapters.orEmpty() else emptyList()
+        val remotes = old.associate { it.path to it.remote }
+        // The chapter of a comic is a folder, with the name of the path and no extension.
+        val kept = novel.chapters.filter { it.remote != null && remotes[it.path] == it.remote }.map { File(it.path).nameWithoutExtension }.toSet()
+        files.listFiles().orEmpty().filter { it.nameWithoutExtension !in kept }.forEach { it.deleteRecursively() }
+        novel.save(folder)
     }
 
     /** Starts an empty library in place of a file that did not load. The copy of the old file stays. */

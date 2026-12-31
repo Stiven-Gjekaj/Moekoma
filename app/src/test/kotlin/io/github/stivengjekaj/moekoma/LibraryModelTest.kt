@@ -9,11 +9,17 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import io.github.stivengjekaj.moekoma.core.Backup
 import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.BookFormat
+import io.github.stivengjekaj.moekoma.core.BookOrigin
+import io.github.stivengjekaj.moekoma.core.Library
 import io.github.stivengjekaj.moekoma.core.LibraryStore
+import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import java.io.File
 import java.time.Duration
+import java.util.UUID
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,6 +128,34 @@ class LibraryModelTest : ModelTest() {
         assertFalse(main { model.download("$server/b.txt", null, "B", "txt") })
         assertTrue(model.fault.value!!, "500" in model.fault.value!!)
         assertEquals(emptyList<String>(), container.app.cacheDir.list().orEmpty().filter { it.startsWith("download-") })
+    }
+
+    private fun online(id: UUID, source: String) =
+        Book(id = id, title = "Tea", format = BookFormat.Series, fileName = "", pageCount = 2, origin = BookOrigin(list, source, "s"))
+
+    @Test fun aRestoreGivesTheChaptersOfTheBackupToABook() {
+        val id = UUID.randomUUID()
+        fun novel(vararg remotes: String) = Novel("Tea", chapters = remotes.mapIndexed { i, r -> Novel.Chapter("Chapter ${i + 1}", "chapters/%05d.html".format(i + 1), r) })
+        fun put(book: Book, novel: Novel) {
+            model.change { Library(books = listOf(book)) }
+            File(model.folder(book), "chapters").mkdirs()
+            novel.save(model.folder(book))
+            for (chapter in novel.chapters) File(model.folder(book), chapter.path).writeText("text of ${chapter.remote}")
+        }
+        val old = online(id, "one")
+        val backup = Backup(library = Library(books = listOf(old)), chapters = mapOf(id to novel("a", "b")))
+
+        // The book moved to a different source, which can use the same ID for a different chapter.
+        put(online(id, "two"), novel("a", "x"))
+        main { model.restore(backup) }
+        assertEquals("one", model.library.value.book(id)?.origin?.source)
+        assertEquals(listOf("a", "b"), model.novel(old)?.chapters?.map { it.remote })
+        assertEquals(emptyList<String>(), File(model.folder(old), "chapters").list().orEmpty().toList())
+
+        // With the same source, the file of a chapter that did not change stays.
+        put(old, novel("a", "x"))
+        main { model.restore(backup) }
+        assertEquals(listOf("00001.html"), File(model.folder(old), "chapters").list().orEmpty().toList())
     }
 
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
