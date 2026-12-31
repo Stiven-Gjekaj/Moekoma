@@ -20,7 +20,8 @@ object ChapterGroups {
         val text = volumePattern.find(title)?.groupValues?.get(1) ?: return null
         // "01" and "1" are the same volume.
         val value = text.toDoubleOrNull() ?: return text
-        return if (value == Math.rint(value)) value.toLong().toString() else value.toString()
+        // A number that is too large for a Long keeps its text.
+        return if (value > 1e15) text else if (value == Math.rint(value)) value.toLong().toString() else value.toString()
     }
 
     /** The volumes in the order of their first chapter. Null when no chapter has a volume, because then the volumes do not help. */

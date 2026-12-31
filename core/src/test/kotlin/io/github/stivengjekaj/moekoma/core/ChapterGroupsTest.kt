@@ -50,4 +50,8 @@ class ChapterGroupsTest {
         assertTrue(ChapterGroups.ranges(0).isEmpty())
         assertEquals("101", ChapterGroups.name(100 until 101))
     }
+
+    @Test fun keepsAVolumeNumberThatIsTooLarge() {
+        assertEquals("99999999999999999999", ChapterGroups.volume("Vol. 99999999999999999999"))
+    }
 }
