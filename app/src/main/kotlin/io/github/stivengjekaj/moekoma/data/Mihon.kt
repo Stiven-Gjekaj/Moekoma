@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
-import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -233,7 +232,7 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
 
     override suspend fun popular(page: Int) = io { source.getPopularManga(page).page() }
     override suspend fun latest(page: Int) = io { source.getLatestUpdates(page).page() }
-    override suspend fun search(query: String, page: Int) = io { source.getSearchManga(page, query, FilterList()).page() }
+    override suspend fun search(query: String, page: Int) = io { source.getSearchManga(page, query, source.getFilterList()).page() }
 
     override suspend fun details(series: OnlineSeries): OnlineDetails = io {
         val manga = manga(series)
