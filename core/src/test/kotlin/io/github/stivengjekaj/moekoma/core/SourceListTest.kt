@@ -116,4 +116,11 @@ class SourceListTest {
         val library = LibraryStore.load(File(temporaryFolder(), "library.json").apply { writeText(text) })
         assertNull(library.sources.single().kind)
     }
+
+    @Test fun keepsAPasswordWithAPercentSign() {
+        val line = SourceList.parse("https://me:50%off@x.test/opds").single()
+        assertEquals("https://x.test/opds", line.link.url)
+        assertEquals("me", line.link.username)
+        assertEquals("50%off", line.password)
+    }
 }

@@ -155,12 +155,14 @@ object SourceList {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
             val full = if ("://" in line) line else "https://$line"
-            val uri = runCatching { URI(full) }.getOrNull() ?: continue
-            if (uri.scheme != "http" && uri.scheme != "https" || uri.host.isNullOrEmpty()) continue
-            val info = uri.rawUserInfo
+            // A password can hold a character that a URI does not take, so the app cuts it out of the text first.
+            val authority = full.substringAfter("://").takeWhile { it !in "/?#" }
+            val info = authority.takeIf { '@' in it }?.substringBeforeLast('@')
             val username = info?.substringBefore(':')?.let(::decode)
             val password = info?.takeIf { ':' in it }?.substringAfter(':')?.let(::decode)
             val url = if (info == null) full else full.replaceFirst("$info@", "")
+            val uri = runCatching { URI(url) }.getOrNull() ?: continue
+            if (uri.scheme != "http" && uri.scheme != "https" || uri.host.isNullOrEmpty()) continue
             val key = "$url|${username ?: ""}"
             if (!seen.add(key)) continue
             val old = existing.firstOrNull { it.url == url && it.username == username }
