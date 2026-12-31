@@ -7,6 +7,66 @@ updates" in the decisions.
 A tag such as `v0.1.0` builds the signed APK and attaches it to a release on
 GitHub as `Moekoma.apk`.
 
+## 2.2.0 (2026-12-31)
+
+Installed sources get their new versions, and there are about 200 repairs in
+each part of the app. 81 of 82 device tests passed on the emulator. The other
+one needs GitHub, which gave no more answers to the test. A library that
+2.1.0 wrote on the emulator opened with this version.
+
+### Sources
+
+- An installed source gets the new version of its list when you save the
+  source list, and one time a day when the app opens. The list shows the
+  installed version, and a button "Update" when there is a different one. The
+  settings and the sign-in stay. If the new version does not load, the old one
+  stays.
+- The sign-ins and the passwords of Aidoku, Paperback, and LNReader sources are
+  in the key store of the device.
+- Aidoku, Paperback, LNReader, Mihon, Kotatsu, and Suwayomi sources open more
+  series, chapters, and lists. One wrong entry in a list does not stop the
+  others.
+- A browser check shows again when a site asks for it again, and the search
+  says when a source did not answer.
+- Catalogs read more OPDS feeds, and download a book and not its sample.
+
+### Books and files
+
+- EPUB, FB2, MOBI, PDF, TXT, HTML, and TAR files with damage or with unusual
+  data open more often. The app finds more encodings of a text.
+- An FB2 paragraph keeps the order of its words when it has italic or bold
+  text.
+- A TXT novel starts a chapter at a word with a number, such as "Chapter 12",
+  and not at a line of prose.
+- The pages of a comic stay in their order. A comic that you share keeps its
+  author, its summary, and its direction.
+- The app imports a shared file one time, and shows a message when it cannot
+  read the file.
+
+### Reading
+
+- The readers keep your place in more cases: when a source adds a chapter
+  before the open one, when the system makes the screen again, and after a
+  change of the size of the text.
+- A comic counts as finished when its last two pages show together, and when
+  the last page of a column is short.
+- A highlight stays on the words that you chose. The search of a novel goes to
+  the words, and reads the encoding that a chapter names.
+- Reading aloud goes on in the next chapter.
+
+### Library, downloads, and backups
+
+- A move to another source keeps the marks, the history, and the downloads of
+  a book at the correct chapters.
+- A download that fails says why. One chapter does not download two times at
+  the same time.
+- A Mihon backup keeps more of its data. A restore names the books that it
+  removes.
+- A damaged library file stays as a copy, so nothing writes over it.
+- Trackers get the numbers of one book in order, and the sign-in works on
+  Android 8 to 12.
+- More texts are in Japanese.
+
 ## 2.1.0 (2026-10-24)
 
 The last parts of Asabunko 3.0.0, after a new read of all its releases.
