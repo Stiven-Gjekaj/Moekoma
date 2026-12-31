@@ -158,8 +158,8 @@ fun NovelReaderScreen(
         }
     }
     fun showSavedMarks() {
-        val texts = model.library.value.marks(bookId).filter { it.chapter == chapter && it.kind == BookMark.Kind.Highlight }.map { it.text }
-        scope.launch { control.showMarks(texts) }
+        val marks = model.library.value.marks(bookId).filter { it.chapter == chapter && it.kind == BookMark.Kind.Highlight }
+        scope.launch { control.showMarks(marks.map { ChapterPlace(words = it.text, start = it.start) }) }
     }
 
     BackHandler(onBack = onClose)
@@ -275,8 +275,8 @@ fun NovelReaderScreen(
                     showSavedMarks()
                     if (speakNext) { speakNext = false; startSpeech() }
                 },
-                onHighlight = { words ->
-                    model.change { it.copy(marks = it.marks + BookMark.at(bookId, chapter, place, words, BookMark.Kind.Highlight)) }
+                onHighlight = { made ->
+                    model.change { it.copy(marks = it.marks + BookMark.at(bookId, chapter, made.part ?: place, made.words.orEmpty(), BookMark.Kind.Highlight, made.start)) }
                     showSavedMarks()
                 },
             )
@@ -326,7 +326,7 @@ fun NovelReaderScreen(
                         Column(
                             Modifier.fillMaxWidth().clickable {
                                 showSearch = false
-                                go(result.chapter, ChapterPlace(words = result.words))
+                                go(result.chapter, ChapterPlace(words = result.words, start = result.start))
                             }.padding(vertical = 10.dp),
                         ) {
                             Text(novel?.chapters?.getOrNull(result.chapter)?.title ?: "Chapter ${result.chapter + 1}", style = MaterialTheme.typography.titleSmall)
@@ -360,7 +360,7 @@ fun NovelReaderScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 showMarks = false
-                                go(mark.chapter, ChapterPlace(mark.position, mark.text.takeIf { mark.kind == BookMark.Kind.Highlight }))
+                                go(mark.chapter, ChapterPlace(mark.position, mark.text.takeIf { mark.kind == BookMark.Kind.Highlight }, start = mark.start))
                             }.padding(vertical = 8.dp).semantics(mergeDescendants = true) {
                                 contentDescription = tr((if (mark.kind == BookMark.Kind.Highlight) "Highlight: " else "Bookmark: ") + mark.text)
                             },
@@ -400,7 +400,7 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 private fun ChapterView(
     folder: File, path: String, page: Int, css: String, start: ChapterPlace, eInk: Boolean, background: Color,
     onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (path: String, element: String?) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
-    control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (String) -> Unit,
+    control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (ChapterPlace) -> Unit,
 ) {
     val highlight by rememberUpdatedState(onHighlight)
     val loaded by rememberUpdatedState(onLoaded)
@@ -449,7 +449,7 @@ private fun ChapterView(
         modifier = Modifier.fillMaxSize(),
         factory = {
             ChapterWebView(context).apply {
-                this.onHighlight = { words -> highlight(words) }
+                this.onHighlight = { place -> highlight(place) }
                 setBackgroundColor(background.toArgb())
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false

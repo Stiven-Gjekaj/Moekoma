@@ -248,6 +248,31 @@ class NovelReaderUiTest {
         assertFalse("The fault of the stopped download shows for the next chapter.", shown)
     }
 
+    @Test fun theSecondEqualWordsKeepTheHighlight() {
+        val book = novel(long("One"))
+        // The user selected "The sea was calm." of paragraph 140. The offset counts no white space.
+        val before = Jsoup.parse(long("One")).text().substringBefore("paragraph 140.").count { !it.isWhitespace() }
+        container.model.change { it.copy(marks = listOf(BookMark.at(book.id, 0, 0.9, "The sea was calm.", BookMark.Kind.Highlight, start = before))) }
+        show(book)
+        waitPage()
+        val at = js("(function () { const r = Array.from(CSS.highlights.get('moekoma-marks'))[0].getBoundingClientRect(); return (r.top + window.scrollY) / document.documentElement.scrollHeight; })()").toDouble()
+        assertTrue("The mark of the place 0.9 shows at $at.", at > 0.7)
+    }
+
+    @Test fun aHighlightOfTwoParagraphsShows() {
+        val book = novel(long("One"))
+        show(book)
+        waitPage()
+        val size = js(
+            """(function () {
+                 window.getSelection().setBaseAndExtent(document.getElementById('p2').firstChild, 0, document.getElementById('p3').firstChild, 9);
+                 window.moekoma.marks([window.moekoma.selection()]);
+                 return Array.from(CSS.highlights.get('moekoma-marks'), (r) => r.startContainer.parentNode.id + ' ' + r.endContainer.parentNode.id + ' ' + r.endOffset).join();
+               })()""",
+        )
+        assertEquals("\"p2 p3 9\"", size)
+    }
+
     @Test fun aResultWithAnAccentShowsInThePage() {
         val book = novel(long("One"), long("Two").replace("paragraph 140.", "caf\u00e9 140."))
         compose.setContent { MoekomaRoot(container) }

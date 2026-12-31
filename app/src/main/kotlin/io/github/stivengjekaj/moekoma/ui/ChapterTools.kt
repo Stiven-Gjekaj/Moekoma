@@ -23,8 +23,13 @@ data class ChapterPlace(
     val words: String? = null,
     /** The ID or the name of an element, such as a note. */
     val element: String? = null,
+    /**
+     * The number of the UTF-16 units of the chapter before the words, with no white space. The page goes to the words
+     * that are nearest to it. With null, it goes to the first ones.
+     */
+    val start: Int? = null,
 ) {
-    fun json(): String = JSONObject().putOpt("part", part).putOpt("words", words).putOpt("element", element).toString()
+    fun json(): String = JSONObject().putOpt("part", part).putOpt("words", words).putOpt("element", element).putOpt("start", start).toString()
 }
 
 /**
@@ -52,10 +57,9 @@ class ChapterControl {
 
     suspend fun go(place: ChapterPlace) { call("window.moekoma && window.moekoma.go(${place.json()}); return true;") }
 
-    suspend fun showMarks(texts: List<String>) { call("window.moekoma && window.moekoma.marks(${JSONArray(texts)}); return true;") }
-
-    /** The words that the user selected, or null. */
-    suspend fun selection(): String? = text(call("return window.moekoma ? window.moekoma.selection() : '';"))?.takeIf { it.isNotBlank() }
+    suspend fun showMarks(places: List<ChapterPlace>) {
+        call("window.moekoma && window.moekoma.marks([${places.joinToString(",") { it.json() }}]); return true;")
+    }
 
     /** The first words at the top of the screen, for the title of a bookmark. */
     suspend fun visibleText(): String = text(call("return window.moekoma ? window.moekoma.visible() : '';")).orEmpty()
@@ -102,12 +106,18 @@ class ChapterControl {
                 const all = text.toLowerCase();
                 return all.length === text.length ? all : Array.from(text, (c) => c.toLowerCase().length === c.length ? c.toLowerCase() : c).join('');
               }
-              // The range of the words in the page, or null. The same letters come before large and small letters that are not the same.
-              function seek(f, text) {
+              function nearest(text, words, start) {
+                let best = text.indexOf(words);
+                for (let at = best; start != null && at >= 0; at = text.indexOf(words, at + 1)) if (Math.abs(at - start) < Math.abs(best - start)) best = at;
+                return best;
+              }
+              // The range of the words in the page that are nearest to the start, or null. The same letters come before
+              // large and small letters that are not the same.
+              function seek(f, text, start) {
                 const page = f.dense || (f.dense = dense(f.text)), words = dense(String(text)).words;
                 if (!words) return null;
-                let at = page.words.indexOf(words);
-                if (at < 0) at = small(page.words).indexOf(small(words));
+                let at = nearest(page.words, words, start);
+                if (at < 0) at = nearest(small(page.words), small(words), start);
                 return at < 0 ? null : range(f, page.at[at], page.at[at + words.length - 1] + 1);
               }
               // A chapter with vertical lines scrolls from side to side. With "vertical-rl" it starts at the right,
@@ -133,7 +143,7 @@ class ChapterControl {
                 place() { return axis().max > 0 ? part() : 1; },
                 // Goes to a ChapterPlace.
                 go(place) {
-                  const words = place.words && seek(flat(), place.words);
+                  const words = place.words && seek(flat(), place.words, place.start);
                   if (words) { CSS.highlights.set('moekoma-find', new Highlight(words)); show(words); return; }
                   const element = place.element && (document.getElementById(place.element) || document.getElementsByName(place.element)[0]);
                   if (element && element.getClientRects().length) { show(element); return; }
@@ -172,12 +182,24 @@ class ChapterControl {
                   CSS.highlights.set('moekoma-speech', new Highlight(r)); show(r);
                 },
                 clear(name) { CSS.highlights.delete(name); },
-                marks(texts) {
+                // Shows the marks. Each one is a ChapterPlace.
+                marks(list) {
                   const f = flat(); const h = new Highlight();
-                  for (const t of texts) { const r = seek(f, t); if (r) h.add(r); }
+                  for (const mark of list) { const r = seek(f, mark.words, mark.start); if (r) h.add(r); }
                   CSS.highlights.set('moekoma-marks', h);
                 },
-                selection() { return String(window.getSelection() || '').trim(); },
+                // The words that the user selected, as a ChapterPlace, or null.
+                selection() {
+                  const selection = window.getSelection(), words = String(selection || '').trim();
+                  if (!words) return null;
+                  const r = selection.getRangeAt(0); let before = '';
+                  for (const node of textNodes()) {
+                    if (node === r.startContainer) { before += node.nodeValue.slice(0, r.startOffset); break; }
+                    if (r.comparePoint(node, 0) >= 0) break;
+                    before += node.nodeValue;
+                  }
+                  return { words, start: dense(before).words.length, part: part() };
+                },
                 visible() {
                   for (const node of textNodes()) {
                     const r = document.createRange(); r.selectNodeContents(node); const rect = r.getBoundingClientRect(), a = axis();
@@ -200,8 +222,8 @@ class ChapterControl {
 
 /** A web view of a chapter with "Highlight" in the menu of a selection. */
 class ChapterWebView(context: Context) : WebView(context) {
-    /** Gets the words of a highlight that the user made from a selection. */
-    var onHighlight: ((String) -> Unit)? = null
+    /** Gets the place of a highlight that the user made from a selection. */
+    var onHighlight: ((ChapterPlace) -> Unit)? = null
 
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? = super.startActionMode(withHighlight(callback), type)
 
@@ -217,10 +239,10 @@ class ChapterWebView(context: Context) : WebView(context) {
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
             if (item.itemId != HIGHLIGHT) return callback.onActionItemClicked(mode, item)
             // The page reads the selection before the menu closes, because the close clears the selection.
-            evaluateJavascript("String(window.getSelection() || '').trim()") { json ->
-                val words = runCatching { JSONArray("[$json]").getString(0) }.getOrNull().orEmpty()
+            evaluateJavascript("window.moekoma && window.moekoma.selection()") { json ->
+                val place = runCatching { JSONObject(json) }.getOrNull()
                 mode.finish()
-                if (words.isNotBlank()) onHighlight?.invoke(words)
+                if (place != null) onHighlight?.invoke(ChapterPlace(place.getDouble("part"), place.getString("words"), start = place.getInt("start")))
             }
             return true
         }
