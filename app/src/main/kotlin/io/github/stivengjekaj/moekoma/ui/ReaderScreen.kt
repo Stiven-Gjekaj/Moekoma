@@ -490,16 +490,21 @@ private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, ope
                 PageFit.Height -> Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) { image(Modifier.fillMaxHeight(), ContentScale.FillHeight) }
             }
         }
-        // A page of a source can take some seconds. A page of the device loads at once, so it shows no spinner.
-        val remote = file is RemotePage || file is io.github.stivengjekaj.moekoma.data.RemoteImage
-        if (remote && failed) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("The page did not load", style = MaterialTheme.typography.titleMedium)
-                PillButton("Try again", { failed = false; attempt++ })
-            }
-        } else if (remote && !loaded) {
-            CircularProgressIndicator(color = LocalPalette.current.accent, modifier = Modifier.align(Alignment.Center))
+        if (!loaded) RemoteState(file, failed, Modifier.align(Alignment.Center)) { failed = false; attempt++ }
+    }
+}
+
+/** What shows in the place of a page that is not there yet. A page of the device loads at once, so it shows nothing. */
+@Composable
+private fun RemoteState(file: Any, failed: Boolean, modifier: Modifier, onRetry: () -> Unit) {
+    if (file !is RemotePage && file !is io.github.stivengjekaj.moekoma.data.RemoteImage) return
+    if (failed) {
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("The page did not load", style = MaterialTheme.typography.titleMedium)
+            PillButton("Try again", onRetry)
         }
+    } else {
+        CircularProgressIndicator(color = LocalPalette.current.accent, modifier = modifier)
     }
 }
 
@@ -553,14 +558,24 @@ private fun VerticalReader(
     ) {
         itemsIndexed(pages, key = { index, _ -> index }) { index, file ->
             var loaded by remember { mutableStateOf(false) }
-            AsyncImage(
-                model = pageRequest(file, strip = true),
-                contentDescription = tr("Page ${index + 1}"),
-                contentScale = ContentScale.FillWidth,
-                onState = { loaded = it is AsyncImagePainter.State.Success },
-                // Before the image loads, a page has the shape of a paperback, so that the list does not load each page at once.
-                modifier = Modifier.fillMaxWidth().then(if (loaded) Modifier else Modifier.aspectRatio(2f / 3f)),
-            )
+            var failed by remember { mutableStateOf(false) }
+            var attempt by remember { mutableIntStateOf(0) }
+            Box {
+                key(attempt) {
+                    AsyncImage(
+                        model = pageRequest(file, strip = true),
+                        contentDescription = tr("Page ${index + 1}"),
+                        contentScale = ContentScale.FillWidth,
+                        onState = {
+                            loaded = it is AsyncImagePainter.State.Success
+                            failed = it is AsyncImagePainter.State.Error
+                        },
+                        // Before the image loads, a page has the shape of a paperback, so that the list does not load each page at once.
+                        modifier = Modifier.fillMaxWidth().then(if (loaded) Modifier else Modifier.aspectRatio(2f / 3f)),
+                    )
+                }
+                if (!loaded) RemoteState(file, failed, Modifier.align(Alignment.Center)) { failed = false; attempt++ }
+            }
         }
     }
 }

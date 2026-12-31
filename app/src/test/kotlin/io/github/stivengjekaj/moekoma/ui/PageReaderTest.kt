@@ -121,4 +121,21 @@ class PageReaderTest : ScreenTest() {
         }
         assertEquals(asked, opened)
     }
+
+    private fun faultWithTryAgain(mode: ReadingMode) {
+        val image = image("remote").readBytes()
+        var broken = true
+        val address = serve("/" to { if (broken) throw IllegalStateException() else image })
+        open(listOf(RemotePage("$address/1.png")), mode)
+        waitFor("the fault") { has("The page did not load") }
+        broken = false
+        rule.onNode(hasText("Try again")).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the page") { !has("The page did not load") }
+        rest(500)
+        assertTrue(!has("The page did not load"))
+    }
+
+    @Test fun aPageThatDidNotLoadHasTryAgain() = faultWithTryAgain(ReadingMode.LeftToRight)
+
+    @Test fun aPageThatDidNotLoadHasTryAgainInTheVerticalReader() = faultWithTryAgain(ReadingMode.Vertical)
 }
