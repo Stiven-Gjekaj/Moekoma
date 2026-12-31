@@ -270,4 +270,13 @@ class LibraryTest {
         val second = LibraryStore.keepBroken(file, Instant.ofEpochSecond(1_800_000_200))
         assertEquals("Another fault is another copy.", listOf("damaged", "DAMAGED"), listOf(first, second).map { it.readText() })
     }
+
+    @Test fun savesAPlaceThatIsNotANumberAsTheStart() {
+        val book = Book(title = "A", format = BookFormat.Novel, fileName = "a", pageCount = 3).read(chapter = 1, position = Double.NaN)
+        val library = Library(books = listOf(book), marks = listOf(BookMark.at(book.id, 1, Double.NaN, "", BookMark.Kind.Bookmark)))
+        val file = File(temporaryFolder(), "library.json")
+        LibraryStore.save(library, file)
+        assertEquals(0.0, LibraryStore.load(file).books.single().position, 0.0)
+        assertEquals(0.0, LibraryStore.load(file).marks.single().position, 0.0)
+    }
 }

@@ -87,7 +87,7 @@ data class Book(
             if (format == BookFormat.Novel || format == BookFormat.Series) {
                 if (pageCount <= 0) return 0.0
                 val chapter = page.coerceIn(0, pageCount - 1)
-                return ((chapter + position.coerceIn(0.0, 1.0)) / pageCount).coerceAtMost(1.0)
+                return ((chapter + part(position)) / pageCount).coerceAtMost(1.0)
             }
             if (pageCount <= 1) return 0.0
             return page.coerceIn(0, pageCount - 1).toDouble() / (pageCount - 1)
@@ -102,7 +102,7 @@ data class Book(
     /** Keeps the chapter and the place in it. The end of the last chapter marks the novel as finished. */
     fun read(chapter: Int, position: Double, at: Instant = now()): Book {
         val clamped = chapter.coerceIn(0, maxOf(pageCount - 1, 0))
-        val place = position.coerceIn(0.0, 1.0)
+        val place = part(position)
         return copy(
             page = clamped, position = place, lastRead = at,
             finished = finished || (clamped == pageCount - 1 && place >= 0.98),
@@ -113,6 +113,9 @@ data class Book(
 
     fun markUnread(): Book = copy(finished = false, page = 0, position = 0.0, lastRead = null)
 }
+
+/** A part from 0 to 1. A value that is not a number gives 0, because JSON has no such value and the library then does not save. */
+private fun part(value: Double): Double = if (value.isNaN()) 0.0 else value.coerceIn(0.0, 1.0)
 
 /** The orders of the read list. */
 enum class ReadListOrder(val label: String) {
@@ -312,7 +315,7 @@ data class BookMark(
     companion object {
         /** A mark at a place that stays between 0 and 1. */
         fun at(book: UUID, chapter: Int, position: Double, text: String, kind: Kind): BookMark =
-            BookMark(book = book, chapter = chapter, position = position.coerceIn(0.0, 1.0), text = text, kind = kind)
+            BookMark(book = book, chapter = chapter, position = part(position), text = text, kind = kind)
     }
 }
 
