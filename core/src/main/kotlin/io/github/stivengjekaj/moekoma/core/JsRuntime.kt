@@ -74,7 +74,15 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
         internal suspend fun <T> startLocked(block: suspend () -> T): T = starting.withLock { block() }
 
         /** A runtime with the libraries and the host functions. */
-        suspend fun create(fetcher: Fetcher): JsRuntime = starting.withLock { JsRuntime(fetcher).apply { start() } }
+        suspend fun create(fetcher: Fetcher): JsRuntime = starting.withLock {
+            val runtime = JsRuntime(fetcher)
+            try {
+                runtime.apply { start() }
+            } catch (e: Throwable) {
+                runtime.close()
+                throw e
+            }
+        }
 
         fun resource(name: String): String =
             JsRuntime::class.java.getResource("/io/github/stivengjekaj/moekoma/core/js/$name")?.readText()
