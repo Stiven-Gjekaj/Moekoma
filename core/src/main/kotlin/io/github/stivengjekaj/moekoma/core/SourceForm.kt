@@ -1,21 +1,26 @@
 package io.github.stivengjekaj.moekoma.core
 
+import kotlinx.serialization.Serializable
+
 /**
  * A settings form of a source, in sections. An action of the user can change the form, so the source gives the form
- * again after each action. As in Asabunko.
+ * again after each action. The forms of paperback.js are its JSON. As in Asabunko.
  */
+@Serializable
 data class SourceForm(
     val id: String,
     /** True when the user must save the form. The changes then go to the source only when the user saves. */
     val submit: Boolean = false,
-    val sections: List<Section>,
+    val sections: List<Section> = emptyList(),
 ) {
-    data class Section(val id: String, val header: String? = null, val footer: String? = null, val rows: List<Row>)
+    @Serializable
+    data class Section(val id: String, val header: String? = null, val footer: String? = null, val rows: List<Row> = emptyList())
 
+    @Serializable
     data class Row(
         val id: String,
         val type: String,
-        val title: String,
+        val title: String = "",
         val subtitle: String? = null,
         /** The text of a label, a link, or an input. */
         val value: String? = null,
@@ -69,13 +74,14 @@ data class SourceForm(
     }
 
     /** What the app must do for a sign-in row. */
+    @Serializable
     data class Login(
         /** "basic" for a user name and a password, "web" for a page in a web view, and "oauth" for a web sign-in that ends at `callbackScheme`. */
         val method: String,
         val url: String? = null,
         val callbackScheme: String? = null,
         val useEmail: Boolean? = null,
-        val signedIn: Boolean,
+        val signedIn: Boolean = false,
         val username: String? = null,
         /** The app removes the cookies of the site at the sign-out. */
         val clearsCookies: Boolean? = null,

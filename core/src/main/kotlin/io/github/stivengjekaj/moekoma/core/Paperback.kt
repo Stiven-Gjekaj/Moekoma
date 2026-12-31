@@ -1,6 +1,5 @@
 package io.github.stivengjekaj.moekoma.core
 
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -149,7 +148,7 @@ class PaperbackExtension private constructor(
     @Volatile private var coverHeaders: Map<String, String>? = null
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
+        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
         /**
          * Starts the extension. [webView] runs `Application.executeInWebView`: it takes the JSON of the page and gives the
@@ -312,13 +311,14 @@ class PaperbackExtension private constructor(
 
     // The settings form
 
-    private fun <T> form(serializer: KSerializer<T>, text: String): T = json.decodeFromString(serializer, text)
+    /** The form that a function of paperback.js gives, or null when it gives none. */
+    private fun decodeForm(text: String): SourceForm? = if (text == "null") null else json.decodeFromString(SourceForm.serializer(), text)
 
     suspend fun hasSettingsForm(): Boolean = runCatching { runtime.invoke(Boolean.serializer(), "__paperback.hasForm") }.getOrDefault(false)
 
-    suspend fun settingsForm(): SourceForm? = PaperbackForms.decode(runtime.invoke("__paperback.settingsForm"))
+    suspend fun settingsForm(): SourceForm? = decodeForm(runtime.invoke("__paperback.settingsForm"))
 
-    suspend fun form(id: String): SourceForm = PaperbackForms.decode(runtime.invoke("__paperback.form", listOf(id))) ?: throw SourceFormException.noForm()
+    suspend fun form(id: String): SourceForm = decodeForm(runtime.invoke("__paperback.form", listOf(id))) ?: throw SourceFormException.noForm()
 
     suspend fun formAction(form: String, row: String, input: FormInput): SourceForm {
         val value: JsonElement = when (input) {
@@ -329,7 +329,7 @@ class PaperbackExtension private constructor(
             is FormInput.Callback -> JsonObject(mapOf("callback" to JsonPrimitive(input.url)))
             is FormInput.Login, is FormInput.Web, FormInput.Logout -> throw SourceFormException.unknownRow()
         }
-        return PaperbackForms.decode(runtime.invoke("__paperback.formAction", listOf(form, row, value.toString()))) ?: throw SourceFormException.noForm()
+        return decodeForm(runtime.invoke("__paperback.formAction", listOf(form, row, value.toString()))) ?: throw SourceFormException.noForm()
     }
 
     suspend fun submitForm(id: String) {
@@ -389,45 +389,6 @@ class PaperbackExtension private constructor(
 
 /** A title with no spaces and no invisible marks at its ends, such as the zero-width joiner of some MangaDex titles. */
 internal fun cleanTitle(text: String): String = text.trim { it.isWhitespace() || it in "\u200B\u200C\u200D\u200E\u200F\uFEFF" }
-
-/** The forms of paperback.js are the JSON of SourceForm. */
-internal object PaperbackForms {
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-
-    @Serializable
-    private class Login(
-        val method: String, val url: String? = null, val callbackScheme: String? = null, val useEmail: Boolean? = null, val signedIn: Boolean = false,
-        val username: String? = null, val clearsCookies: Boolean? = null, val storageKeys: List<String>? = null,
-    )
-
-    @Serializable
-    private class Row(
-        val id: String, val type: String, val title: String = "", val subtitle: String? = null, val value: String? = null, val mark: String? = null,
-        val selectable: Boolean? = null, val on: Boolean? = null, val form: String? = null, val secure: Boolean? = null, val confirm: String? = null,
-        val destructive: Boolean? = null, val number: Double? = null, val minimum: Double? = null, val maximum: Double? = null, val step: Double? = null,
-        val url: String? = null, val login: Login? = null,
-    )
-
-    @Serializable
-    private class Section(val id: String, val header: String? = null, val footer: String? = null, val rows: List<Row> = emptyList())
-
-    @Serializable
-    private class Form(val id: String, val submit: Boolean = false, val sections: List<Section> = emptyList())
-
-    fun decode(text: String): SourceForm? {
-        if (text == "null") return null
-        val form = json.decodeFromString(Form.serializer(), text)
-        return SourceForm(form.id, form.submit, form.sections.map { section ->
-            SourceForm.Section(section.id, section.header, section.footer, section.rows.map { row ->
-                SourceForm.Row(
-                    row.id, row.type, row.title, row.subtitle, row.value, row.mark, row.selectable, row.on, row.form, row.secure, row.confirm,
-                    row.destructive, row.number, row.minimum, row.maximum, row.step, row.url,
-                    row.login?.let { SourceForm.Login(it.method, it.url, it.callbackScheme, it.useEmail, it.signedIn, it.username, it.clearsCookies, it.storageKeys) },
-                )
-            })
-        })
-    }
-}
 
 /**
  * The native functions of paperback.js, from the bindings of Kotlin. A typed array goes as an Int8Array, which
