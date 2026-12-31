@@ -475,7 +475,8 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
             if (book.origin == null && model.canShare(book)) {
                 DropdownMenuItem(text = { Text("Share the file") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { open = false; model.share(book) })
             }
-            DropdownMenuItem(text = { Text("Track") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) }, onClick = { open = false; onTrack(book) })
+            // A tracker counts chapters, and a comic file or a PDF has pages.
+            if (book.format != BookFormat.Comic && book.format != BookFormat.Pdf) DropdownMenuItem(text = { Text("Track") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) }, onClick = { open = false; onTrack(book) })
             DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { open = false; onDelete(book) })
         }
     }

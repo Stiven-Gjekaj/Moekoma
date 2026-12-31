@@ -85,4 +85,20 @@ class LocalScreensTest : ScreenTest() {
         assertEquals("Thursday, December 31", dayName(day, Locale.US))
         assertEquals("12月31日木曜日", dayName(day, Locale.JAPAN))
     }
+
+    @Test
+    fun onlyABookWithChaptersHasTrackInItsMenu() {
+        for (format in listOf(BookFormat.Comic, BookFormat.Pdf, BookFormat.Novel, BookFormat.Series)) {
+            add(Book(title = "Book $format", format = format, fileName = "f", pageCount = 5))
+        }
+        showLibrary()
+        val tracked = BookFormat.entries.filter { format ->
+            menu("Book $format")
+            has("Track").also {
+                tap("Mark as read")
+                waitFor("the end of the menu") { !has("Delete") }
+            }
+        }
+        assertEquals(listOf(BookFormat.Novel, BookFormat.Series).toSet(), tracked.toSet())
+    }
 }
