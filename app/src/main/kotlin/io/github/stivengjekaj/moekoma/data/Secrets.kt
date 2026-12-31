@@ -1,9 +1,11 @@
 package io.github.stivengjekaj.moekoma.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.IOException
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -33,8 +35,10 @@ class Secrets(context: Context) {
 
     fun password(source: UUID): String? = secret(source.toString())
 
-    /** Keeps the password of a source. Null removes it. */
-    fun setPassword(source: UUID, password: String?) = setSecret(source.toString(), password)
+    /** Keeps the password of a source. Null removes it. A password that the disk refuses stays in memory until the app stops. */
+    fun setPassword(source: UUID, password: String?) {
+        try { setSecret(source.toString(), password) } catch (_: IOException) {}
+    }
 
     /** A secret of the app with a name, such as the token of a tracker. */
     fun secret(name: String): String? {
@@ -47,16 +51,20 @@ class Secrets(context: Context) {
         }.getOrNull()
     }
 
-    /** Keeps a secret with a name. Null removes it. */
+    /**
+     * Keeps a secret with a name. Null removes it. The secret is on the disk when the call ends, because a sign-in then
+     * leaves its old file. A secret that the disk refuses is a fault.
+     */
+    @SuppressLint("ApplySharedPref")
     fun setSecret(name: String, value: String?) {
         if (value == null) {
-            prefs.edit().remove(name).apply()
+            prefs.edit().remove(name).commit()
             return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val sealed = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        if (!prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()) throw IOException("The device did not keep the secret.")
     }
 
     private companion object {

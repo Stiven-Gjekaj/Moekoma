@@ -207,6 +207,25 @@ class JsRuntimeTest {
         runtime.close()
     }
 
+    @Test fun aRequestThatTheScriptStopsAtOnceDoesNotHoldTheCall() = runBlocking {
+        val runtime = JsRuntime.create { delay(5_000); HttpResponse(200, it.url, emptyMap(), ByteArray(0)) }
+        repeat(5) {
+            val time = measureTimeMillis {
+                val answer = runtime.invoke(String.serializer(), """
+                    async () => {
+                      const control = new AbortController();
+                      const answer = fetch('https://a.test/', { signal: control.signal });
+                      control.abort();
+                      try { await answer; return 'done'; } catch (e) { return e.name; }
+                    }
+                """)
+                assertEquals("AbortError", answer)
+            }
+            assertTrue("The call took $time ms.", time < 2_000)
+        }
+        runtime.close()
+    }
+
     @Test fun aRequestThatNobodyReadsDoesNotFailTheCall() = runBlocking {
         val runtime = JsRuntime.create { delay(if (it.url.endsWith("late")) 500 else if (it.url.endsWith("page")) 100 else 0); if (it.url.endsWith("page")) HttpResponse(200, it.url, emptyMap(), "text".toByteArray()) else throw IOException("No network") }
         val answer = runtime.invoke(String.serializer(), "async () => { const load = async (url) => (await fetch(url)).text(); fetch('https://a.test/early'); load('https://a.test/late'); return await (await fetch('https://a.test/page')).text(); }")
