@@ -44,5 +44,8 @@ for name in sorted(failed):
     print("FAILED " + name)
 for name in sorted(skipped):
     print("SKIPPED " + name)
+# Gradle succeeds when the device goes away before the first test.
+if not seen:
+    sys.exit("No test ran.")
 PY
 exit $status
