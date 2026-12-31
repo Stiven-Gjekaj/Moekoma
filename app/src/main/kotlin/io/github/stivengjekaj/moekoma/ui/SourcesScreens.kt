@@ -306,7 +306,7 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+            fault = e.words("The source did not answer.")
         }
     }
     SubScreen(source.name ?: source.host ?: "Source", onBack) {

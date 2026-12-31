@@ -109,7 +109,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
         } catch (e: Exception) {
             // A load that stopped has no fault to show.
             ensureActive()
-            fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
+            fault = e.words("The chapter did not load.")
         }
     }
 

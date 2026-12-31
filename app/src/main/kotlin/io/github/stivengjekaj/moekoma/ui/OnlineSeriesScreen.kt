@@ -162,7 +162,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                     // The page went away, or it asks again after a browser check. The cancel is no fault of the source.
                     throw e
                 } catch (e: Exception) {
-                    faults[hit.source] = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+                    faults[hit.source] = e.words("The source did not answer.")
                 }
             }
         }.awaitAll()

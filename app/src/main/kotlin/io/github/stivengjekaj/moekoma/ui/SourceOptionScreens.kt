@@ -204,7 +204,7 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+            fault = e.words("The source did not answer.")
         }
     }
     // A source with a settings form shows the form, with its groups, pages, and sign-ins.

@@ -213,7 +213,7 @@ fun NovelReaderScreen(
             } catch (e: Exception) {
                 // A download that stopped has no fault to show.
                 ensureActive()
-                fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
+                fault = e.words("The chapter did not load.")
                 return@LaunchedEffect
             }
         }
