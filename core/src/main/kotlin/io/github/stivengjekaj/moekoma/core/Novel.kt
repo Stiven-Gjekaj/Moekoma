@@ -67,14 +67,23 @@ data class Novel(
 
 /** Writes text as simple XHTML, so that each importer of text gives the same kind of chapter. */
 object Xhtml {
+    /**
+     * Escapes the signs of XML, and leaves out the characters that XML does not permit, such as a form feed.
+     * One such character stops the parser, and the reader then shows no more of the chapter.
+     */
     fun escape(text: String): String {
         val out = StringBuilder(text.length)
-        for (ch in text) {
+        for ((index, ch) in text.withIndex()) {
             when (ch) {
                 '&' -> out.append("&amp;")
                 '<' -> out.append("&lt;")
                 '>' -> out.append("&gt;")
                 '"' -> out.append("&quot;")
+                '\t', '\n', '\r' -> out.append(ch)
+                in '\u0000'..'\u001F', '\uFFFE', '\uFFFF' -> Unit
+                // One half of a pair is not a character.
+                in '\uD800'..'\uDBFF' -> if (text.getOrNull(index + 1)?.isLowSurrogate() == true) out.append(ch)
+                in '\uDC00'..'\uDFFF' -> if (text.getOrNull(index - 1)?.isHighSurrogate() == true) out.append(ch)
                 else -> out.append(ch)
             }
         }

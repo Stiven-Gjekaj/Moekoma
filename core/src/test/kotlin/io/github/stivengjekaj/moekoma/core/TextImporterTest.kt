@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -20,6 +21,12 @@ class TextImporterTest {
         assertTrue(second, "<p>Lunch &amp; tea &lt;now&gt;.</p>" in second)
         val first = File(work, "b/" + novel.chapters[0].path).readText()
         assertTrue(first, "<p>The sun came up.</p>\n<p>She read.</p>" in first)
+    }
+
+    @Test fun leavesOutTheCharactersThatXmlDoesNotPermit() {
+        assertEquals("A\tB\nC 😀 &lt;D&gt;", Xhtml.escape("A\tB\nC\u000C\u0000 😀\uFFFE\uFFFF\uDE00\uD83D <D>"))
+        val (_, folder) = importFile("n.txt", "Page one.\nThe end.\u000CPage two.\nPage three.\n".toByteArray())
+        assertNotNull(XmlElement.parse(File(folder, "chapters/0001.xhtml").readBytes()))
     }
 
     @Test fun findsChineseAndJapaneseHeadings() {
