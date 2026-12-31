@@ -42,9 +42,6 @@ import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import android.graphics.Bitmap as AndroidBitmap
@@ -307,7 +304,7 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
                 OnlineChapter(
                     id = chapter.url, title = chapter.title?.ifEmpty { null } ?: chapter.name,
                     number = chapter.number.takeIf { it > 0f }?.toDouble(),
-                    date = chapter.uploadDate.takeIf { it > 0 }?.let { dateFormat.format(Date(it)) },
+                    date = chapter.uploadDate.takeIf { it > 0 }?.let { dayOf(it) },
                     group = chapter.branch ?: chapter.scanlator,
                 )
             },
@@ -341,8 +338,4 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
-
-    private companion object {
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-    }
 }

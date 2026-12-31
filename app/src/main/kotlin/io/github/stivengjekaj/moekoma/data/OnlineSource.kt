@@ -19,6 +19,8 @@ import io.github.stivengjekaj.moekoma.core.SourceForm
 import io.github.stivengjekaj.moekoma.core.SourceFormException
 import io.github.stivengjekaj.moekoma.core.SourceInfo
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +91,9 @@ interface OnlineSource {
      */
     fun closer(): AutoCloseable? = null
 }
+
+/** The day of a time in milliseconds in the time zone of the device, such as "2026-05-04". */
+internal fun dayOf(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
 /**
  * Runs the code of a source with the name [name]. An `Error` of the source, such as a missing class or a stack that is

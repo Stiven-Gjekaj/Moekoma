@@ -39,9 +39,6 @@ import uy.kohesive.injekt.api.addSingleton
 import uy.kohesive.injekt.api.addSingletonFactory
 import java.io.File
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MihonException(message: String) : Exception(message)
 
@@ -247,7 +244,7 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
             OnlineChapter(
                 id = id(chapter.url, chapter.memo), title = chapter.name.trim().ifEmpty { "Chapter" },
                 number = chapter.chapter_number.takeIf { it >= 0f }?.toDouble(),
-                date = chapter.date_upload.takeIf { it > 0 }?.let { dateFormat.format(Date(it)) },
+                date = chapter.date_upload.takeIf { it > 0 }?.let { dayOf(it) },
                 group = chapter.scanlator?.trim()?.ifEmpty { null },
             )
         }
@@ -304,8 +301,6 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     companion object {
-        private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-
         fun id(url: String, memo: JsonObject): String = if (memo.isEmpty()) url else url + "\n" + memo.toString()
 
         fun split(id: String): Pair<String, JsonObject?> {
