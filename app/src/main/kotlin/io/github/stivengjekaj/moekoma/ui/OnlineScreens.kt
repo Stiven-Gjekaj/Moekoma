@@ -7,6 +7,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.Manifest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.github.stivengjekaj.moekoma.data.Downloads
@@ -227,6 +228,9 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                 val source = installedOf(hit) ?: return@async
                 try {
                     answers[hit.source] = gate.withPermit { sources.load(source).details(hit.series) }
+                } catch (e: CancellationException) {
+                    // The page went away, or it asks again after a browser check. The cancel is no fault of the source.
+                    throw e
                 } catch (e: Exception) {
                     faults[hit.source] = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
                 }
