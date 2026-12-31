@@ -74,6 +74,9 @@ class PdfDocument(val file: File) : Closeable {
 
     val pageCount: Int get() = renderer.pageCount
 
+    /** True when the page is wider than it is tall. */
+    fun isWide(index: Int): Boolean = synchronized(this) { renderer.openPage(index).use { it.width > it.height } }
+
     /** Draws the page on white, inside a box of [maxWidth] by [maxHeight] pixels. */
     fun render(index: Int, maxWidth: Int, maxHeight: Int): Bitmap = synchronized(this) {
         renderer.openPage(index).use { page ->

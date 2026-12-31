@@ -273,6 +273,7 @@ fun PageReader(
 
 /** True when a page of the device is wider than it is tall, such as two pages in one image. A page of the network counts as one page. */
 private fun isWide(page: Any): Boolean {
+    if (page is PdfPage) return runCatching { page.document.isWide(page.index) }.getOrDefault(false)
     val file = page as? File ?: return false
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, options)
