@@ -23,25 +23,20 @@ sealed class NovelException(message: String) : ImportException(message) {
  * chapters in the order of the spine and their titles from the table of contents.
  */
 object EpubImporter {
-    fun importBook(files: ComicFiles, fileName: String, folder: File): ImportedNovel {
+    fun importBook(files: ComicFiles, fileName: String, folder: File): ImportedNovel = guarded(folder) {
         val content = File(folder, "content")
-        try {
-            content.mkdirs()
-            val names = mutableListOf<String>()
-            files.forEach { path, open ->
-                val safe = safePath(path) ?: return@forEach
-                val file = File(content, safe)
-                file.parentFile.mkdirs()
-                open().use { input -> file.outputStream().use { input.copyTo(it) } }
-                names += normalize(safe)
-            }
-            val (novel, cover) = readPackage(content, names, ComicImporter.title(fileName))
-            novel.save(folder)
-            return ImportedNovel(novel, cover?.let { File(content, it) }?.takeIf { it.exists() })
-        } catch (e: Throwable) {
-            folder.deleteRecursively()
-            throw e
+        content.mkdirs()
+        val names = mutableListOf<String>()
+        files.forEach { path, open ->
+            val safe = safePath(path) ?: return@forEach
+            val file = File(content, safe)
+            file.parentFile.mkdirs()
+            open().use { input -> file.outputStream().use { input.copyTo(it) } }
+            names += normalize(safe)
         }
+        val (novel, cover) = readPackage(content, names, ComicImporter.title(fileName))
+        novel.save(folder)
+        ImportedNovel(novel, cover?.let { File(content, it) }?.takeIf { it.exists() })
     }
 
     /** A path in the archive that stays in the folder, or null. */

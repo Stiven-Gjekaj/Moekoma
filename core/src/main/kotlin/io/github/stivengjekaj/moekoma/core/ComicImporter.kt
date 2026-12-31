@@ -46,43 +46,38 @@ object ComicImporter {
     )
 
     /** Imports the files of a comic into [folder], which must not exist. On a fault, [folder] does not stay. */
-    fun importComic(files: ComicFiles, fileName: String, folder: File, isFolder: Boolean = false): ImportedComic {
+    fun importComic(files: ComicFiles, fileName: String, folder: File, isFolder: Boolean = false): ImportedComic = guarded(folder) {
         val staging = File(folder, ".staging")
-        try {
-            if (!staging.mkdirs()) throw java.io.IOException("The folder of the book was not made.")
-            val staged = mutableListOf<Pair<String, File>>()
-            var info: ComicInfo? = null
-            var infoDepth = Int.MAX_VALUE
-            files.forEach { path, open ->
-                when {
-                    isComicInfo(path) -> {
-                        // An archive of many chapters can have one for each folder. The one at the top is for the book.
-                        val depth = path.count { it == '/' }
-                        if (depth < infoDepth) open().use { ComicInfo.parse(it) }?.let { found ->
-                            info = found
-                            infoDepth = depth
-                        }
-                    }
-                    isPage(path) -> {
-                        val file = File(staging, staged.size.toString())
-                        open().use { input -> file.outputStream().use { input.copyTo(it) } }
-                        staged += path to file
+        if (!staging.mkdirs()) throw java.io.IOException("The folder of the book was not made.")
+        val staged = mutableListOf<Pair<String, File>>()
+        var info: ComicInfo? = null
+        var infoDepth = Int.MAX_VALUE
+        files.forEach { path, open ->
+            when {
+                isComicInfo(path) -> {
+                    // An archive of many chapters can have one for each folder. The one at the top is for the book.
+                    val depth = path.count { it == '/' }
+                    if (depth < infoDepth) open().use { ComicInfo.parse(it) }?.let { found ->
+                        info = found
+                        infoDepth = depth
                     }
                 }
+                isPage(path) -> {
+                    val file = File(staging, staged.size.toString())
+                    open().use { input -> file.outputStream().use { input.copyTo(it) } }
+                    staged += path to file
+                }
             }
-            if (staged.isEmpty()) throw ImportException.NoPages()
-            val order = staged.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
-            order.forEachIndexed { index, (path, file) ->
-                val target = File(folder, pageName(index, path.substringAfterLast('.', "")))
-                if (!file.renameTo(target)) throw java.io.IOException("A page was not moved.")
-            }
-            staging.deleteRecursively()
-            val title = info?.displayTitle ?: title(fileName, isFolder)
-            return ImportedComic(title, order.size, info)
-        } catch (e: Throwable) {
-            folder.deleteRecursively()
-            throw e
         }
+        if (staged.isEmpty()) throw ImportException.NoPages()
+        val order = staged.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
+        order.forEachIndexed { index, (path, file) ->
+            val target = File(folder, pageName(index, path.substringAfterLast('.', "")))
+            if (!file.renameTo(target)) throw java.io.IOException("A page was not moved.")
+        }
+        staging.deleteRecursively()
+        val title = info?.displayTitle ?: title(fileName, isFolder)
+        ImportedComic(title, order.size, info)
     }
 
     /** The pages in a book folder, in the order of reading. */
