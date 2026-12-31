@@ -14,11 +14,14 @@ func replace(_ pattern: String, in text: String, with new: String) -> String {
     return regex.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: new))
 }
 
-/// The logo on a black card with round corners, for a light page.
+/// The logo for a light page: the word is black, and a thin black line closes the pale edges of the mark.
+/// The background stays transparent. The line is on the clip, so one half of its width shows.
 let light: String = {
-    var svg = replace("^ *#background \\{.*\\n", in: logo, with: "    #card { fill: #000000; }\n")
-    svg = replace("<rect id=\"background\"[^>]*/>", in: svg, with: "<rect id=\"card\" width=\"1254\" height=\"1254\" rx=\"150\"/>")
-    return svg
+    let outline = logo.components(separatedBy: "<clipPath id=\"squircle\">")[1].components(separatedBy: "\"")[1]
+    let svg = replace("^ *#wordmark \\{.*\\n", in: logo,
+                      with: "    #edge { fill: none; stroke: #000000; stroke-width: 12; }\n    #wordmark { fill: #000000; }\n")
+    return replace("^  </g>\\n  <g id=\"wordmark\">", in: svg,
+                   with: "    <path id=\"edge\" d=\"\(outline)\"/>\n  </g>\n  <g id=\"wordmark\">")
 }()
 
 /// The mark with no word. The squircle fills the image.
