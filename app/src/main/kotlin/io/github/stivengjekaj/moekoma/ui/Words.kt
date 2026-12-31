@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.ui
 
 import android.content.Context
+import android.icu.util.ULocale
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,9 +36,13 @@ object Words {
     internal var active by mutableStateOf<Translation?>(null)
         private set
 
-    /** The file with the words of a language, or null when the app shows English. */
+    /**
+     * The file with the words of a language, or null when the app shows English. The app has Simplified Chinese only, and
+     * a locale such as "zh-CN" does not name its script, so the likely script of the locale tells the two forms apart.
+     */
     private fun file(locale: Locale): Int? = when (locale.language) {
         "ja" -> R.raw.ja
+        "zh" -> R.raw.zh_hans.takeIf { ULocale.addLikelySubtags(ULocale.forLocale(locale)).script == "Hans" }
         else -> null
     }
 

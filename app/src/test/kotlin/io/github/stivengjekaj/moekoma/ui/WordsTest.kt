@@ -2,23 +2,25 @@ package io.github.stivengjekaj.moekoma.ui
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import io.github.stivengjekaj.moekoma.R
 import io.github.stivengjekaj.moekoma.data.Sources
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Locale
 
-/** The words of the local screens and of their faults in Japanese. */
-@RunWith(RobolectricTestRunner::class)
+/** The words of the app in each of its languages. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
-class WordsTest {
+class WordsTest(private val locale: Locale, private val file: Int) {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    @Before fun japanese() { Words.use(app, Locale.JAPAN) }
+    @Before fun language() { Words.use(app, locale) }
 
     @After fun english() { Words.use(app, Locale.ENGLISH) }
 
@@ -57,7 +59,7 @@ class WordsTest {
     }
 
     @Test
-    fun aSourceThatIsNotReadyTellsItInJapanese() {
+    fun aSourceThatIsNotReadyTellsItInTheLanguage() {
         val texts = listOf(
             "The code of 緑茶 is not on this device. Save the source list again.", "The server of 緑茶 is not in the source list.",
             "緑茶 needs a page in a browser. Open it from the banner.",
@@ -69,5 +71,32 @@ class WordsTest {
     @Test
     fun eachPartOfAMessageHasItsTranslation() {
         assertEquals(tr("The library has 2 books now.") + "\n\n" + tr("No new books"), tr("The library has 2 books now.\n\nNo new books"))
+    }
+
+    private fun table(file: Int): Map<String, String> =
+        Json.decodeFromString(app.resources.openRawResource(file).bufferedReader().use { it.readText() })
+
+    /** The place of each value of a text and its kind, such as "1@" and "2d". */
+    private fun values(text: String): List<String> = Regex("%(?:(\\d+)\\$)?([@d])").findAll(text)
+        .mapIndexed { index, found -> found.groupValues[1].ifEmpty { "${index + 1}" } + found.groupValues[2] }.sorted().toList()
+
+    @Test
+    fun eachLanguageHasTheSameTexts() {
+        val keys = files.flatMap { table(it).keys }.toSet()
+        assertEquals(emptySet<String>(), keys - table(file).keys)
+        assertEquals(emptyList<String>(), table(file).filterValues(String::isBlank).keys.toList())
+    }
+
+    @Test
+    fun eachTranslationKeepsTheValues() {
+        assertEquals(emptyList<String>(), table(file).filter { (key, text) -> values(key) != values(text) }.keys.toList())
+    }
+
+    companion object {
+        private val files = listOf(R.raw.ja, R.raw.zh_hans)
+
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun languages() = listOf(arrayOf(Locale.JAPAN, R.raw.ja), arrayOf(Locale.SIMPLIFIED_CHINESE, R.raw.zh_hans))
     }
 }

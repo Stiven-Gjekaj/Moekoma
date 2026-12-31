@@ -34,7 +34,19 @@ class WordsScreenTest : ScreenTest() {
         }
         waitFor("the English word") { has("Settings") }
         rule.runOnUiThread { language = Locale.JAPAN }
-        waitFor("the Japanese word", 3_000) { !has("Settings") }
+        waitFor("the Japanese word", 3_000) { has("設定") }
+        rule.runOnUiThread { language = Locale.SIMPLIFIED_CHINESE }
+        waitFor("the Chinese word", 3_000) { has("设置") }
+    }
+
+    /** The locale of a device names its country, and only sometimes its script. */
+    @Test fun aDeviceInSimplifiedChineseGetsChinese() {
+        fun word(locale: String): String {
+            Words.use(container.app, Locale.forLanguageTag(locale))
+            return tr("Settings")
+        }
+        for (locale in listOf("zh", "zh-CN", "zh-SG", "zh-Hans", "zh-Hans-CN", "zh-Hans-HK")) assertEquals(locale, "设置", word(locale))
+        for (locale in listOf("zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-TW", "zh-Hant-CN")) assertEquals(locale, "Settings", word(locale))
     }
 
     /** TalkBack says what a tap does. These words are not on the screen. */
