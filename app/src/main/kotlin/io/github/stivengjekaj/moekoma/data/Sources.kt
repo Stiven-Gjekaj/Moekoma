@@ -232,12 +232,7 @@ class Sources(
             added++
             entry.cover?.let { url ->
                 scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        val original = File(folder, "cover-original")
-                        load(source).image(RemoteImage.cover(source.id, url)).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
-                        AppModel.makeCover(original, File(folder, "cover.jpg"))
-                        original.delete()
-                    }
+                    runCatching { saveCover(load(source), RemoteImage.cover(source.id, url), folder) }
                 }
             }
         }
@@ -658,12 +653,7 @@ class Sources(
         val (novel, _) = Novel(title = details.series.title, author = details.author, summary = details.summary, chapters = emptyList()).merge(details.chapters)
         novel.save(folder)
         details.series.cover?.let { url ->
-            runCatching {
-                val original = File(folder, "cover-original")
-                loaded.image(RemoteImage.cover(source.id, url)).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
-                AppModel.makeCover(original, File(folder, "cover.jpg"))
-                original.delete()
-            }
+            runCatching { saveCover(loaded, RemoteImage.cover(source.id, url), folder) }
         }
         val book = shell.copy(
             author = details.author, summary = details.summary,
@@ -672,6 +662,14 @@ class Sources(
         )
         model.addBook(book)
         book
+    }
+
+    /** Downloads a cover of a source, and keeps it in the size of a cover in the folder of a book. */
+    private suspend fun saveCover(source: OnlineSource, image: RemoteImage, folder: File) {
+        val original = File(folder, "cover-original")
+        source.image(image).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
+        AppModel.makeCover(original, File(folder, "cover.jpg"))
+        original.delete()
     }
 
     /** Downloads the chapters of the updates that wait for Wi-Fi, when the device has it. */
