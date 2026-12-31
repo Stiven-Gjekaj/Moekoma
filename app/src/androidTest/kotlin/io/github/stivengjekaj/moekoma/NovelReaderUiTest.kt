@@ -1,0 +1,192 @@
+package io.github.stivengjekaj.moekoma
+
+import android.app.Application
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.IntentFilter
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.BookFormat
+import io.github.stivengjekaj.moekoma.core.BookMark
+import io.github.stivengjekaj.moekoma.core.BookOrigin
+import io.github.stivengjekaj.moekoma.core.Novel
+import io.github.stivengjekaj.moekoma.ui.MoekomaRoot
+import io.github.stivengjekaj.moekoma.ui.NovelReaderScreen
+import java.io.File
+import java.net.ServerSocket
+import java.util.Collections
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.jsoup.Jsoup
+
+/** The place in a novel, its marks, its speech, and the files that its pages ask for. */
+@RunWith(AndroidJUnit4::class)
+class NovelReaderUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+    private val root = File(app.cacheDir, "novel-${UUID.randomUUID()}")
+    private val container by lazy { AppContainer(app, root) }
+
+    @After fun clean() { root.deleteRecursively() }
+
+    private fun long(title: String) = "<html><body><h2>$title</h2>" + (1..150).joinToString("") { "<p id=\"p$it\">$title paragraph $it. The train came in and Mina stood up. The sea was calm.</p>" } + "</body></html>"
+
+    private fun novel(vararg pages: String?, page: Int = 0, position: Double = 0.0): Book {
+        val book = Book(title = "Dawn Tea", format = BookFormat.Novel, fileName = "Quiet", pageCount = pages.size, page = page, position = position)
+        val folder = container.model.folder(book).apply { mkdirs() }
+        File(folder, "chapters").mkdirs()
+        pages.forEachIndexed { i, text -> text?.let { File(folder, "chapters/%05d.html".format(i + 1)).writeText(it) } }
+        Novel("Dawn Tea", chapters = pages.indices.map { Novel.Chapter("Part ${it + 1}", "chapters/%05d.html".format(it + 1), remote = "https://novel.test/$it") }).save(folder)
+        container.model.change { it.copy(books = it.books + book) }
+        return book
+    }
+
+    private fun now(book: Book) = container.model.library.value.book(book.id)!!
+
+    private fun find(view: View): WebView? = when (view) {
+        is WebView -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+        else -> null
+    }
+
+    private fun js(script: String): String {
+        val done = CountDownLatch(1)
+        var result = ""
+        compose.runOnUiThread { find(compose.activity.window.decorView)!!.evaluateJavascript(script) { result = it; done.countDown() } }
+        assertTrue("The script gave no answer.", done.await(10, TimeUnit.SECONDS))
+        return result
+    }
+
+    private fun place() = js("(function () { return window.scrollY / Math.max(document.documentElement.scrollHeight - window.innerHeight, 1); })()").toDouble()
+
+    private fun waitPage() {
+        compose.waitUntil(15_000) { compose.runOnUiThread { find(compose.activity.window.decorView)?.let { it.progress == 100 && it.alpha == 1f } == true } }
+        settle(1500)
+    }
+
+    private fun settle(time: Long) {
+        val end = System.currentTimeMillis() + time
+        compose.waitUntil(time + 5_000) { System.currentTimeMillis() > end }
+    }
+
+    private fun scrollTo(book: Book, part: Double) {
+        js("window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * $part)")
+        compose.waitUntil(5_000) { abs(now(book).position - part) < 0.02 }
+    }
+
+    private fun show(book: Book, fetch: (suspend (Int) -> Unit)? = null) =
+        compose.setContent { NovelReaderScreen(container.model, container.settings, book.id, fetchChapter = fetch) {} }
+
+    private fun sentence(): String = compose.onAllNodes(SemanticsMatcher("a state of the speech") { state(it).startsWith("Sentence") })
+        .fetchSemanticsNodes().firstOrNull()?.let { state(it) } ?: ""
+
+    private fun state(node: SemanticsNode) = node.config.getOrElse(SemanticsProperties.StateDescription) { "" }
+
+    /** The engine of the speech needs time on a new device, and until then each sentence is a fault. */
+    private fun waitSpeech() {
+        val done = CountDownLatch(1)
+        lateinit var speech: TextToSpeech
+        fun say() { speech.speak("One.", TextToSpeech.QUEUE_FLUSH, null, "one") }
+        speech = TextToSpeech(app) { say() }
+        speech.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String) {}
+            override fun onDone(id: String) = done.countDown()
+            @Deprecated("Deprecated in Java") override fun onError(id: String) { Thread.sleep(1_000); say() }
+        })
+        val spoke = done.await(120, TimeUnit.SECONDS)
+        speech.shutdown()
+        assumeTrue("The device has no speech.", spoke)
+    }
+
+    /** A server on this device. It keeps the first line of each request. */
+    private fun <T> server(asked: MutableList<String>, body: (address: String) -> T): T = ServerSocket(0).use { server ->
+        thread {
+            while (true) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use {
+                    asked += it.getInputStream().bufferedReader().readLine().orEmpty()
+                    val page = "<html><body><script>for (let i = 0; i < 5; i++) MoekomaReader.position(i, 0.5);</script>Remote</body></html>"
+                    it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${page.length}\r\nConnection: close\r\n\r\n$page".toByteArray())
+                }
+            }
+        }
+        body("http://127.0.0.1:${server.localPort}")
+    }
+
+    @Test fun historyRowOfTheOpenChapterKeepsThePlace() {
+        val book = novel(long("One"), long("Two"))
+        container.model.update(book.id) { it.read(chapter = 1, position = 0.6) }
+        compose.setContent { MoekomaRoot(container) }
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithText("Part 2").performClick()
+        waitPage()
+        assertEquals(0.6, now(book).position, 0.05)
+    }
+
+    @Test fun openingNeverSavesTheStart() {
+        val book = novel(long("One"), position = 0.6)
+        val seen = Collections.synchronizedList(mutableListOf<Double>())
+        val job = container.scope.launch { container.model.library.collect { seen += it.book(book.id)!!.position } }
+        show(book)
+        waitPage()
+        job.cancel()
+        assertTrue("The app saved the places $seen while the chapter opened.", seen.all { it > 0.5 })
+    }
+
+    @Test fun twoQuickKeysAtTheEndDoNotSkipAChapter() {
+        val book = novel(long("One"), long("Two"), long("Three"))
+        show(book)
+        waitPage()
+        scrollTo(book, 1.0)
+        settle(500)
+        compose.runOnUiThread { VolumeKeys.handler!!(true) }
+        compose.waitForIdle()
+        compose.runOnUiThread { VolumeKeys.handler!!(true) }
+        settle(2000)
+        assertEquals("The chapter after two keys", 1, now(book).page)
+    }
+}

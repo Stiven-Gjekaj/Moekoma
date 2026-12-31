@@ -127,7 +127,10 @@ fun NovelReaderScreen(
     var bars by rememberSaveable { mutableStateOf(true) }
     var showChapters by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    // The number of the chapters that the user opened. A page or an answer of an older one must not count.
+    var opened by remember { mutableIntStateOf(0) }
+    // The number of the chapter whose page loaded and is at its place.
+    var pageReady by remember { mutableIntStateOf(-1) }
     val control = remember { ChapterControl() }
     val scope = rememberCoroutineScope()
     var showSearch by remember { mutableStateOf(false) }
@@ -205,6 +208,7 @@ fun NovelReaderScreen(
         if (index !in chapters.indices) return
         start = place
         chapter = index
+        opened++
         model.update(bookId) { it.read(chapter = index, position = place) }
     }
 
@@ -232,11 +236,13 @@ fun NovelReaderScreen(
             else -> ChapterView(
                 folder = folder,
                 path = current.chapters[chapter.coerceIn(current.chapters.indices)].path,
+                page = opened,
                 css = css,
                 start = start,
                 eInk = palette.isEInk,
                 background = palette.background,
-                onPosition = { value ->
+                onPosition = report@{ page, value ->
+                    if (page != opened || page != pageReady) return@report
                     // The end of a chapter gives a light tap of the device, one time.
                     if (value >= 0.995 && place < 0.995) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     place = value
@@ -245,9 +251,10 @@ fun NovelReaderScreen(
                 onTap = { bars = !bars },
                 onLink = { path -> current.chapters.indexOfFirst { File(folder, it.path).canonicalPath == path }.takeIf { it >= 0 }?.let { go(it) } },
                 onEnd = { forward -> go(chapter + if (forward) 1 else -1, if (forward) 0.0 else 1.0) },
-                onReady = { webView = it },
                 control = control,
-                onLoaded = {
+                onLoaded = loaded@{ page ->
+                    if (page != opened) return@loaded
+                    pageReady = page
                     showSavedMarks()
                     if (speakNext) { speakNext = false; startSpeech() }
                     scope.launch {
@@ -377,14 +384,15 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 /**
  * One chapter of a novel in a web view. The scripts of the book do not run: each file comes with a
  * Content Security Policy that blocks them. The scripts of the app run with evaluateJavascript:
- * they apply the style, keep the place, and report taps.
+ * they apply the style, keep the place, and report taps. [page] is the number of the page, so that a new number loads
+ * the chapter again, and each report names its page.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ChapterView(
-    folder: File, path: String, css: String, start: Double, eInk: Boolean, background: Color,
-    onPosition: (Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (forward: Boolean) -> Unit,
-    onReady: (WebView) -> Unit, control: ChapterControl, onLoaded: () -> Unit, onHighlight: (String) -> Unit,
+    folder: File, path: String, page: Int, css: String, start: Double, eInk: Boolean, background: Color,
+    onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (forward: Boolean) -> Unit,
+    control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (String) -> Unit,
 ) {
     val highlight by rememberUpdatedState(onHighlight)
     val loaded by rememberUpdatedState(onLoaded)
@@ -396,6 +404,7 @@ private fun ChapterView(
     val currentCss by rememberUpdatedState(css)
     val currentStart by rememberUpdatedState(start)
     val currentEInk by rememberUpdatedState(eInk)
+    val currentPath by rememberUpdatedState(path)
     val root = remember(folder) { folder.canonicalFile }
     var view by remember { mutableStateOf<WebView?>(null) }
     var place by remember { mutableStateOf(0.0) }
@@ -411,12 +420,16 @@ private fun ChapterView(
               if (!style) { style = document.createElement('style'); style.id = 'moekoma-style'; (document.head || document.documentElement).appendChild(style); }
               style.textContent = ${JSONObject.quote(currentCss + ChapterControl.CSS)};
               const target = $target;
-              requestAnimationFrame(function () { window.scrollTo(0, target * (document.documentElement.scrollHeight - window.innerHeight)); });
+              window.scrollTo(0, target * (document.documentElement.scrollHeight - window.innerHeight));
             })();
             """.trimIndent(),
         ) {
             web.alpha = 1f
-            if (!keepPlace) loaded()
+            if (keepPlace) return@evaluateJavascript
+            val shown = web.tag as Int
+            loaded(shown)
+            // The page reports no place before it is at its place.
+            web.evaluateJavascript(script(shown), null)
         }
     }
 
@@ -446,7 +459,12 @@ private fun ChapterView(
                 settings.textZoom = 100
                 isVerticalScrollBarEnabled = false
                 addJavascriptInterface(object {
-                    @JavascriptInterface fun position(value: Double) { post { place = value; position(value) } }
+                    @JavascriptInterface fun position(page: Int, value: Double) {
+                        post {
+                            if (page == tag) place = value
+                            position(page, value)
+                        }
+                    }
                     @JavascriptInterface fun tap(y: Double) {
                         post {
                             when {
@@ -474,7 +492,8 @@ private fun ChapterView(
                     }
 
                     override fun onPageFinished(web: WebView, url: String) {
-                        web.evaluateJavascript(SCRIPT, null)
+                        // The end of an older page can come after the start of the next one.
+                        if (File(root, Uri.parse(url).path ?: "").canonicalPath != File(root, currentPath).canonicalPath) return
                         web.evaluateJavascript(ChapterControl.SCRIPT, null)
                         style(web, keepPlace = false)
                     }
@@ -498,16 +517,14 @@ private fun ChapterView(
                 }
                 view = this
                 control.view = this
-                onReady(this)
             }
         },
         update = { web ->
-            val url = "https://$BOOK_HOST/" + path.split('/').joinToString("/") { Uri.encode(it) }
-            if (web.tag != url) {
-                web.tag = url
+            if (web.tag != page) {
+                web.tag = page
                 web.alpha = 0f
                 web.setBackgroundColor(background.toArgb())
-                web.loadUrl(url)
+                web.loadUrl("https://$BOOK_HOST/" + path.split('/').joinToString("/") { Uri.encode(it) })
             } else if (web.getTag(R.id.moekoma_css) != css) {
                 style(web, keepPlace = true)
             }
@@ -516,8 +533,8 @@ private fun ChapterView(
     )
 }
 
-/** Reports the place on each scroll, and each tap that is not on a link. */
-private val SCRIPT = """
+/** Reports the place on each scroll, and each tap that is not on a link. [page] is the number of the page. */
+private fun script(page: Int) = """
     (function () {
       if (window.moekomaReady) return;
       window.moekomaReady = true;
@@ -531,13 +548,13 @@ private val SCRIPT = """
       }
       window.addEventListener('scroll', function () {
         if (timer) return;
-        timer = setTimeout(function () { timer = null; MoekomaReader.position(place()); }, 250);
+        timer = setTimeout(function () { timer = null; MoekomaReader.position($page, place()); }, 250);
       }, { passive: true });
       document.addEventListener('click', function (event) {
         if (event.target.closest('a')) return;
         MoekomaReader.tap(event.clientY / window.innerHeight);
       });
-      MoekomaReader.position(place());
+      MoekomaReader.position($page, place());
     })();
 """.trimIndent()
 
