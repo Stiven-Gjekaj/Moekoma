@@ -1,6 +1,5 @@
 package io.github.stivengjekaj.moekoma.ui
 
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,33 +31,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -80,22 +66,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.ChapterGroups
-import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
-import io.github.stivengjekaj.moekoma.core.OnlineSeries
-import io.github.stivengjekaj.moekoma.core.OptionValue
 import io.github.stivengjekaj.moekoma.core.SearchHit
 import io.github.stivengjekaj.moekoma.core.SourceChoice
-import io.github.stivengjekaj.moekoma.core.SourceInfo
-import io.github.stivengjekaj.moekoma.core.SourceLink
-import io.github.stivengjekaj.moekoma.core.SourceOption
 import io.github.stivengjekaj.moekoma.core.TitleMatch
 import io.github.stivengjekaj.moekoma.data.RemoteImage
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
@@ -565,198 +544,5 @@ private fun VolumeCard(
                 ChapterRow(details, index, isRead(index), isCurrent(index), faultOf(index), { onOpen(index) }, { onMarkRead(index) }) { mark(index) }
             }
         }
-    }
-}
-
-/** The list of one source on the screen. The route of the screen keeps it, so Back from a title shows the same list. */
-class SourceListState {
-    var latest by mutableStateOf(false)
-    var query by mutableStateOf("")
-    var searching by mutableStateOf("")
-    /** The values of the filters that the user applied. Empty means the list of the source with no filters. */
-    var applied by mutableStateOf<Map<String, OptionValue>>(emptyMap())
-    var canLatest by mutableStateOf(false)
-    val scroll = LazyGridState()
-    // Many sites give one title two times, on one page or on two pages.
-    val pages = PageLoader<List<OnlineSeries>, Int> { list, more -> (list + more).distinctBy { it.id }.takeIf { it.size > list.size } }
-    /** The list, the search, the filters, and the count of the changes of the settings of [pages]. */
-    var loaded: Any? = null
-}
-
-/** One installed source: its popular and latest lists, its search, its filters, and its settings. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun OnlineSourceScreen(
-    container: AppContainer, installed: InstalledSource, openTitle: (TitleRoute) -> Unit, openSettings: () -> Unit, onBack: () -> Unit,
-    state: SourceListState = remember { SourceListState() },
-) {
-    val palette = LocalPalette.current
-    val scope = container.scope
-    val pages = state.pages
-    val searching = state.searching
-    val applied = state.applied
-    var filters by remember { mutableStateOf<List<SourceOption>>(emptyList()) }
-    var showFilters by remember { mutableStateOf(false) }
-    var hasSettings by remember { mutableStateOf(false) }
-    LaunchedEffect(installed.id) {
-        val source = runCatching { container.sources.load(installed) }.getOrNull() ?: return@LaunchedEffect
-        filters = runCatching { source.filterOptions() }.getOrDefault(emptyList())
-        hasSettings = runCatching { source.hasSettingsForm() || source.settingOptions().isNotEmpty() }.getOrDefault(false)
-    }
-
-    suspend fun answer(number: Int): PageLoader.Page<List<OnlineSeries>, Int> {
-        val source = container.sources.load(installed)
-        state.canLatest = source.canShowLatest
-        val result = when {
-            applied.isNotEmpty() -> source.browse(number, searching, applied)
-            searching.isNotEmpty() -> source.search(searching, number)
-            state.latest && source.canShowLatest -> source.latest(number)
-            else -> source.popular(number)
-        }
-        return PageLoader.Page(result.items.distinctBy { it.id }, (number + 1).takeIf { result.hasMore && result.items.isNotEmpty() })
-    }
-    // A change of a setting can change the list of the source.
-    val changes = container.sources.settingChanges.collectAsState().value[installed.id] ?: 0
-    LaunchedEffect(state.latest, searching, applied, changes) {
-        val list = listOf(state.latest, searching, applied, changes)
-        if (state.loaded == list) return@LaunchedEffect
-        state.loaded = list
-        pages.load(scope) { answer(1) }
-    }
-    // A passed browser check asks again for the page that failed.
-    val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(passes) { pages.tryAgain() }
-
-    SubScreen(installed.info.name, onBack, actions = {
-        if (filters.isNotEmpty()) IconButton(onClick = { showFilters = true }) {
-            Icon(if (applied.isEmpty()) Icons.Outlined.FilterList else Icons.Filled.FilterList, contentDescription = tr("Filters, " + if (applied.isEmpty()) "off" else "on"), tint = palette.accent)
-        }
-        if (hasSettings) IconButton(onClick = openSettings) { Icon(Icons.Outlined.Settings, contentDescription = tr("Source settings")) }
-    }) {
-        if (showFilters) {
-            ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = palette.surface) {
-                FilterSheet(filters, applied) { values -> state.applied = values; showFilters = false }
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(108.dp), state = state.scroll,
-            contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedTextField(
-                    value = state.query, onValueChange = { state.query = it; if (it.isEmpty()) state.searching = "" }, singleLine = true,
-                    placeholder = { Text("Search ${installed.info.name}") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { state.searching = state.query.trim() }),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
-            }
-            if (searching.isEmpty() && applied.isEmpty() && state.canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
-                Chips(listOf("Popular", "Latest"), if (state.latest) 1 else 0, { state.latest = it == 1 })
-            }
-            if (pages.content?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyArt("Nothing here", if (searching.isEmpty()) "The source gave no books." else "No results for \"$searching\".")
-            }
-            items(pages.content.orEmpty(), key = { it.id }) { series ->
-                TitleTile(series.title, null, series.cover?.let { RemoteImage.cover(installed.id, it) }) {
-                    openTitle(TitleRoute(listOf(SearchHit(installed.id, series)), findOthers = true))
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) { PageEnd(pages, "The source did not answer") { pages.loadMore(scope, ::answer) } }
-        }
-    }
-}
-
-/** The sources of one list, such as a repository of Mihon extensions, with a button to install or remove each one. */
-@Composable
-fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Unit) {
-    val palette = LocalPalette.current
-    val library by container.model.library.collectAsState()
-    val prefs by container.settings.preferences.collectAsState()
-    // The list has one page.
-    val list = remember { PageLoader<List<SourceInfo>, Unit> { _, _ -> null } }
-    var filter by rememberSaveable { mutableStateOf("") }
-    val working = remember { mutableStateMapOf<String, Boolean>() }
-
-    LaunchedEffect(link.id) { list.load(container.scope) { PageLoader.Page(container.sources.sources(link), null) } }
-    // A passed browser check loads the list again.
-    val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(passes) { list.tryAgain() }
-    val shown = list.content.orEmpty().filter { info ->
-        (prefs.adult || !info.adult) && (filter.isBlank() || info.name.contains(filter, true) || info.language.contains(filter, true))
-    }
-    val languages = shown.map { it.language }.distinct().sortedWith(compareBy({ it != "en" }, { it }))
-
-    SubScreen(link.name ?: link.kind?.label ?: "Sources", onBack) {
-        LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                OutlinedTextField(
-                    value = filter, onValueChange = { filter = it }, singleLine = true,
-                    placeholder = { Text("Name or language") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (list.content == null) item { PageEnd(list, "The list did not load") {} }
-            for (language in languages) {
-                item(key = "l:$language") {
-                    Text(language.ifEmpty { "Other" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
-                }
-                items(shown.filter { it.language == language }, key = { "s:" + it.id }) { info ->
-                    val installed = library.installed.firstOrNull { it.list == link.id && it.info.id == info.id }
-                    val isOld = installed != null && installed.info.version != info.version
-                    Card(padding = PaddingValues(0.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp)) {
-                            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                                Text(info.name, style = MaterialTheme.typography.titleSmall)
-                                Text(listOfNotNull((installed?.info ?: info).version.takeIf { it.isNotEmpty() }?.let { "Version $it" }, "18+".takeIf { info.adult }).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                                if (isOld) Text("Version ${info.version} is available", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                            }
-                            fun work(fault: String, body: suspend () -> Unit) {
-                                working[info.id] = true
-                                // The work goes on when the user leaves the screen.
-                                container.scope.launch {
-                                    try {
-                                        body()
-                                    } catch (e: Exception) {
-                                        container.model.fault.value = "${info.name} $fault: ${e.message}"
-                                    }
-                                    working.remove(info.id)
-                                }
-                            }
-                            if (working[info.id] == true) {
-                                CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(12.dp).size(24.dp))
-                            } else if (installed == null) {
-                                TextButton(onClick = { work("did not install") { container.sources.install(info, link) } }) { Text("Install", color = palette.accent) }
-                            } else {
-                                if (isOld) TextButton(onClick = { work("did not update") { container.sources.update(listOf(info), link) } }) { Text("Update", color = palette.accent) }
-                                TextButton(onClick = { container.sources.uninstall(installed) }) { Text("Remove", color = palette.danger) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** A row of an installed source, which opens its lists. */
-@Composable
-fun InstalledRow(source: InstalledSource, list: String? = null, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(source.info.name, style = MaterialTheme.typography.bodyLarge)
-            // Two lists can have a source with the same name, so the row names its list.
-            Text(listOfNotNull(source.info.language, list).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-        }
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = palette.textSecondary)
     }
 }
