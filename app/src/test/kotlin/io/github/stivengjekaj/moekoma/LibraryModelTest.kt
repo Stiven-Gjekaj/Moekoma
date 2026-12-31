@@ -1,6 +1,14 @@
 package io.github.stivengjekaj.moekoma
 
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.LibraryStore
 import java.io.File
@@ -8,6 +16,7 @@ import java.time.Duration
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
 /** The library of the app and its files: the changes, the imports, the restore, and the folders that the app watches. */
@@ -30,5 +39,56 @@ class LibraryModelTest : ModelTest() {
         threads.forEach { it.join() }
         assertEquals(1200, model.library.value.books.size)
         settle("each book in the file") { runCatching { saved().books.size }.getOrDefault(0) == 1200 }
+    }
+
+    @Test fun aProviderThatRefusesAFileGivesAMessage() {
+        documents().refused = true
+        model.importDocuments(listOf(FakeDocuments.uri("a.txt")))
+        settle("a message") { model.fault.value != null }
+        assertEquals(emptyList<Book>(), model.library.value.books)
+        assertEquals(null, model.importing.value)
+    }
+
+    private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
+}
+
+/** The files of a device. The path of a file is its ID. */
+class FakeDocuments : ContentProvider() {
+    val files = mutableMapOf<String, String>()
+    var refused = false
+
+    override fun onCreate() = true
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, arguments: Array<String>?, order: String?): Cursor {
+        if (refused) throw SecurityException("No permission.")
+        val columns = projection ?: arrayOf(Document.COLUMN_DISPLAY_NAME)
+        val id = DocumentsContract.getDocumentId(uri)
+        val ids = if (uri.lastPathSegment != "children") listOf(id) else files.keys.filter { it.startsWith("$id/") }.map { id + "/" + it.removePrefix("$id/").substringBefore('/') }.distinct()
+        return MatrixCursor(columns).apply {
+            for (item in ids) addRow(columns.map { column ->
+                when (column) {
+                    Document.COLUMN_DOCUMENT_ID -> item
+                    Document.COLUMN_MIME_TYPE -> if (item in files) "application/octet-stream" else Document.MIME_TYPE_DIR
+                    else -> item.substringAfterLast('/')
+                }
+            })
+        }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val text = files[DocumentsContract.getDocumentId(uri)] ?: throw java.io.FileNotFoundException("No file at $uri")
+        val copy = File.createTempFile("fake", null).apply { writeText(text); deleteOnExit() }
+        return ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, arguments: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, arguments: Array<String>?) = 0
+
+    companion object {
+        const val HOST = "documents.test"
+        fun uri(id: String): Uri = DocumentsContract.buildDocumentUri(HOST, id)
+        fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(HOST, id)
     }
 }

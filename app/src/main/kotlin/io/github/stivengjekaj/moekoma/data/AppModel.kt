@@ -207,7 +207,7 @@ class AppModel(
     fun importFolder(tree: Uri) {
         importAll(listOf {
             val files = DocumentTreeFiles(context.contentResolver, tree)
-            val name = files.name()
+            val name = runCatching { files.name() }.getOrDefault("Folder")
             name to runCatching { importComic(files, name) }
         })
     }
@@ -226,7 +226,8 @@ class AppModel(
     }
 
     private fun importDocument(uri: Uri): Pair<String, Result<Book>> {
-        val name = displayName(uri)
+        // A provider can refuse the file of another app, also when the app asks only for the name.
+        val name = runCatching { displayName(uri) }.getOrElse { return "file" to Result.failure(it) }
         val ext = BookImporter.extension(name)
         return name to runCatching {
             if (ext !in BookImporter.supportedExtensions) throw ImportException.Unsupported(ext.ifEmpty { "?" })
