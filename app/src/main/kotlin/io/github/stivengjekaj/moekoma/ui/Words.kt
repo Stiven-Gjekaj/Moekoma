@@ -20,32 +20,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import io.github.stivengjekaj.moekoma.R
 import io.github.stivengjekaj.moekoma.core.Translation
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
-/** The words of the app in the language of the device. The app has English and Japanese. */
+/** The words of the app in the language of the device. The app has English and the languages of [file]. */
 object Words {
-    @Volatile private var japanese: Translation? = null
+    /** Each table that the app read, by its file. */
+    private val tables = ConcurrentHashMap<Int, Translation>()
 
     /**
      * The table of the language of the screen, or null for English. [MoekomaRoot] sets it. It is a state of Compose, so
      * that each open screen draws its words again when the language of the device changes.
      */
-    private var active by mutableStateOf<Translation?>(null)
+    internal var active by mutableStateOf<Translation?>(null)
+        private set
 
-    private fun japanese(context: Context): Translation = japanese ?: synchronized(this) {
-        japanese ?: Translation.parse(context.resources.openRawResource(R.raw.ja).bufferedReader().use { it.readText() })
-            .also { japanese = it }
+    /** The file with the words of a language, or null when the app shows English. */
+    private fun file(locale: Locale): Int? = when (locale.language) {
+        "ja" -> R.raw.ja
+        else -> null
+    }
+
+    private fun table(context: Context, locale: Locale): Translation? = file(locale)?.let { file ->
+        tables.getOrPut(file) { Translation.parse(context.resources.openRawResource(file).bufferedReader().use { it.readText() }) }
     }
 
     /** The words of [text] in the language of [context]. A text that is not in the table stays as it is. */
-    fun of(context: Context, text: String): String =
-        if (context.resources.configuration.locales[0].language == "ja") japanese(context).of(text) else text
+    fun of(context: Context, text: String): String = table(context, context.resources.configuration.locales[0])?.of(text) ?: text
 
     /** Sets the language of the screen, and gives its table. */
-    fun use(context: Context, language: String): Translation? =
-        (if (language == "ja") japanese(context) else null).also { active = it }
-
-    /** True when the screen shows English. */
-    val english: Boolean get() = active == null
+    fun use(context: Context, locale: Locale): Translation? = table(context, locale).also { active = it }
 
     /** A message can have some parts, with an empty line between them. Each part has its own translation. */
     fun tr(text: String): String {
@@ -79,7 +83,7 @@ fun Text(
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
     style: TextStyle = LocalTextStyle.current,
 ) = androidx.compose.material3.Text(
-    text = remember(text, Words.english) { tr(text) },
+    text = remember(text, Words.active) { tr(text) },
     modifier = modifier,
     color = color,
     fontSize = fontSize,

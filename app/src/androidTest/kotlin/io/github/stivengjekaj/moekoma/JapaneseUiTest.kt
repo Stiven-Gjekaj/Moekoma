@@ -35,7 +35,7 @@ class JapaneseUiTest {
     private val root = File(app.cacheDir, "japanese-${UUID.randomUUID()}")
 
     @After fun backToEnglish() {
-        Words.use(app, "en")
+        Words.use(app, Locale.ENGLISH)
         root.deleteRecursively()
     }
 

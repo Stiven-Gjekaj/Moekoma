@@ -72,7 +72,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 fun MoekomaRoot(container: AppContainer) {
     val prefs by container.settings.preferences.collectAsState()
     // The words of the screens follow the language of the app.
-    val language = LocalConfiguration.current.locales[0].language
+    val language = LocalConfiguration.current.locales[0]
     val context = LocalContext.current
     remember(language) { Words.use(context, language) }
     MoekomaTheme(prefs.appearance) {

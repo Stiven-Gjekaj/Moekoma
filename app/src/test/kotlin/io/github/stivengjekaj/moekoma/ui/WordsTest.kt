@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 /** The words of the local screens and of their faults in Japanese. */
 @RunWith(RobolectricTestRunner::class)
@@ -17,9 +18,9 @@ import org.robolectric.annotation.Config
 class WordsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    @Before fun japanese() { Words.use(app, "ja") }
+    @Before fun japanese() { Words.use(app, Locale.JAPAN) }
 
-    @After fun english() { Words.use(app, "en") }
+    @After fun english() { Words.use(app, Locale.ENGLISH) }
 
     @Test
     fun eachTextOfALocalScreenHasATranslation() {
