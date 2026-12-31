@@ -237,4 +237,13 @@ class AidokuSettingsTest {
         assertArrayEquals(bytes(2), updated["url"])
         assertArrayEquals(bytes(0), updated["hd"])
     }
+
+    @Test fun asksForTheTokenWithTheClientOfAnAddressInAnotherKey() {
+        val defaults = AidokuDefaults(null, mapOf("auth" to PostcardWriter.write { string("https://x.test/auth?client_id=me&redirect_uri=aidoku%3A%2F%2Fend") }))
+        val json = """[{"type":"login","key":"login","title":"Sign in","method":"oauth","pkce":true,"urlKey":"auth","tokenUrl":"https://x.test/token"}]"""
+        val settings = AidokuSettings(json.toByteArray(), null, defaults, listOf("en"), false)
+        settings.form("root")
+        val fields = settings.tokenRequest("login", "aidoku://end?code=c")!!.body!!.decodeToString().split('&')
+        assertTrue("$fields", "client_id=me" in fields && "redirect_uri=aidoku%3A%2F%2Fend" in fields)
+    }
 }
