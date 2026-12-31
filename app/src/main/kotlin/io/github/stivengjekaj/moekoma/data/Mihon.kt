@@ -301,14 +301,7 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
         }
     }
 
-    /** Runs the code of the extension. An error of the extension, such as a missing class, becomes a fault of this source. */
-    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: LinkageError) {
-            throw MihonException("${info.name} failed: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}")
-        }
-    }
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     companion object {
         private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)

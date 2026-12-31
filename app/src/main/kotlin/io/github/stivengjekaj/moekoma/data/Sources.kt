@@ -328,7 +328,9 @@ class Sources(
     fun kind(source: InstalledSource): SourceKind? = model.library.value.sources.firstOrNull { it.id == source.list }?.kind
 
     /** The source, loaded one time in each session. Two screens that ask for one source get one load. */
-    suspend fun load(source: InstalledSource): OnlineSource {
+    suspend fun load(source: InstalledSource): OnlineSource = SafeSource(runSource(source.info.name) { loaded(source) })
+
+    private suspend fun loaded(source: InstalledSource): OnlineSource {
         LoadedSources.get(source.id)?.let { return it }
         val running = synchronized(loading) {
             loading[source.id] ?: scope.async(Dispatchers.IO) { make(source) }.also { loading[source.id] = it }
@@ -342,7 +344,7 @@ class Sources(
 
     /** The source of an installed ID, for the image loader. */
     suspend fun load(id: String): OnlineSource {
-        LoadedSources.get(id)?.let { return it }
+        LoadedSources.get(id)?.let { return SafeSource(it) }
         val source = installed.firstOrNull { it.id == id } ?: throw MihonException("The source is not installed.")
         return load(source)
     }

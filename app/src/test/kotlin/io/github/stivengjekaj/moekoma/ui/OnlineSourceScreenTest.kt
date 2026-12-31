@@ -34,6 +34,14 @@ class OnlineSourceScreenTest : ScreenTest() {
         waitFor("the source") { has("Quiet") }
     }
 
+    @Test fun anErrorOfASourceShowsAFault() {
+        val source = FakeSource("a")
+        val made = install(source)
+        source.onPopular = { throw NotImplementedError("An operation is not implemented.") }
+        show { OnlineSourceScreen(container, made, {}, {}, {}) }
+        waitFor("the fault") { has("The source did not answer") }
+    }
+
     @Test fun twoFiltersWithTheSameIdShow() {
         val option = SourceOption("genre", "Genre", SourceOption.Kind.Toggle, OptionValue.Toggle(false))
         show { FilterSheet(listOf(option, option.copy(title = "Other genre")), emptyMap()) {} }

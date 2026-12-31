@@ -340,14 +340,7 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
         response
     }
 
-    /** Runs the code of the parser. An error of the plugin becomes a fault of this source. */
-    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: LinkageError) {
-            throw IOException("${info.name} failed: ${e.message ?: e.javaClass.simpleName}")
-        }
-    }
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     private companion object {
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)

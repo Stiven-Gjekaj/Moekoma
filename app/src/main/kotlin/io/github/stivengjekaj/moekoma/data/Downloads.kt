@@ -179,7 +179,8 @@ class Downloads(private val context: Context, private val model: AppModel, priva
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // An error of one chapter, such as a page that does not fit in the memory, must not stop the queue.
             return e.message ?: e.javaClass.simpleName
         }
         return null
