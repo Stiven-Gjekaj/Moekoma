@@ -58,7 +58,7 @@ enum class SourceKind(val label: String) {
             if (path.endsWith("versioning.json") || "paperback" in text || "inkdex" in text) return Paperback
             if (path.endsWith("index.min.json") || "aidoku" in text) return Aidoku
             if ("/opds" in path) return Opds
-            if ("suwayomi" in text || "tachidesk" in text || uri.port == 4567 || path.endsWith("/api/graphql")) return Suwayomi
+            if ("suwayomi" in text || "tachidesk" in text || (uri.rawAuthority ?: "").endsWith(":4567") || path.endsWith("/api/graphql")) return Suwayomi
             return null
         }
 
@@ -106,8 +106,7 @@ data class SourceLink(
     val shortAddress: String
         get() {
             val uri = runCatching { URI(url) }.getOrNull()
-            val port = uri?.port?.takeIf { it >= 0 }?.let { ":$it" } ?: ""
-            return "${uri?.scheme ?: "https"}://${uri?.host ?: ""}$port/..."
+            return "${uri?.scheme ?: "https"}://${uri?.rawAuthority.orEmpty().substringAfterLast('@')}/..."
         }
 
     val host: String? get() = runCatching { URI(url).host }.getOrNull()
@@ -143,6 +142,9 @@ object SourceLinkSerializer : KSerializer<SourceLink> {
 object SourceList {
     data class Line(val link: SourceLink, val password: String?)
 
+    /** A host and maybe a port. The host of a URI is null for a name with a low line, which many home servers have. */
+    private val SERVER = Regex("(\\[[0-9a-fA-F:.]+]|[^:\\[\\]]+)(:\\d+)?")
+
     /**
      * Reads the text. Empty lines, lines that start with "#", and lines that are not URLs are skipped.
      * A line that is two times in the text is one source. [existing] keeps the ID, the kind, and the name
@@ -160,9 +162,10 @@ object SourceList {
             val info = authority.takeIf { '@' in it }?.substringBeforeLast('@')
             val username = info?.substringBefore(':')?.let(::decode)
             val password = info?.takeIf { ':' in it }?.substringAfter(':')?.let(::decode)
-            val url = if (info == null) full else full.replaceFirst("$info@", "")
+            val rest = full.substringAfter("://")
+            val url = full.substringBefore("://").lowercase() + "://" + if (info == null) rest else rest.removePrefix("$info@")
             val uri = runCatching { URI(url) }.getOrNull() ?: continue
-            if (uri.scheme != "http" && uri.scheme != "https" || uri.host.isNullOrEmpty()) continue
+            if (uri.scheme != "http" && uri.scheme != "https" || !SERVER.matches(uri.rawAuthority.orEmpty())) continue
             val key = "$url|${username ?: ""}"
             if (!seen.add(key)) continue
             val old = existing.firstOrNull { it.url == url && it.username == username }

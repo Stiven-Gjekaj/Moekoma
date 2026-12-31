@@ -123,4 +123,11 @@ class SourceListTest {
         assertEquals("me", line.link.username)
         assertEquals("50%off", line.password)
     }
+
+    @Test fun readsAServerWithALowLineInItsNameAndASchemeInCapitals() {
+        val lines = SourceList.parse("http://my_server:4567/graph\nHttps://x.test/opds\nhttp://[::1]:8080/opds\nftp://x.test\nhttp://:80/a\nhttp://a:b/c")
+        assertEquals(listOf("http://my_server:4567/graph", "https://x.test/opds", "http://[::1]:8080/opds"), lines.map { it.link.url })
+        assertEquals(SourceKind.Suwayomi, lines.first().link.kind)
+        assertEquals("http://my_server:4567/...", lines.first().link.shortAddress)
+    }
 }
