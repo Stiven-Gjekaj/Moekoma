@@ -322,11 +322,9 @@ class AidokuSource private constructor(
         val chapterBytes = PostcardWriter.write { (synchronized(known) { chapters[key] } ?: Aidoku.Chapter(chapter.id, chapter.title)).write(this) }
         val hasImageRequest = "get_image_request" in host.exports
         val processes = "process_page_image" in host.exports
-        return host.run {
+        val (pages, prepared) = host.run {
             val pages = PostcardReader(call("get_page_list", mangaBytes, chapterBytes)).list { Aidoku.Page.read(this) }
-            val texts = pages.mapNotNull { (it.content as? Aidoku.PageContent.Text)?.text }
-            if (texts.isNotEmpty() && texts.size == pages.size) return@run AidokuContent.Html(html(texts.joinToString("\n\n")))
-            val shown = pages.map { page ->
+            pages to pages.map { page ->
                 when (val content = page.content) {
                     is Aidoku.PageContent.Url -> if (content.url.isBlank()) null else {
                         val request = (if (hasImageRequest) runCatching { imageRequest(content.url, content.context) }.getOrNull() else null) ?: plainRequest(content.url)
@@ -341,10 +339,32 @@ class AidokuSource private constructor(
                     else -> null
                 }
             }
-            if (shown.all { it == null }) throw AidokuException.Message("The chapter has no pages.")
-            // A page that cannot show keeps its place, so that the numbers of the other pages are correct.
-            AidokuContent.Pages(shown.map { it ?: AidokuPage.Remote(HttpRequest("about:blank")) })
         }
+        val texts = pages.mapNotNull { (it.content as? Aidoku.PageContent.Text)?.text }
+        if (texts.isNotEmpty() && texts.size == pages.size) return AidokuContent.Html(html(texts.joinToString("\n\n")))
+        val files = unzipped(pages.mapNotNull { it.content as? Aidoku.PageContent.Zip })
+        val shown = pages.mapIndexed { index, page -> prepared[index] ?: files[page.content]?.let(AidokuPage::Drawn) }
+        if (shown.all { it == null }) throw AidokuException.Message("The chapter has no pages.")
+        // A page that cannot show keeps its place, so that the numbers of the other pages are correct.
+        return AidokuContent.Pages(shown.map { it ?: AidokuPage.Remote(HttpRequest("about:blank")) })
+    }
+
+    /** The files of the pages that the source keeps in a ZIP. The pages of one ZIP need one download. */
+    private suspend fun unzipped(pages: List<Aidoku.PageContent.Zip>): Map<Aidoku.PageContent, ByteArray> {
+        val files = HashMap<Aidoku.PageContent, ByteArray>()
+        for ((url, wanted) in pages.groupBy { it.url }) {
+            if (url.isBlank()) continue
+            val response = fetcher(plainRequest(url))
+            if (response.status !in 200..299) throw AidokuException.Message("The chapter did not load. (HTTP ${response.status})")
+            val paths = wanted.associateBy { it.path }
+            ZipInputStream(response.body.inputStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    paths[entry.name]?.let { files[it] = zip.readBytes() }
+                }
+            }
+        }
+        return files
     }
 
     /**

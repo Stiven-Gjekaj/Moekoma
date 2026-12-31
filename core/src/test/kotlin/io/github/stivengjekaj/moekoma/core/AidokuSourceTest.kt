@@ -324,4 +324,22 @@ class AidokuSourceTest {
             assertEquals("The chapter has no pages.", fault.message)
         }
     }
+
+    @Test fun takesThePagesOutOfAZip() = runBlocking {
+        val zip = java.io.ByteArrayOutputStream().also { bytes ->
+            java.util.zip.ZipOutputStream(bytes).use { out ->
+                for ((name, text) in listOf("1.png" to "one", "in/2.png" to "two")) {
+                    out.putNextEntry(java.util.zip.ZipEntry(name))
+                    out.write(text.toByteArray())
+                }
+            }
+        }.toByteArray()
+        fun page(path: String) = AidokuModule.page(3) { string("https://x.test/c.zip"); string(path) }
+        var asked = 0
+        val shown = addresses(page("in/2.png"), page("none.png"), page("1.png"), fetcher = { request -> asked += 1; HttpResponse(200, request.url, emptyMap(), zip) })
+        assertEquals(listOf("two", "about:blank", "one"), shown)
+        assertEquals("The pages of one ZIP need one download.", 1, asked)
+        val fault = assertThrows(AidokuException.Message::class.java) { runBlocking { addresses(page("1.png"), fetcher = { HttpResponse(404, it.url, emptyMap(), ByteArray(0)) }) } }
+        assertEquals("The chapter did not load. (HTTP 404)", fault.message)
+    }
 }
