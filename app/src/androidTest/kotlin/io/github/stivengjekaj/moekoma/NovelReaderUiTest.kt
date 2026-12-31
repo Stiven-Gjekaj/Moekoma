@@ -260,6 +260,15 @@ class NovelReaderUiTest {
         assertEquals("The open chapter", 1, now(book).page)
     }
 
+    @Test fun speechBeforeTheTextStaysInTheChapter() {
+        val book = novel(null, null, null)
+        show(book) { delay(60_000) }
+        settle(500)
+        compose.onNodeWithContentDescription("Read aloud").performClick()
+        settle(1500)
+        assertEquals("The open chapter", 0, now(book).page)
+    }
+
     @Test fun theSecondEqualWordsKeepTheHighlight() {
         val book = novel(long("One"))
         // The user selected "The sea was calm." of paragraph 140. The offset counts no white space.

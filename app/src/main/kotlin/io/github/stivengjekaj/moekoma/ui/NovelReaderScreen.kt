@@ -146,7 +146,12 @@ fun NovelReaderScreen(
     DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
     // The place that the page reported last, for a bookmark and a highlight.
     var place by remember { mutableStateOf(book.position) }
+    /** Before the page is ready, it has no sentences. Then the speech starts when the page is ready. */
     fun startSpeech() {
+        if (pageReady != opened) {
+            speakNext = true
+            return
+        }
         val asked = opened
         scope.launch {
             val sentences = control.sentences()
