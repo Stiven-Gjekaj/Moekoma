@@ -63,7 +63,7 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
         private val inlineNames = setOf(
             "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "emphasis", "font", "i", "ins",
             "kbd", "mark", "q", "ruby", "s", "samp", "small", "span", "strike", "strikethrough", "strong", "style", "sub", "sup",
-            "time", "tt", "u", "var",
+            "time", "tt", "u", "var", "wbr",
         )
 
         /**

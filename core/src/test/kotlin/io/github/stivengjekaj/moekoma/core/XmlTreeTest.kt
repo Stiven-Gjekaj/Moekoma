@@ -48,4 +48,8 @@ class XmlTreeTest {
             "<a>One<br/>Two</a>" to "One Two",
         )) assertEquals(text, XmlElement.parse(source.toByteArray())!!.allText)
     }
+
+    @Test fun aPlaceForALineBreakDoesNotCutAWord() {
+        assertEquals("Donaudampfschiff", XmlElement.parse("<a>Donau<wbr/>dampf<wbr/>schiff</a>".toByteArray())!!.allText)
+    }
 }
