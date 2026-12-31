@@ -28,8 +28,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -95,6 +96,8 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
             page = start
             pages = got
         } catch (e: Exception) {
+            // A load that stopped has no fault to show.
+            ensureActive()
             fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
         }
     }

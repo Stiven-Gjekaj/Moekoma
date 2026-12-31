@@ -81,4 +81,20 @@ class SeriesReaderTest : ScreenTest() {
         assertEquals(0.5, now(book).position, 0.0)
         assertNotNull(now(book).lastRead)
     }
+
+    /** Some sources do not stop at once. After a browser check, the reader loads the chapter again. */
+    @Test
+    fun aLoadThatStoppedShowsNoFaultForTheNextLoad() {
+        val gate = CountDownLatch(1)
+        var loads = 0
+        source.onContent = { if (loads++ == 0) withContext(Dispatchers.IO) { gate.await() }; pages(2) }
+        open(1)
+        rest(200)
+        rule.runOnUiThread { BrowserChecks.markPassed("example.com") }
+        waitFor("the pages") { has("1 of 2") }
+        gate.countDown()
+        rest(300)
+        assertEquals(2, loads)
+        assertTrue("The stopped load gave a fault: ${texts()}", has("1 of 2"))
+    }
 }
