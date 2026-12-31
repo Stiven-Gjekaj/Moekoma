@@ -18,6 +18,7 @@ import io.github.stivengjekaj.moekoma.core.SourceOption
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,5 +127,15 @@ class OnlineSourceScreenTest : ScreenTest() {
         go.countDown()
         until("the source in the library") { container.model.library.value.installed.any { it.info.id == "quiet" } }
         assertEquals(null, container.model.fault.value)
+    }
+
+    @Test fun aListThatDidNotLoadLoadsAgain() {
+        val calls = AtomicInteger()
+        val row = """{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"1.0.0","url":"http://127.0.0.1:9/c.js","iconUrl":""}"""
+        val base = serve("/list.json" to { _ -> if (calls.incrementAndGet() == 1) throw IOException() else "[$row]".toByteArray() })
+        show { SourceListScreen(container, SourceLink(id = list, url = "$base/list.json", kind = SourceKind.LnReader)) {} }
+        waitFor("the fault") { has("The list did not load") }
+        rule.onNodeWithText("Try again").performClick()
+        waitFor("the source") { has("Quiet") }
     }
 }

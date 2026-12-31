@@ -738,20 +738,16 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
     val palette = LocalPalette.current
     val library by container.model.library.collectAsState()
     val prefs by container.settings.preferences.collectAsState()
-    val scope = rememberCoroutineScope()
-    var sources by remember { mutableStateOf<List<SourceInfo>?>(null) }
-    var fault by remember { mutableStateOf<String?>(null) }
+    // The list has one page.
+    val list = remember { PageLoader<List<SourceInfo>, Unit> { _, _ -> null } }
     var filter by rememberSaveable { mutableStateOf("") }
     val working = remember { mutableStateMapOf<String, Boolean>() }
 
-    LaunchedEffect(link.id) {
-        try {
-            sources = container.sources.sources(link)
-        } catch (e: Exception) {
-            fault = e.message ?: "The list did not load. (${e.javaClass.simpleName})"
-        }
-    }
-    val shown = sources.orEmpty().filter { info ->
+    LaunchedEffect(link.id) { list.load(container.scope) { PageLoader.Page(container.sources.sources(link), null) } }
+    // A passed browser check loads the list again.
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(passes) { list.tryAgain() }
+    val shown = list.content.orEmpty().filter { info ->
         (prefs.adult || !info.adult) && (filter.isBlank() || info.name.contains(filter, true) || info.language.contains(filter, true))
     }
     val languages = shown.map { it.language }.distinct().sortedWith(compareBy({ it != "en" }, { it }))
@@ -766,10 +762,7 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            when {
-                fault != null -> item { EmptyArt("The list did not load", fault!!) }
-                sources == null -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) } }
-            }
+            if (list.content == null) item { PageEnd(list, "The list did not load") {} }
             for (language in languages) {
                 item(key = "l:$language") {
                     Text(language.ifEmpty { "Other" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
