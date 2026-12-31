@@ -10,18 +10,18 @@
 _你的文件与社区来源，汇于一款温暖的应用，适用于手机、平板与 E-ink 阅读器_
 
 <p align="center">
-  <a href="https://github.com/Stiven-Gjekaj/Moekoma/releases"><img src="https://img.shields.io/github/downloads/Stiven-Gjekaj/Moekoma/total?style=for-the-badge&label=downloads&labelColor=17130F&color=3DD68C&logo=github&logoColor=white" alt="Downloads"/></a>
+  <a href="https://github.com/ZeroWarnings/Moekoma/releases"><img src="https://img.shields.io/github/downloads/ZeroWarnings/Moekoma/total?style=for-the-badge&label=downloads&labelColor=17130F&color=3DD68C&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-17130F?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0 或更新版本"/>
   <img src="https://img.shields.io/badge/Kotlin-Compose-17130F?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 与 Jetpack Compose"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Stiven-Gjekaj/Moekoma/releases/latest"><img src="https://img.shields.io/github/v/release/Stiven-Gjekaj/Moekoma?style=for-the-badge&color=3DD68C&labelColor=17130F&label=Download" alt="下载最新版"/></a>
+  <a href="https://github.com/ZeroWarnings/Moekoma/releases/latest"><img src="https://img.shields.io/github/v/release/ZeroWarnings/Moekoma?style=for-the-badge&color=3DD68C&labelColor=17130F&label=Download" alt="下载最新版"/></a>
   <a href="https://ko-fi.com/stivengjekaj"><img src="https://img.shields.io/badge/Ko--fi-Support_this_project-17130F?style=for-the-badge&logo=ko-fi&logoColor=white" alt="在 Ko-fi 上支持本项目"/></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Stiven-Gjekaj/Moekoma/actions/workflows/ci.yml"><img src="https://github.com/Stiven-Gjekaj/Moekoma/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
+  <a href="https://github.com/ZeroWarnings/Moekoma/actions/workflows/ci.yml"><img src="https://github.com/ZeroWarnings/Moekoma/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <img src="https://img.shields.io/badge/license-GPL--3.0-17130F?style=flat-square" alt="GPL 3.0 许可证"/>
 </p>
 
@@ -33,7 +33,7 @@ _你的文件与社区来源，汇于一款温暖的应用，适用于手机、�
 
 ## 概览
 
-**Moekoma** 是 [Asabunko](https://github.com/Stiven-Gjekaj/Asabunko) 的 Android 版本，
+**Moekoma** 是 [Asabunko](https://github.com/ZeroWarnings/Asabunko) 的 Android 版本，
 可阅读漫画、轻小说与网络小说。应用有温暖的深色外观、纸张外观，以及适用于
 Onyx Boox 等阅读器的 E-ink 外观。
 
@@ -87,13 +87,13 @@ Moekoma 本身不内置任何来源。你的书籍只留在你的设备上。
 
 ## 安装
 
-从[最新发行版](https://github.com/Stiven-Gjekaj/Moekoma/releases/latest)下载
+从[最新发行版](https://github.com/ZeroWarnings/Moekoma/releases/latest)下载
 `Moekoma.apk` 并打开它。Android 会询问一次是否允许你的浏览器或文件管理器安装应用。
 
 最新 APK 始终可从以下地址获取：
 
 ```
-https://github.com/Stiven-Gjekaj/Moekoma/releases/latest/download/Moekoma.apk
+https://github.com/ZeroWarnings/Moekoma/releases/latest/download/Moekoma.apk
 ```
 
 之后，“设置”会显示每个新版本。点按它，应用就会下载并安装更新。
@@ -119,7 +119,7 @@ js/          来源的 JavaScript 库，由 scripts/build-js.sh 打包
 需要 JDK 21 与 Android SDK。
 
 ```
-git clone https://github.com/Stiven-Gjekaj/Moekoma
+git clone https://github.com/ZeroWarnings/Moekoma
 cd Moekoma
 ./gradlew :app:assembleDebug
 ```

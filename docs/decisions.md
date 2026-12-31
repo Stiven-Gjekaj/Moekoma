@@ -218,7 +218,7 @@ the form of a function before you write it again here. Do not guess it.
   updates inside the app. Android installs an update only when its signature
   is the same, so the key must never change.
 
-## 2026-10-23: The repository
+## 2026-10-23: The repository (moved on 2026-12-31, see "The ZeroWarnings organization")
 
 - The repository is `Stiven-Gjekaj/Moekoma` on GitHub.
 - It has the rules for agents and the form of the documents of Asabunko:
@@ -801,3 +801,9 @@ the form of a function before you write it again here. Do not guess it.
 - No native reader read the new texts before this change.
 - The checks: a test that each language has the same keys and the same
   placeholders, and a device test that finds a cut text on each tab.
+
+## 2026-12-31: The ZeroWarnings organization
+
+- The repository is `ZeroWarnings/Moekoma`. GitHub redirects the old address.
+- The application id and the signing key do not change.
+- Reason: the owner puts the public projects together in one organization.

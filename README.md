@@ -10,18 +10,18 @@
 _Your files and the sources of the community, in one warm app, on a phone, a tablet, or an e-ink reader_
 
 <p align="center">
-  <a href="https://github.com/Stiven-Gjekaj/Moekoma/releases"><img src="https://img.shields.io/github/downloads/Stiven-Gjekaj/Moekoma/total?style=for-the-badge&label=downloads&labelColor=17130F&color=3DD68C&logo=github&logoColor=white" alt="Downloads"/></a>
+  <a href="https://github.com/ZeroWarnings/Moekoma/releases"><img src="https://img.shields.io/github/downloads/ZeroWarnings/Moekoma/total?style=for-the-badge&label=downloads&labelColor=17130F&color=3DD68C&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-17130F?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0 or newer"/>
   <img src="https://img.shields.io/badge/Kotlin-Compose-17130F?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Stiven-Gjekaj/Moekoma/releases/latest"><img src="https://img.shields.io/github/v/release/Stiven-Gjekaj/Moekoma?style=for-the-badge&color=3DD68C&labelColor=17130F&label=Download" alt="Download the newest release"/></a>
+  <a href="https://github.com/ZeroWarnings/Moekoma/releases/latest"><img src="https://img.shields.io/github/v/release/ZeroWarnings/Moekoma?style=for-the-badge&color=3DD68C&labelColor=17130F&label=Download" alt="Download the newest release"/></a>
   <a href="https://ko-fi.com/stivengjekaj"><img src="https://img.shields.io/badge/Ko--fi-Support_this_project-17130F?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support this project on Ko-fi"/></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Stiven-Gjekaj/Moekoma/actions/workflows/ci.yml"><img src="https://github.com/Stiven-Gjekaj/Moekoma/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
+  <a href="https://github.com/ZeroWarnings/Moekoma/actions/workflows/ci.yml"><img src="https://github.com/ZeroWarnings/Moekoma/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <img src="https://img.shields.io/badge/license-GPL--3.0-17130F?style=flat-square" alt="GPL 3.0 License"/>
 </p>
 
@@ -34,7 +34,7 @@ English · [简体中文](README.zh-Hans.md)
 ## Overview
 
 **Moekoma** is the Android form of
-[Asabunko](https://github.com/Stiven-Gjekaj/Asabunko). It reads manga,
+[Asabunko](https://github.com/ZeroWarnings/Asabunko). It reads manga,
 comics, light novels, and web novels. It has a warm dark look, a paper look,
 and an E-ink look for readers such as the Onyx Boox.
 
@@ -109,14 +109,14 @@ The next functions are in [TODO.md](TODO.md).
 ## Install
 
 Download `Moekoma.apk` from the
-[newest release](https://github.com/Stiven-Gjekaj/Moekoma/releases/latest),
+[newest release](https://github.com/ZeroWarnings/Moekoma/releases/latest),
 and open it. Android asks one time if your browser or file manager can
 install apps.
 
 The newest APK is always at this URL:
 
 ```
-https://github.com/Stiven-Gjekaj/Moekoma/releases/latest/download/Moekoma.apk
+https://github.com/ZeroWarnings/Moekoma/releases/latest/download/Moekoma.apk
 ```
 
 After that, Settings shows each new version. Tap it, and the app downloads
@@ -143,7 +143,7 @@ js/          the JavaScript libraries of the sources, which scripts/build-js.sh 
 You need JDK 21 and the Android SDK.
 
 ```
-git clone https://github.com/Stiven-Gjekaj/Moekoma
+git clone https://github.com/ZeroWarnings/Moekoma
 cd Moekoma
 ./gradlew :app:assembleDebug
 ```
