@@ -131,6 +131,8 @@ class Folders(private val context: Context, private val model: AppModel, root: F
                 for (item in found) {
                     val result = model.importFound(item, tree)
                     result.onSuccess { added++ }.onFailure { failed += "${item.node.name}: ${it.message}" }
+                    // Android can stop the app at each time. A file that counts as seen, with no book on the disk, never comes in.
+                    model.flush()?.join()
                     // A file that fails stays seen, so that a scan does not try it each time. The user can import it by hand.
                     change { it.copy(seen = it.seen + item.node.id) }
                 }

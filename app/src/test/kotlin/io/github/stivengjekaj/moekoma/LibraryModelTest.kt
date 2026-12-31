@@ -111,6 +111,15 @@ class LibraryModelTest : ModelTest() {
         assertEquals(listOf(book.id to 2), updates.map { it.book to it.chapter })
     }
 
+    @Test fun aBookOfAFolderIsOnTheDiskBeforeItsFileCountsAsSeen() {
+        documents().files["root/a.txt"] = "One."
+        restart("folders.json" to """{"folders":[{"uri":"${FakeDocuments.tree("root")}","name":"Books"}]}""")
+        assertEquals(1, main { container.folders.scan() }.added)
+        assertEquals(1, container.folders.folders.value.seen.size)
+        // Android can stop the app now, before the wait of the usual save ends.
+        assertEquals(1, runCatching { saved().books.size }.getOrDefault(0))
+    }
+
     @Test fun aFileThatDoesNotOpenIsNotADamagedArchive() {
         documents()
         model.importDocuments(listOf(FakeDocuments.uri("gone.txt")))
