@@ -61,4 +61,10 @@ class ChapterGroupsTest {
         assertEquals(3.0, ChapterGroups.number("Vol.2Ch.3"))
         assertEquals(4.0, ChapterGroups.number("Extra #4"))
     }
+
+    @Test fun readsFullWidthDigits() {
+        assertEquals(12.0, ChapterGroups.number("Chapter １２"))
+        assertEquals("A number in Chinese characters is a word here.", 12.0, ChapterGroups.number("第１２話 一"))
+        assertEquals("1", ChapterGroups.volume("Vol. １"))
+    }
 }

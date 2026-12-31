@@ -17,12 +17,16 @@ object ChapterGroups {
 
     /** The number of the volume in a title, such as "2" in "Vol. 2 Ch. 10" or "Volume 2: The Sea". */
     fun volume(title: String): String? {
-        val text = volumePattern.find(title)?.groupValues?.get(1) ?: return null
+        val text = volumePattern.find(asciiDigits(title))?.groupValues?.get(1) ?: return null
         // "01" and "1" are the same volume.
         val value = text.toDoubleOrNull() ?: return text
         // A number that is too large for a Long keeps its text.
         return if (value > 1e15) text else if (value == Math.rint(value)) value.toLong().toString() else value.toString()
     }
+
+    /** The title with each digit as an ASCII digit, because a Japanese title can have "１２". */
+    private fun asciiDigits(title: String): String =
+        if (title.all { it.code < 0x80 }) title else title.map { if (it.isDigit()) '0' + it.digitToInt() else it }.joinToString("")
 
     /** The volumes in the order of their first chapter. Null when no chapter has a volume, because then the volumes do not help. */
     fun volumes(titles: List<String>): List<Volume>? {
@@ -42,9 +46,10 @@ object ChapterGroups {
      * With no word such as "Ch.", the last number of the title counts.
      */
     fun number(title: String): Double? {
-        numberPattern.find(title)?.let { return it.groupValues[1].toDoubleOrNull() }
+        val text = asciiDigits(title)
+        numberPattern.find(text)?.let { return it.groupValues[1].toDoubleOrNull() }
         // A volume number is not the chapter number.
-        val rest = volumePattern.replace(title, "")
+        val rest = volumePattern.replace(text, "")
         return anyNumber.findAll(rest).lastOrNull()?.groupValues?.get(1)?.toDoubleOrNull()
     }
 
