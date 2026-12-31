@@ -8,6 +8,7 @@ import org.junit.Test
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+import org.junit.Assert.assertNotEquals
 
 class LibraryTest {
     @Test fun countsTheProgressFromTheFirstToTheLastPage() {
@@ -278,5 +279,18 @@ class LibraryTest {
         LibraryStore.save(library, file)
         assertEquals(0.0, LibraryStore.load(file).books.single().position, 0.0)
         assertEquals(0.0, LibraryStore.load(file).marks.single().position, 0.0)
+    }
+
+    @Test fun readsALibraryWithATrackerAndAMarkOfANewerVersion() {
+        val book = Book(title = "A", fileName = "a", pageCount = 1, tracking = listOf(TrackLink(TrackerKind.AniList, 7, "A"), TrackLink(TrackerKind.MyAnimeList, 8, "A")))
+        val marks = BookMark.Kind.entries.map { BookMark.at(book.id, 0, 0.5, it.name, it) }
+        val file = File(temporaryFolder(), "library.json")
+        LibraryStore.save(Library(books = listOf(book), marks = marks), file)
+        val text = file.readText()
+        file.writeText(text.replace("\"myanimelist\"", "\"kitsu\"").replace("\"highlight\"", "\"note\""))
+        assertNotEquals(text, file.readText())
+        val library = LibraryStore.load(file)
+        assertEquals(listOf(7), library.books.single().tracking.map { it.id })
+        assertEquals(listOf("Bookmark"), library.marks.map { it.text })
     }
 }

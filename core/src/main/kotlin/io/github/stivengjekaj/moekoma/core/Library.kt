@@ -3,11 +3,19 @@ package io.github.stivengjekaj.moekoma.core
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -78,7 +86,7 @@ data class Book(
     /** The categories of the read list that the book is in. */
     val categories: List<@Serializable(with = UuidSerializer::class) UUID> = emptyList(),
     /** The entries of the book on the trackers, such as AniList. */
-    val tracking: List<TrackLink> = emptyList(),
+    @Serializable(with = KnownTrackers::class) val tracking: List<TrackLink> = emptyList(),
 ) {
     /** The part of the book that the user read, from 0 to 1. */
     val progress: Double
@@ -143,7 +151,7 @@ data class Library(
     /** The chapters and the books that the user opened, the newest first. */
     val history: List<HistoryEntry> = emptyList(),
     /** The bookmarks and the highlights of the novels. */
-    val marks: List<BookMark> = emptyList(),
+    @Serializable(with = KnownMarks::class) val marks: List<BookMark> = emptyList(),
 ) {
     /** The book of a series or a novel of a source, when the library has it. */
     fun book(origin: BookOrigin): Book? = books.firstOrNull { it.origin == origin }
@@ -337,6 +345,20 @@ data class TrackLink(val kind: TrackerKind, val id: Int, val title: String, val 
 
 @Serializable
 enum class TrackerKind { @SerialName("anilist") AniList, @SerialName("myanimelist") MyAnimeList }
+
+/**
+ * A list that leaves out each entry with a kind that this version does not know, such as a tracker of a newer version.
+ * One such entry must not stop the read of the library.
+ */
+internal abstract class KnownKinds<T>(entry: KSerializer<T>, private val kinds: SerialDescriptor) : JsonTransformingSerializer<List<T>>(ListSerializer(entry)) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element !is JsonArray) element
+        else JsonArray(element.filter { ((it as? JsonObject)?.get("kind") as? JsonPrimitive)?.content in kinds.elementNames })
+}
+
+internal object KnownTrackers : KnownKinds<TrackLink>(TrackLink.serializer(), TrackerKind.serializer().descriptor)
+
+internal object KnownMarks : KnownKinds<BookMark>(BookMark.serializer(), BookMark.Kind.serializer().descriptor)
 
 /** The file comes from a newer version of the app. */
 class NewerFormException(val form: Int) : Exception("The library has the form $form, which is newer than ${Library.CURRENT_FORM}.")
