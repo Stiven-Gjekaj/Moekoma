@@ -473,10 +473,17 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                     }
                     val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || places[details.chapters[index].id].let { it != null && it < book.page }) }
                     val isCurrent = { index: Int -> book != null && book.lastRead != null && book.page == places[details.chapters[index].id] }
+                    /** The mark of the download of a chapter. */
+                    val mark: @Composable (Int) -> Unit = { index ->
+                        val at = places[details.chapters[index].id]
+                        if (book != null && at != null) DownloadMark(downloadState, book.id, at, at in downloaded)
+                    }
+                    // The reason why a chapter did not download.
+                    val faultOf = { index: Int -> book?.let { places[details.chapters[index].id]?.let { at -> downloadState.failed[DownloadQueue.Job(it.id, at)] } } }
                     if (shownVolumes != null) {
                         val order = if (newestFirst) shownVolumes.reversed() else shownVolumes
                         items(order, key = { "v:" + it.name }) { volume ->
-                            VolumeCard(volume, newestFirst, details, isRead, isCurrent, onOpen = { open(it, details) }, onMarkRead = { markRead(it, details) }) {
+                            VolumeCard(volume, newestFirst, details, isRead, isCurrent, faultOf, mark, onOpen = { open(it, details) }, onMarkRead = { markRead(it, details) }) {
                                 // The first chapter of the volume that the user did not read, or its first chapter.
                                 val start = if (book?.lastRead != null) volume.chapters.firstOrNull { (places[details.chapters[it].id] ?: -1) >= book.page } ?: volume.chapters[0] else volume.chapters[0]
                                 open(start, details)
@@ -493,11 +500,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                         val shown = ranges[selected].toList().let { if (newestFirst) it.reversed() else it }
                         items(shown, key = { "c:$it" }) { index ->
                             Card(padding = PaddingValues(0.dp)) {
-                                ChapterRow(details, index, isRead(index), isCurrent(index), { open(index, details) }, { markRead(index, details) }) {
-                                    if (book == null) return@ChapterRow
-                                    val at = places[details.chapters[index].id] ?: return@ChapterRow
-                                    DownloadMark(downloadState, book.id, at, at in downloaded)
-                                }
+                                ChapterRow(details, index, isRead(index), isCurrent(index), faultOf(index), { open(index, details) }, { markRead(index, details) }) { mark(index) }
                             }
                         }
                     }
@@ -583,7 +586,7 @@ private fun Summary(text: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChapterRow(
-    details: OnlineDetails, index: Int, read: Boolean, current: Boolean, onOpen: () -> Unit, onMarkRead: () -> Unit, mark: @Composable () -> Unit = {},
+    details: OnlineDetails, index: Int, read: Boolean, current: Boolean, fault: String?, onOpen: () -> Unit, onMarkRead: () -> Unit, mark: @Composable () -> Unit,
 ) {
     val palette = LocalPalette.current
     val chapter = details.chapters[index]
@@ -598,6 +601,7 @@ private fun ChapterRow(
                 Text(chapter.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (current) FontWeight.Bold else null)
                 val facts = listOfNotNull(chapter.date, chapter.group).joinToString(" · ")
                 if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                if (fault != null) Text(fault, style = MaterialTheme.typography.bodySmall, color = palette.danger)
             }
             mark()
             if (current) Icon(Icons.Filled.Bookmark, contentDescription = tr("You read here"), tint = palette.accent)
@@ -611,7 +615,7 @@ private fun ChapterRow(
 @Composable
 private fun VolumeCard(
     volume: ChapterGroups.Volume, newestFirst: Boolean, details: OnlineDetails, isRead: (Int) -> Boolean, isCurrent: (Int) -> Boolean,
-    onOpen: (Int) -> Unit, onMarkRead: (Int) -> Unit, onReadVolume: () -> Unit,
+    faultOf: (Int) -> String?, mark: @Composable (Int) -> Unit, onOpen: (Int) -> Unit, onMarkRead: (Int) -> Unit, onReadVolume: () -> Unit,
 ) {
     val palette = LocalPalette.current
     var open by rememberSaveable(volume.name) { mutableStateOf(false) }
@@ -626,7 +630,7 @@ private fun VolumeCard(
         if (open) {
             (if (newestFirst) volume.chapters.reversed() else volume.chapters).forEach { index ->
                 Divider()
-                ChapterRow(details, index, isRead(index), isCurrent(index), { onOpen(index) }, { onMarkRead(index) })
+                ChapterRow(details, index, isRead(index), isCurrent(index), faultOf(index), { onOpen(index) }, { onMarkRead(index) }) { mark(index) }
             }
         }
     }

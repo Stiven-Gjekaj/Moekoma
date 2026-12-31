@@ -8,10 +8,12 @@ import androidx.compose.ui.test.performClick
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.chapters
 import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
 import io.github.stivengjekaj.moekoma.core.SearchHit
 import io.github.stivengjekaj.moekoma.data.BrowserChecks
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
@@ -101,5 +103,17 @@ class OnlineSeriesScreenTest : ScreenTest() {
         rest(500)
         val row = rule.onNode(hasContentDescription("You read here")).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
         assertTrue("$row", "Chapter 2" in row)
+    }
+
+    @Test fun aChapterThatDidNotDownloadShowsTheReason() {
+        val source = FakeSource("a", novels = true)
+        source.onDetails = { OnlineDetails(it, chapters = chapters("c1", "c2")) }
+        source.onContent = { throw IOException("the server is off") }
+        val made = install(source)
+        val book = addSeries(made, 2, series = series.id, title = series.title)
+        container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 1)))
+        main { container.downloads.run { _, _, _ -> } }
+        show { OnlineSeriesScreen(container, route(made.id), {}, {}) }
+        waitFor("the reason") { has("the server is off") }
     }
 }
