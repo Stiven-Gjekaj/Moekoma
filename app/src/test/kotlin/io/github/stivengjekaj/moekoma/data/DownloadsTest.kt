@@ -2,7 +2,15 @@ package io.github.stivengjekaj.moekoma.data
 
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,8 +23,52 @@ class DownloadsTest : ModelTest() {
         container.downloads.downloadChapters(book)
         val run = container.scope.async { runCatching { container.downloads.run { _, _, _ -> } } }
         until("the end of the queue") { run.isCompleted }
-        assertEquals(emptyList<Downloads.Job>(), container.downloads.state.value.queue)
+        assertEquals(emptyList<DownloadQueue.Job>(), container.downloads.state.value.queue.jobs)
         assertEquals(setOf(1, 2), container.downloads.downloaded(book))
         assertEquals(1, container.downloads.failedCount(book.id))
+    }
+
+    @Test fun aDownloadOfAllChaptersAfterARemoveGetsAllChapters() {
+        val source = FakeSource("n", novels = true)
+        val book = addSeries(install(source), 3)
+        val end = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        // The first call obeys the cancel, and it ends a moment later, as a call on another thread does.
+        source.onContent = {
+            if (calls.incrementAndGet() == 1) try { awaitCancellation() } finally { withContext(NonCancellable) { end.await() } }
+            ChapterContent.Html("<p>${it.id}</p>")
+        }
+        container.downloads.downloadChapters(book)
+        val run = container.scope.launch { container.downloads.run { _, _, _ -> } }
+        until("the first download") { calls.get() == 1 }
+        container.downloads.remove(book)
+        container.downloads.downloadChapters(book)
+        end.complete(Unit)
+        until("the end of the queue") { run.isCompleted }
+        assertEquals(setOf(0, 1, 2), container.downloads.downloaded(book))
+        assertEquals(0, container.downloads.failedCount(book.id))
+    }
+
+    @Test fun aRemoveDuringADownloadLeavesNoChapter() {
+        val source = FakeSource("n", novels = true)
+        val book = addSeries(install(source), 3)
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        // The call holds its thread, so a cancel does not stop it.
+        source.onContent = { asked.countDown(); answer.await(); ChapterContent.Html("<p>text</p>") }
+        container.downloads.downloadChapters(book)
+        val run = container.scope.launch { container.downloads.run { _, _, _ -> } }
+        until("the first download") { asked.count == 0L }
+        container.downloads.remove(book)
+        answer.countDown()
+        until("the end of the queue") { run.isCompleted }
+        assertEquals(emptySet<Int>(), container.downloads.downloaded(book))
+    }
+
+    @Test fun aRemoveOfTheReadChaptersKeepsTheOthersInTheQueue() {
+        val book = addSeries(install(FakeSource("n", novels = true)), 4)
+        container.downloads.downloadChapters(book)
+        container.downloads.remove(book, end = 2)
+        assertEquals(listOf(2, 3), container.downloads.state.value.queue.jobs.map { it.chapter })
     }
 }

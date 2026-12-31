@@ -3,6 +3,7 @@ package io.github.stivengjekaj.moekoma
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import io.github.stivengjekaj.moekoma.data.Downloads
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -39,13 +40,13 @@ class DownloadsDeviceTest {
         val book = container.sources.add(details, installed!!, listed = true)
 
         // The queue stays in a file, so a new start of the app goes on with it.
-        container.downloads.enqueue(listOf(Downloads.Job(book.id, 0)))
-        assertEquals(listOf(Downloads.Job(book.id, 0)), Downloads(app, container.model, container.sources, root).state.value.queue)
+        container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 0)))
+        assertEquals(listOf(DownloadQueue.Job(book.id, 0)), Downloads(app, container.model, container.sources, root).state.value.queue.jobs)
 
         container.downloads.run { _, _, _ -> }
         val state = container.downloads.state.value
-        assertEquals(emptyList<Downloads.Job>(), state.queue)
-        assertEquals(emptyMap<Downloads.Job, String>(), state.failed)
+        assertEquals(emptyList<DownloadQueue.Job>(), state.queue.jobs)
+        assertEquals(emptyMap<DownloadQueue.Job, String>(), state.failed)
         assertEquals(listOf("0001.png", "0002.png"), container.downloads.pages(book, 0)?.map { it.name })
         assertEquals(setOf(0), container.downloads.downloaded(book))
 
@@ -54,12 +55,12 @@ class DownloadsDeviceTest {
         assertEquals(emptySet<Int>(), container.downloads.downloaded(book))
         withContext(Dispatchers.IO) { control("offline") }
         try {
-            container.downloads.enqueue(listOf(Downloads.Job(book.id, 0)))
+            container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 0)))
             container.downloads.run { _, _, _ -> }
         } finally {
             withContext(Dispatchers.IO) { control("online") }
         }
-        assertTrue(container.downloads.state.value.failed.containsKey(Downloads.Job(book.id, 0)))
+        assertTrue(container.downloads.state.value.failed.containsKey(DownloadQueue.Job(book.id, 0)))
         assertEquals(null, container.downloads.pages(book, 0))
         root.deleteRecursively()
         Unit

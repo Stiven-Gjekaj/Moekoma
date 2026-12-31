@@ -580,6 +580,8 @@ class Sources(
         val html = (content as? ChapterContent.Html)?.html ?: throw IOException("The source gave images for this chapter, not text.")
         val heading = chapter.title?.let { "<h2>${Xhtml.escape(it)}</h2>\n" }.orEmpty()
         val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>${Xhtml.escape(chapter.title.orEmpty())}</title></head><body>\n$heading$html\n</body></html>"
+        // The user can remove the downloads while the source answers. Then no file comes back.
+        ensureActive()
         if (!comesFrom(book, origin)) throw IOException("The book has another source now. Open the chapter again.")
         file.parentFile?.mkdirs()
         val part = File(file.path + ".part")

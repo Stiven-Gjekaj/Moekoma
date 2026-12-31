@@ -18,23 +18,23 @@ import io.github.stivengjekaj.moekoma.R
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookFormat
 import io.github.stivengjekaj.moekoma.core.ChapterDownload
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
+import io.github.stivengjekaj.moekoma.core.DownloadQueue.Job
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
-import io.github.stivengjekaj.moekoma.core.UuidSerializer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -46,12 +46,8 @@ import java.util.UUID
  * a worker of WorkManager runs it, so the downloads go on when the app closes.
  */
 class Downloads(private val context: Context, private val model: AppModel, private val sources: Sources, root: File) {
-    @Serializable
-    data class Job(@Serializable(with = UuidSerializer::class) val book: UUID, val chapter: Int)
-
     data class State(
-        /** The chapters that wait, in order. The first one downloads now. */
-        val queue: List<Job> = emptyList(),
+        val queue: DownloadQueue = DownloadQueue(),
         /** The pages of the chapter that downloads now. */
         val progress: Pair<Int, Int>? = null,
         /** The chapters that did not download, with the reason. */
@@ -62,7 +58,7 @@ class Downloads(private val context: Context, private val model: AppModel, priva
 
     private val file = File(root, "downloads.json")
     private val json = Json { ignoreUnknownKeys = true }
-    private val stateFlow = MutableStateFlow(State(queue = load()))
+    private val stateFlow = MutableStateFlow(State(queue = DownloadQueue(load())))
     val state: StateFlow<State> = stateFlow.asStateFlow()
     private val running = Mutex()
     @Volatile private var current: kotlinx.coroutines.Job? = null
@@ -80,7 +76,7 @@ class Downloads(private val context: Context, private val model: AppModel, priva
 
     private fun change(body: (State) -> State) {
         val next = stateFlow.updateAndGet(body)
-        save(next.queue)
+        save(next.queue.jobs)
     }
 
     private fun MutableStateFlow<State>.updateAndGet(body: (State) -> State): State {
@@ -93,24 +89,24 @@ class Downloads(private val context: Context, private val model: AppModel, priva
 
     fun enqueue(jobs: List<Job>) {
         if (jobs.isEmpty()) return
-        change { state -> state.copy(queue = state.queue + jobs.filter { it !in state.queue }, failed = state.failed - jobs.toSet()) }
+        change { state -> state.copy(queue = state.queue.add(jobs), failed = state.failed - jobs.toSet()) }
         start()
     }
 
     /** Starts the worker, which runs the queue. A worker that runs already goes on. */
     fun start() {
-        if (state.value.queue.isEmpty()) return
+        if (state.value.queue.jobs.isEmpty()) return
         WorkManager.getInstance(context).enqueueUniqueWork(
             WORK, ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<DownloadWorker>().setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build(),
         )
     }
 
-    /** Stops the downloads of a book: the chapters that wait, and the chapter that downloads now. */
-    fun cancel(book: UUID) {
-        val first = state.value.queue.firstOrNull()
-        change { state -> state.copy(queue = state.queue.filter { it.book != book || it == first }, failed = state.failed.filterKeys { it.book != book }) }
-        if (first?.book == book) current?.cancel()
+    /** Stops the downloads of a book before the chapter [end]: the chapters that wait, and the chapter that downloads now. */
+    fun cancel(book: UUID, end: Int = Int.MAX_VALUE) {
+        val active = state.value.queue.active
+        change { state -> state.copy(queue = state.queue.cancel(book, end), failed = state.failed.filterKeys { it.book != book || it.chapter >= end }) }
+        if (active != null && state.value.queue.active != active) current?.cancel()
     }
 
     /** Downloads the chapters of a book that did not download, again. */
@@ -122,8 +118,12 @@ class Downloads(private val context: Context, private val model: AppModel, priva
     suspend fun run(progress: suspend (String, Int, Int) -> Unit) = running.withLock {
         coroutineScope {
             while (true) {
-                val job = state.value.queue.firstOrNull() ?: break
-                stateFlow.update { it.copy(progress = 0 to 0) }
+                change { it.copy(queue = it.queue.start(), progress = 0 to 0) }
+                val job = state.value.queue.active
+                if (job == null) {
+                    stateFlow.update { it.copy(progress = null) }
+                    if (state.value.queue.jobs.isEmpty()) break else continue
+                }
                 val book = model.library.value.books.firstOrNull { it.id == job.book }
                 var fault: String? = null
                 // The job runs in its own coroutine, so that a cancel stops only this chapter.
@@ -134,15 +134,19 @@ class Downloads(private val context: Context, private val model: AppModel, priva
                     }
                 }
                 current = work
+                // The user can stop the chapter before the download has its coroutine.
+                if (state.value.queue.active != job) work.cancel()
                 work.join()
                 current = null
                 val failure = fault
                 // A book that the user deleted while its chapter downloaded leaves no folder.
                 if (book != null && model.library.value.books.none { it.id == book.id }) withContext(Dispatchers.IO) { model.folder(book).deleteRecursively() }
                 change { state ->
+                    // A chapter that the user stopped has no fault.
+                    val stopped = state.queue.active != job
                     state.copy(
-                        queue = state.queue.drop(1), progress = null, changes = state.changes + 1,
-                        failed = if (failure != null) state.failed + (job to failure) else state.failed,
+                        queue = state.queue.finish(), progress = null, changes = state.changes + 1,
+                        failed = if (failure != null && !stopped) state.failed + (job to failure) else state.failed,
                     )
                 }
             }
@@ -176,6 +180,8 @@ class Downloads(private val context: Context, private val model: AppModel, priva
                         ChapterDownload.Page(response.body.bytes(), response.header("Content-Type"), response.request.url.toString())
                     }
                 }, progress)
+                // The user can stop the download when its last page is here already. Then the pages leave the device too.
+                if (!isActive) ChapterDownload.remove(chapter, folder)
             }
         } catch (e: CancellationException) {
             throw e
@@ -221,8 +227,9 @@ class Downloads(private val context: Context, private val model: AppModel, priva
         enqueue(novel.chapters.indices.filter { it >= start && !isDownloaded(book, folder, novel.chapters[it]) }.map { Job(book.id, it) })
     }
 
-    /** Removes the downloaded chapters of a book before [end], which are the chapters that the user read. */
+    /** Stops the downloads of a book before the chapter [end], and removes the downloaded chapters before it. */
     fun remove(book: Book, end: Int = Int.MAX_VALUE) {
+        cancel(book.id, end)
         val folder = model.folder(book)
         val novel = model.novel(book) ?: return
         novel.chapters.forEachIndexed { index, chapter ->

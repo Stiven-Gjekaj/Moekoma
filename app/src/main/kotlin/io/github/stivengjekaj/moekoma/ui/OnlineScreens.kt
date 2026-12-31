@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import android.os.Build
 import android.content.pm.PackageManager
 import android.Manifest
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.github.stivengjekaj.moekoma.data.Downloads
@@ -511,10 +512,10 @@ private fun DownloadsMenu(
 @Composable
 private fun DownloadMark(state: Downloads.State, book: UUID, chapter: Int, onDevice: Boolean) {
     val palette = LocalPalette.current
-    val job = Downloads.Job(book, chapter)
+    val job = DownloadQueue.Job(book, chapter)
     val modifier = Modifier.padding(start = 8.dp).size(20.dp)
     when {
-        state.queue.firstOrNull() == job -> {
+        state.queue.active == job -> {
             val progress = state.progress
             if (progress != null && progress.second > 0) {
                 CircularProgressIndicator({ progress.first.toFloat() / progress.second }, modifier.semantics { contentDescription = tr("Downloading") }, color = palette.accent, strokeWidth = 2.dp)
@@ -523,7 +524,7 @@ private fun DownloadMark(state: Downloads.State, book: UUID, chapter: Int, onDev
             }
         }
         job in state.failed -> Icon(Icons.Outlined.ErrorOutline, contentDescription = tr("Download failed"), tint = palette.danger, modifier = modifier)
-        job in state.queue -> Icon(Icons.Outlined.Schedule, contentDescription = tr("Waiting to download"), tint = palette.textSecondary, modifier = modifier)
+        job in state.queue.waiting -> Icon(Icons.Outlined.Schedule, contentDescription = tr("Waiting to download"), tint = palette.textSecondary, modifier = modifier)
         onDevice -> Icon(Icons.Filled.CheckCircle, contentDescription = tr("Downloaded"), tint = palette.accent, modifier = modifier)
     }
 }
