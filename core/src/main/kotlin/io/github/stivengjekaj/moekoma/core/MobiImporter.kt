@@ -86,6 +86,11 @@ object MobiImporter {
         return mobi6(db, first, fallbackTitle)
     }
 
+    private fun book(header: MobiHeader, fallbackTitle: String, parts: List<String>, images: Resources, styles: List<Pair<String, ByteArray>>) = Book(
+        header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
+        header.exth.language, parts, images.files, styles, images.cover,
+    )
+
     // MOBI 6
 
     private fun mobi6(db: PalmDb, header: MobiHeader, fallbackTitle: String): Book {
@@ -105,10 +110,7 @@ object MobiImporter {
             .filter { EpubImporter.stripTags(it).isNotEmpty() || "<img" in it }
         if (pieces.isEmpty()) throw MobiException.NoText()
         val parts = pieces.map { piece -> document(heading("<body>$piece"), piece) }
-        return Book(
-            header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
-            header.exth.language, parts, images.files, emptyList(), images.cover,
-        )
+        return book(header, fallbackTitle, parts, images, emptyList())
     }
 
     /** The parts of a PalmDOC book of plain text, or null when the text is HTML. */
@@ -162,10 +164,7 @@ object MobiImporter {
         val parts = pieces.map { inlineSvg(links(decodeText(it, header.encoding), images, styleNames), svgs) }
             .filter { html -> EpubImporter.stripTags(body(html)).isNotEmpty() || "<img" in html || "<svg" in html }
         if (parts.isEmpty()) throw MobiException.NoText()
-        return Book(
-            header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
-            header.exth.language, parts, images.files, styles, images.cover,
-        )
+        return book(header, fallbackTitle, parts, images, styles)
     }
 
     data class Skeleton(val fragments: Int, val start: Int, val length: Int)
