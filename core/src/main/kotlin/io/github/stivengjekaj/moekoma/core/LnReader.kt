@@ -38,7 +38,7 @@ object LnReaderIndex {
 
 /**
  * One LNReader plugin in its own JavaScript context, as in Asabunko. The glue is lnreader.js. The settings of the
- * plugin are in [settings], a JSON file, or only in memory when it is null.
+ * plugin are in a JSON file and in the secrets of the device, or only in memory.
  */
 class LnReaderPlugin private constructor(
     val info: SourceInfo,
@@ -46,7 +46,7 @@ class LnReaderPlugin private constructor(
     val site: String?,
     private val paged: Boolean,
     val imageHeaders: Map<String, String>,
-    private val settings: File?,
+    private val settings: LnReaderSettings,
 ) : AutoCloseable {
     companion object {
         /** The names of the text filters that hold the words of a search, such as the filter "search" of WTR-LAB. */
@@ -60,20 +60,29 @@ class LnReaderPlugin private constructor(
         @Serializable
         private class Loaded(val id: String? = null, val name: String? = null, val site: String? = null, val paged: Boolean = false, val imageHeaders: Map<String, String> = emptyMap())
 
-        suspend fun load(info: SourceInfo, code: String, fetcher: Fetcher, settings: File? = null): LnReaderPlugin {
+        /** [settings] is the file of the values of the settings, or null to keep them only in memory. [secrets] keep the text values. */
+        suspend fun load(info: SourceInfo, code: String, fetcher: Fetcher, settings: File? = null, secrets: SourceSecrets? = null): LnReaderPlugin {
+            val saved = LnReaderSettings(settings, secrets)
             val runtime = JsRuntime.create(fetcher)
             try {
                 runtime.evaluate(JsRuntime.resource("lnreader.js"), "lnreader.js")
                 // The plugin reads its settings from the storage, so the saved values go in first.
-                settings?.takeIf { it.isFile }?.readText()?.let { saved ->
-                    runtime.invoke("(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }", listOf(saved))
-                }
+                store(saved.values, runtime)
                 val loaded = runtime.invoke(Loaded.serializer(), "__loadPlugin", listOf(code))
-                return LnReaderPlugin(info, runtime, loaded.site, loaded.paged, loaded.imageHeaders, settings)
+                val plugin = LnReaderPlugin(info, runtime, loaded.site, loaded.paged, loaded.imageHeaders, saved)
+                // Only the plugin tells which of the values in the file of an older version are texts.
+                saved.moveTexts(plugin.settingOptions().filter { it.kind is SourceOption.Kind.Text }.map { it.id })
+                return plugin
             } catch (e: Exception) {
                 runtime.close()
                 throw e
             }
+        }
+
+        /** Puts values into the storage of the plugin. */
+        private suspend fun store(values: Map<String, JsonElement>, runtime: JsRuntime) {
+            if (values.isEmpty()) return
+            runtime.invoke("(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }", listOf(JsonObject(values).toString()))
         }
 
         private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull?.takeIf { this !is JsonNull }
@@ -227,23 +236,53 @@ class LnReaderPlugin private constructor(
     }.toMap()
 
     suspend fun setSetting(id: String, value: OptionValue) {
-        val raw = settingOptions().firstOrNull { it.id == id }?.raw.orEmpty()
-        val converted = javaScript(value, raw)
-        runtime.invoke(
-            "(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }",
-            listOf(JsonObject(mapOf(id to converted)).toString()),
-        )
-        val file = settings ?: return
-        val saved = runCatching { json.parseToJsonElement(file.readText()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        file.parentFile?.mkdirs()
-        // A write that stops half way does not break the settings that the file has.
-        val part = File(file.path + ".part")
-        part.writeText(JsonObject(saved + (id to converted)).toString())
-        part.renameTo(file)
+        val option = settingOptions().firstOrNull { it.id == id }
+        val converted = javaScript(value, option?.raw.orEmpty())
+        store(mapOf(id to converted), runtime)
+        settings.set(id, converted, isText = option == null || option.kind is SourceOption.Kind.Text)
     }
 
     override fun close() = runtime.close()
 
     /** The close of the source, with no reference to the source. */
     fun closer(): AutoCloseable = runtime
+}
+
+/**
+ * The values of the settings of one plugin. They stay in a file next to its code. A text can be a password or a token,
+ * so the texts stay in the secrets of the device.
+ */
+private class LnReaderSettings(private val file: File?, secrets: SourceSecrets?) {
+    /** The values in the file. It has a text only until the secrets have it. */
+    private val plain = file?.takeIf { it.isFile }?.let { runCatching { Json.parseToJsonElement(it.readText()).jsonObject }.getOrNull() }.orEmpty().toMutableMap()
+    private val texts = SecretValues(secrets, emptyMap())
+
+    val values: Map<String, JsonElement> @Synchronized get() = texts.all.mapValues { JsonPrimitive(it.value) } + plain
+
+    /** Moves the texts in the file of an older version to the secrets. */
+    @Synchronized fun moveTexts(ids: List<String>) {
+        val old = plain.filter { (id, value) -> id in ids && value is JsonPrimitive && value.isString }
+        if (old.isEmpty()) return
+        old.forEach { (id, value) -> move(id, value as JsonPrimitive) }
+        save()
+    }
+
+    @Synchronized fun set(id: String, value: JsonElement, isText: Boolean) {
+        if (isText && value is JsonPrimitive && value.isString) move(id, value) else plain[id] = value
+        save()
+    }
+
+    private fun move(id: String, text: JsonPrimitive) {
+        plain.remove(id)
+        texts.move(id, text.content)
+    }
+
+    private fun save() {
+        val target = file ?: return
+        target.parentFile?.mkdirs()
+        // A write that stops half way does not break the settings that the file has.
+        val part = File(target.path + ".part")
+        part.writeText(JsonObject(texts.left.mapValues { JsonPrimitive(it.value) } + plain).toString())
+        part.renameTo(target)
+    }
 }

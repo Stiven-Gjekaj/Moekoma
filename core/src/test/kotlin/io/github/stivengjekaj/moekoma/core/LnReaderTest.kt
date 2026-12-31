@@ -303,4 +303,34 @@ class LnReaderTest {
         )
         source.close()
     }
+
+    /** A text setting can be a password or a token. */
+    @Test fun keepsTheTextSettingsInTheSecretsOfTheDevice() = runBlocking {
+        val code = """
+            const { storage } = require('@libs/storage');
+            exports.default = { id: 's', name: 'S', site: 'https://s.test/', version: '1', async popularNovels() { return []; }, async searchNovels() { return []; },
+              async parseNovel(path) { return { path, name: storage.get('token') || 'none', chapters: [] }; }, async parseChapter() { return ''; },
+              pluginSettings: { token: { value: '', label: 'Token' }, on: { value: false, label: 'On', type: 'Switch' },
+                size: { value: 's', label: 'Size', type: 'Select', options: [{ label: 'Small', value: 's' }, { label: 'Large', value: 'l' }] } } };
+        """.trimIndent()
+        val file = File(temporaryFolder(), "s.settings.json")
+        suspend fun open(box: SecretBox) = LnReaderPlugin.load(info("s"), code, fixedFetcher(emptyMap()), file, box.secrets)
+        val values = mapOf("token" to OptionValue.Text("my-secret"), "on" to OptionValue.Toggle(true), "size" to OptionValue.Select("l"))
+
+        // The file of an older version has each value. The device refuses the secret, so the only copy stays in the file.
+        file.writeText("""{"token":"my-secret","on":true,"size":"l"}""")
+        assertEquals(values, open(SecretBox(works = false)).settingValues())
+        assertTrue("my-secret" in file.readText())
+
+        val box = SecretBox()
+        val moved = open(box)
+        assertEquals(values, moved.settingValues())
+        assertTrue("my-secret" !in file.readText() && "size" in file.readText())
+        assertEquals("my-secret", open(box).details(OnlineSeries("n", "N")).series.title)
+
+        moved.setSetting("token", OptionValue.Text("other-secret"))
+        moved.setSetting("on", OptionValue.Toggle(false))
+        assertTrue("other-secret" !in file.readText())
+        assertEquals(mapOf("token" to OptionValue.Text("other-secret"), "on" to OptionValue.Toggle(false), "size" to OptionValue.Select("l")), open(box).settingValues())
+    }
 }

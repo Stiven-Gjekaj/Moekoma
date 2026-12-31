@@ -365,7 +365,7 @@ class Sources(
         SourceKind.LnReader -> {
             val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), code.settings(source)), http)
+            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), code.settings(source), secrets(source)), http)
         }
         SourceKind.Aidoku -> {
             // The code file of an Aidoku source holds its .aix package.
