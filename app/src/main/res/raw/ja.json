@@ -12,6 +12,7 @@
  "%d chapters are not on the device, so the search does not read them.": "%d 話は端末にないため、検索の対象になりません。",
  "%d new chapters": "新しい話 %d 件",
  "%d of %d": "%1$d / %2$d",
+ "%d of %d sources did not answer.": "%2$d 件中 %1$d 件のソースが応答しませんでした。",
  "%d pages": "%d ページ",
  "%d-%d of %d": "%1$d-%2$d / %3$d",
  "1 new chapter": "新しい話 1 件",

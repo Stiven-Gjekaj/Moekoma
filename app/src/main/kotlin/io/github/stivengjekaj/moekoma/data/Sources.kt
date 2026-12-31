@@ -615,13 +615,22 @@ class Sources(
 
     // Search in all sources
 
-    /** Searches some sources, six at the same time. [found] gets the first results of each source when it answers. */
-    suspend fun search(query: String, sources: List<InstalledSource>, limit: Int = 12, found: suspend (String, List<OnlineSeries>) -> Unit) {
+    /** Searches some sources, six at the same time. [found] gets the first results of each source when it answers, or null when it failed. */
+    suspend fun search(query: String, sources: List<InstalledSource>, limit: Int = 12, found: suspend (String, List<OnlineSeries>?) -> Unit) {
         val gate = Semaphore(6)
         coroutineScope {
             for (source in sources) {
                 launch {
-                    val items = gate.withPermit { runCatching { load(source).search(query, 1).items.take(limit) }.getOrDefault(emptyList()) }
+                    val items = gate.withPermit {
+                        try {
+                            load(source).search(query, 1).items.take(limit)
+                        } catch (e: CancellationException) {
+                            // The answer of a search that stopped must not go into the next one.
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
                     found(source.id, items)
                 }
             }

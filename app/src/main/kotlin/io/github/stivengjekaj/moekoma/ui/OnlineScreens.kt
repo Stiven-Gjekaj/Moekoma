@@ -277,7 +277,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                 .sortedByDescending { (it.list to it.info.id) in used }.take(24)
             val extra = mutableListOf<SearchHit>()
             sources.search(chosen.series.title, others, limit = 4) { id, items ->
-                items.firstOrNull { TitleMatch.key(it.title) == key }?.let { extra += SearchHit(id, it) }
+                items?.firstOrNull { TitleMatch.key(it.title) == key }?.let { extra += SearchHit(id, it) }
             }
             if (extra.isNotEmpty()) {
                 hits = hits + extra
