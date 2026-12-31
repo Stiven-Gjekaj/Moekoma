@@ -250,7 +250,8 @@ fun NovelReaderScreen(
                 },
                 onTap = { bars = !bars },
                 onLink = { path -> current.chapters.indexOfFirst { File(folder, it.path).canonicalPath == path }.takeIf { it >= 0 }?.let { go(it) } },
-                onEnd = { forward -> go(chapter + if (forward) 1 else -1, if (forward) 0.0 else 1.0) },
+                // The answer of a second quick key can come after the next chapter opened.
+                onEnd = { page, forward -> if (page == opened) go(chapter + if (forward) 1 else -1, if (forward) 0.0 else 1.0) },
                 control = control,
                 onLoaded = loaded@{ page ->
                     if (page != opened) return@loaded
@@ -391,7 +392,7 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 @Composable
 private fun ChapterView(
     folder: File, path: String, page: Int, css: String, start: Double, eInk: Boolean, background: Color,
-    onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (forward: Boolean) -> Unit,
+    onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
     control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (String) -> Unit,
 ) {
     val highlight by rememberUpdatedState(onHighlight)
@@ -407,38 +408,28 @@ private fun ChapterView(
     val currentPath by rememberUpdatedState(path)
     val root = remember(folder) { folder.canonicalFile }
     var view by remember { mutableStateOf<WebView?>(null) }
-    var place by remember { mutableStateOf(0.0) }
+    // The page that is at its place. A key before that does nothing.
+    val shown = remember { intArrayOf(-1) }
 
     fun style(web: WebView, keepPlace: Boolean) {
-        val target = if (keepPlace) "place" else currentStart.toString()
-        web.evaluateJavascript(
-            """
-            (function () {
-              const max = document.documentElement.scrollHeight - window.innerHeight;
-              const place = max > 0 ? window.scrollY / max : 0;
-              let style = document.getElementById('moekoma-style');
-              if (!style) { style = document.createElement('style'); style.id = 'moekoma-style'; (document.head || document.documentElement).appendChild(style); }
-              style.textContent = ${JSONObject.quote(currentCss + ChapterControl.CSS)};
-              const target = $target;
-              window.scrollTo(0, target * (document.documentElement.scrollHeight - window.innerHeight));
-            })();
-            """.trimIndent(),
-        ) {
+        val go = if (keepPlace) "" else "window.moekoma.go($currentStart);"
+        web.evaluateJavascript("window.moekoma.applyStyle(${JSONObject.quote(currentCss + ChapterControl.CSS)}); $go") {
             web.alpha = 1f
             if (keepPlace) return@evaluateJavascript
-            val shown = web.tag as Int
-            loaded(shown)
+            shown[0] = web.tag as Int
+            loaded(shown[0])
             // The page reports no place before it is at its place.
-            web.evaluateJavascript(script(shown), null)
+            web.evaluateJavascript(script(shown[0]), null)
         }
     }
 
     /** Moves one screen. At the end of a chapter, it goes to the next chapter. */
     fun screen(web: WebView, forward: Boolean) {
-        if (forward && place >= 0.995) { end(true); return }
-        if (!forward && place <= 0.005) { end(false); return }
-        val behavior = if (currentEInk) "instant" else "smooth"
-        web.evaluateJavascript("window.scrollBy({ top: ${if (forward) "" else "-"}window.innerHeight * 0.9, behavior: '$behavior' });", null)
+        val page = shown[0]
+        if (page != web.tag) return
+        web.evaluateJavascript("window.moekoma.screen($forward, '${if (currentEInk) "instant" else "smooth"}')") { moved ->
+            if (moved == "false") end(page, forward)
+        }
     }
 
     DisposableEffect(Unit) {
@@ -460,10 +451,7 @@ private fun ChapterView(
                 isVerticalScrollBarEnabled = false
                 addJavascriptInterface(object {
                     @JavascriptInterface fun position(page: Int, value: Double) {
-                        post {
-                            if (page == tag) place = value
-                            position(page, value)
-                        }
+                        post { position(page, value) }
                     }
                     @JavascriptInterface fun tap(y: Double) {
                         post {
@@ -525,7 +513,7 @@ private fun ChapterView(
                 web.alpha = 0f
                 web.setBackgroundColor(background.toArgb())
                 web.loadUrl("https://$BOOK_HOST/" + path.split('/').joinToString("/") { Uri.encode(it) })
-            } else if (web.getTag(R.id.moekoma_css) != css) {
+            } else if (web.getTag(R.id.moekoma_css) != css && page == shown[0]) {
                 style(web, keepPlace = true)
             }
             web.setTag(R.id.moekoma_css, css)
@@ -542,19 +530,15 @@ private fun script(page: Int) = """
       if (!viewport) { viewport = document.createElement('meta'); viewport.name = 'viewport'; (document.head || document.documentElement).appendChild(viewport); }
       viewport.content = 'width=device-width, initial-scale=1';
       let timer = null;
-      function place() {
-        const max = document.documentElement.scrollHeight - window.innerHeight;
-        return max > 0 ? Math.min(Math.max(window.scrollY / max, 0), 1) : 1;
-      }
       window.addEventListener('scroll', function () {
         if (timer) return;
-        timer = setTimeout(function () { timer = null; MoekomaReader.position($page, place()); }, 250);
+        timer = setTimeout(function () { timer = null; MoekomaReader.position($page, window.moekoma.place()); }, 250);
       }, { passive: true });
       document.addEventListener('click', function (event) {
         if (event.target.closest('a')) return;
         MoekomaReader.tap(event.clientY / window.innerHeight);
       });
-      MoekomaReader.position($page, place());
+      MoekomaReader.position($page, window.moekoma.place());
     })();
 """.trimIndent()
 

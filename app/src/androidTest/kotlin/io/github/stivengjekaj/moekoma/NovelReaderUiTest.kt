@@ -167,6 +167,14 @@ class NovelReaderUiTest {
         assertEquals(0.6, now(book).position, 0.05)
     }
 
+    @Test fun verticalWritingIsNotFinishedAtOnce() {
+        val text = (1..150).joinToString("") { "<p>これは縦書きの長い文章です。海は静かだった。</p>" }
+        val book = novel("<html><head><style>html { writing-mode: vertical-rl; }</style></head><body>$text</body></html>")
+        show(book)
+        waitPage()
+        assertFalse("The novel is finished when it opens.", now(book).finished)
+    }
+
     @Test fun openingNeverSavesTheStart() {
         val book = novel(long("One"), position = 0.6)
         val seen = Collections.synchronizedList(mutableListOf<Double>())
@@ -188,5 +196,19 @@ class NovelReaderUiTest {
         compose.runOnUiThread { VolumeKeys.handler!!(true) }
         settle(2000)
         assertEquals("The chapter after two keys", 1, now(book).page)
+    }
+
+    @Test fun aNewWidthKeepsTheText() {
+        val book = novel(long("One"))
+        var wide by mutableStateOf(false)
+        compose.setContent { Box(Modifier.width(if (wide) 400.dp else 200.dp)) { NovelReaderScreen(container.model, container.settings, book.id) {} } }
+        waitPage()
+        scrollTo(book, 0.6)
+        val top = "(function () { for (const p of document.querySelectorAll('p')) if (p.getBoundingClientRect().bottom > 0) return p.id; })()"
+        val before = js(top)
+        wide = true
+        settle(2500)
+        val first = before.filter { it.isDigit() }.toInt()
+        assertEquals("The first paragraph on the screen", first.toDouble(), js(top).filter { it.isDigit() }.toDouble(), 6.0)
     }
 }
