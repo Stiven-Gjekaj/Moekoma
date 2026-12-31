@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 
@@ -208,5 +209,32 @@ class AidokuSettingsTest {
         }
         println("LIVE settings: ${infos.size} packages, ${opened.size} with settings $opened, $forms forms, $kinds")
         assertFalse("Each row of a real form is a row that the app can do.", "Unsupported" in kinds)
+    }
+
+    @Test fun takesTheNewInitialValuesOfAnUpdatedSource() {
+        fun text(value: String) = PostcardWriter.write { string(value) }
+        fun json(quality: String) = """[{"type":"text","key":"quality","title":"Quality","default":"$quality"}]""".toByteArray()
+        val file = File(temporaryFolder(), "settings.json")
+        val old = AidokuDefaults(file, mapOf("url" to text("https://old.test"), "server" to text("a")))
+        AidokuSettings(json("low"), null, old, listOf("en"), false)
+        old["server"] = text("b")
+        assertEquals("low", old.text("quality"))
+
+        val new = AidokuDefaults(file, mapOf("url" to text("https://new.test"), "server" to text("c")))
+        AidokuSettings(json("high"), null, new, listOf("en"), false)
+        assertEquals("The user did not change the address.", "https://new.test", new.text("url"))
+        assertEquals("A default of the form is not a change of the user.", "high", new.text("quality"))
+        assertEquals("The choice of the user stays.", "b", new.text("server"))
+        new["server"] = null
+        assertEquals("With no choice, the initial value is there again.", "c", new.text("server"))
+    }
+
+    /** The versions before this one kept the initial values in the file too. */
+    @Test fun dropsASavedValueThatIsTheInitialValue() {
+        val file = File(temporaryFolder(), "settings.json").apply { writeText("""{"url":"AQ==","hd":"AA=="}""") }
+        AidokuDefaults(file, mapOf("url" to bytes(1)))["other"] = bytes(5)
+        val updated = AidokuDefaults(file, mapOf("url" to bytes(2)))
+        assertArrayEquals(bytes(2), updated["url"])
+        assertArrayEquals(bytes(0), updated["hd"])
     }
 }

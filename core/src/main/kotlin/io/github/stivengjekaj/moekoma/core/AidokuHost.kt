@@ -44,9 +44,13 @@ sealed class AidokuException(message: String) : Exception(message) {
     class Missing(name: String) : AidokuException("The source has no $name.")
 }
 
-/** The settings of one Aidoku source, as the postcard bytes of each value. They stay in a file, as in Asabunko. */
+/**
+ * The settings of one Aidoku source, as the postcard bytes of each value. The values that changed stay in a file. The
+ * initial values come from the package each time, so an update of the source can change them. As in Asabunko.
+ */
 class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>) {
-    private val values: MutableMap<String, ByteArray>
+    private val initial = initial.toMutableMap()
+    private val changed: MutableMap<String, ByteArray>
 
     init {
         val saved = file?.takeIf { it.isFile }?.let { stored ->
@@ -55,20 +59,28 @@ class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>) {
                     .mapValues { Base64.getDecoder().decode(it.value) }
             }.getOrNull()
         }.orEmpty()
-        values = (initial + saved).toMutableMap()
+        // The file of an older version has the initial values too.
+        changed = saved.filterTo(HashMap()) { (key, value) -> !value.contentEquals(initial[key]) }
     }
 
     /** The source reads the values on its thread, and the settings screen reads them on the main thread. */
-    @Synchronized operator fun get(key: String): ByteArray? = values[key]
+    @Synchronized operator fun get(key: String): ByteArray? = changed[key] ?: initial[key]
 
     @Synchronized operator fun set(key: String, value: ByteArray?) {
-        if (value == null) values.remove(key) else values[key] = value
+        if (value == null || value.contentEquals(initial[key])) changed.remove(key) else changed[key] = value
         val target = file ?: return
         target.parentFile?.mkdirs()
-        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), values.mapValues { Base64.getEncoder().encodeToString(it.value) })
+        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), changed.mapValues { Base64.getEncoder().encodeToString(it.value) })
         val part = File(target.path + ".part")
         part.writeText(text)
         part.renameTo(target)
+    }
+
+    /** Adds the initial value of a setting that the package does not give one for. */
+    @Synchronized fun addInitial(key: String, value: ByteArray) {
+        if (key in initial) return
+        initial[key] = value
+        if (value.contentEquals(changed[key])) changed.remove(key)
     }
 }
 
