@@ -38,7 +38,6 @@ object PdfMetadata {
         return found?.trim()?.ifEmpty { null }
     }
 
-    /** A string such as (Night \(1\) Notes), with its escapes and its nested parentheses. */
     /** True when the object that holds the key at [at] also has the key /Parent. */
     private fun hasParent(text: String, at: Int): Boolean {
         val start = text.lastIndexOf("endobj", at).let { if (it < 0) 0 else it }
@@ -46,6 +45,7 @@ object PdfMetadata {
         return text.substring(start, end).contains("/Parent")
     }
 
+    /** A string such as (Night \(1\) Notes), with its escapes and its nested parentheses. */
     private fun literal(text: String, open: Int): String? {
         val bytes = java.io.ByteArrayOutputStream()
         var depth = 0
