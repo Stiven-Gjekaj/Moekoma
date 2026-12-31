@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 import java.net.URLEncoder
+import java.util.Locale
 
 /** A page of an OPDS catalog: OPDS 1.2 in Atom, or OPDS 2.0 in JSON. */
 data class OpdsFeed(
@@ -232,29 +233,36 @@ object Opds {
     private fun parseJson(data: ByteArray, base: String): OpdsFeed {
         val root = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject }.getOrNull() ?: throw NotAFeedException()
         fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull
+        // A name can be a map with one text for each language.
+        fun JsonElement?.name(): String? {
+            val map = this as? JsonObject ?: return text()
+            return (map[Locale.getDefault().toLanguageTag()] ?: map[Locale.getDefault().language] ?: map["en"] ?: map.values.firstOrNull()).text()
+        }
+        // A relation is one text or a list of texts.
+        fun relations(link: JsonObject): List<String> = when (val value = link["rel"]) {
+            is JsonArray -> value.mapNotNull { it.text() }
+            else -> listOfNotNull(value.text())
+        }
         fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
         fun navigation(value: JsonElement?) = value.objects().mapNotNull { link ->
-            resolve(link["href"].text(), base)?.let { OpdsLink(link["title"].text() ?: "Untitled", it) }
+            resolve(link["href"].text(), base)?.let { OpdsLink(link["title"].name() ?: "Untitled", it) }
         }
         fun publications(value: JsonElement?) = value.objects().map { item ->
             val metadata = item["metadata"] as? JsonObject ?: JsonObject(emptyMap())
-            val title = metadata["title"].text() ?: "Untitled"
+            val title = metadata["title"].name() ?: "Untitled"
             val authors = when (val author = metadata["author"]) {
                 is JsonArray -> author.toList()
                 null -> emptyList()
                 else -> listOf(author)
             }
-            val author = authors.mapNotNull { (it as? JsonPrimitive)?.contentOrNull ?: (it as? JsonObject)?.get("name").text() }.joinToString(", ").nonEmpty()
+            val author = authors.mapNotNull { it.text() ?: (it as? JsonObject)?.get("name").name() }.joinToString(", ").nonEmpty()
             val acquisitions = item["links"].objects().mapNotNull { link ->
-                val rel = when (val value = link["rel"]) {
-                    is JsonArray -> value.mapNotNull { it.text() }.joinToString(" ")
-                    else -> value.text() ?: ""
-                }
+                val rel = relations(link).joinToString(" ")
                 if ("acquisition" in rel) resolve(link["href"].text(), base)?.let { rel to OpdsPublication.Acquisition(it, link["type"].text() ?: "") } else null
             }
             OpdsPublication(
                 id = metadata["identifier"].text() ?: title, title = title, author = author,
-                summary = metadata["description"].text()?.let(EpubImporter::stripTags),
+                summary = metadata["description"].name()?.let(EpubImporter::stripTags),
                 image = item["images"].objects().firstOrNull()?.let { resolve(it["href"].text(), base) },
                 acquisitions = books(acquisitions),
             )
@@ -263,13 +271,13 @@ object Opds {
         var next: String? = null
         var search: OpdsSearch? = null
         for (link in root["links"].objects()) {
-            val rel = link["rel"].text() ?: ""
-            if (rel == "next") next = resolve(link["href"].text(), base)
-            if (rel == "search") link["href"].text()?.let { search = OpdsSearch.Template(absolute(it, base)) }
+            val rel = relations(link)
+            if ("next" in rel) next = resolve(link["href"].text(), base)
+            if ("search" in rel) link["href"].text()?.let { search = OpdsSearch.Template(absolute(it, base)) }
         }
         val groups = root["groups"].objects().map { group ->
-            OpdsGroup((group["metadata"] as? JsonObject)?.get("title").text() ?: "", navigation(group["navigation"]), publications(group["publications"]))
+            OpdsGroup((group["metadata"] as? JsonObject)?.get("title").name() ?: "", navigation(group["navigation"]), publications(group["publications"]))
         }
-        return OpdsFeed(metadata?.get("title").text() ?: "Catalog", navigation(root["navigation"]), publications(root["publications"]), groups, next, search)
+        return OpdsFeed(metadata?.get("title").name() ?: "Catalog", navigation(root["navigation"]), publications(root["publications"]), groups, next, search)
     }
 }

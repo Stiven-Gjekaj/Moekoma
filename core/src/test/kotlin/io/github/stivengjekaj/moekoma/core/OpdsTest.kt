@@ -142,4 +142,15 @@ class OpdsTest {
         assertEquals("https://x.test/book.epub", download("/borrow", ""))
         assertEquals(null, download("/sample"))
     }
+
+    @Test fun readsAListOfRelationsAndANameInManyLanguages() {
+        val json = """{"metadata":{"title":{"en":"Shelf"}},"links":[{"rel":["next"],"href":"/p2"},{"rel":["search"],"href":"/s{?query}","templated":true}],
+            "publications":[{"metadata":{"title":{"en":"Rain"},"author":{"name":{"en":"Mina"}}},"links":[]}]}"""
+        val feed = Opds.parse(json.toByteArray(), "https://x.test/")
+        assertEquals("Shelf", feed.title)
+        assertEquals("https://x.test/p2", feed.next)
+        assertEquals(OpdsSearch.Template("https://x.test/s{?query}"), feed.search)
+        assertEquals("Rain", feed.publications.single().title)
+        assertEquals("Mina", feed.publications.single().author)
+    }
 }
