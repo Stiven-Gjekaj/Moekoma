@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.protobuf.ProtoBuf
+import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -80,15 +81,16 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
 
     /**
      * Downloads the APK of a source, when the device does not have it, and checks it. The APK must be a Mihon
-     * extension for a version of the library that the app runs, and the key of the repository must sign it.
+     * extension for a version of the library that the app runs, and the key of the repository must sign it. The [headers]
+     * have the password of the repository, when it has one.
      */
-    suspend fun install(info: SourceInfo, signingKey: String) = withContext(Dispatchers.IO) {
+    suspend fun install(info: SourceInfo, signingKey: String, headers: Map<String, String> = emptyMap()) = withContext(Dispatchers.IO) {
         val target = apkFile(info)
         // Another line of the source list can have the same APK and a different key.
         if (target.isFile) return@withContext check(target, signingKey)
         folder.mkdirs()
         val part = File(folder, target.name + ".part")
-        http.newCall(Request.Builder().url(info.code).build()).execute().use { response ->
+        http.newCall(Request.Builder().url(info.code).headers(headers.toHeaders()).build()).execute().use { response ->
             if (!response.isSuccessful) throw MihonException("The APK did not download (HTTP ${response.code}).")
             part.outputStream().use { response.body.byteStream().copyTo(it) }
         }

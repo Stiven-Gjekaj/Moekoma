@@ -326,10 +326,10 @@ class Sources(
         when (link.kind) {
             SourceKind.Mihon -> {
                 val key = synchronized(keys) { keys[link.id] } ?: store(link).signingKey
-                mihon.install(info, key)
+                mihon.install(info, key, model.headers(info.code, link))
             }
             SourceKind.Kotatsu -> kotatsu.sources(io.github.stivengjekaj.moekoma.core.KotatsuPlugin.Jar(info.code, info.version))
-            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.install(InstalledSource(link.id, info), http)
+            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
             // The server runs the source, so the app keeps no code for it.
             SourceKind.Suwayomi -> {}
             else -> throw MihonException("Moekoma cannot install this kind of source yet.")

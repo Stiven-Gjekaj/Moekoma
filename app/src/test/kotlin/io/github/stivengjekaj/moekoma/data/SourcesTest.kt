@@ -3,8 +3,11 @@ package io.github.stivengjekaj.moekoma.data
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.chapters
+import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import io.github.stivengjekaj.moekoma.core.SourceKind
+import io.github.stivengjekaj.moekoma.core.SourceLink
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
@@ -73,5 +76,14 @@ class SourcesTest : ModelTest() {
         code.settings(made).writeText("{}")
         container.sources.save("")
         assertEquals(emptyList<String>(), File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toList())
+    }
+
+    @Test fun theCodeOfASourceDownloadsWithThePasswordOfItsList() {
+        val base = serve("/code.js" to { exchange -> checkNotNull(exchange.requestHeaders.getFirst("Authorization")); "code".toByteArray() })
+        val link = SourceLink(url = "$base/list/plugins.min.json", kind = SourceKind.LnReader, username = "reader")
+        container.model.change { it.copy(sources = listOf(link)) }
+        val info = FakeSource("quiet").info.copy(code = "$base/code.js")
+        main { container.sources.install(info, link) }
+        assertEquals("code", SourceCode(container.model.root).file(InstalledSource(link.id, info)).readText())
     }
 }

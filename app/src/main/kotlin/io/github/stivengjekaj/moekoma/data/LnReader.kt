@@ -77,8 +77,9 @@ class SourceCode(root: File) {
 
     fun settings(installed: InstalledSource): File = File(file(installed).path.removeSuffix(".code") + ".settings.json")
 
-    suspend fun install(installed: InstalledSource, client: OkHttpClient) = withContext(Dispatchers.IO) {
-        val bytes = client.newCall(Request.Builder().url(installed.info.code).build()).execute().use { response ->
+    /** Downloads the code of a source. The [headers] have the password of its list, when it has one. */
+    suspend fun install(installed: InstalledSource, client: OkHttpClient, headers: Map<String, String>) = withContext(Dispatchers.IO) {
+        val bytes = client.newCall(Request.Builder().url(installed.info.code).headers(headers.toHeaders()).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("The code did not download (HTTP ${response.code}).")
             response.body.bytes()
         }
