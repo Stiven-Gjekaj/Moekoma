@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
@@ -70,5 +71,20 @@ class SourceOptionScreensTest : ScreenTest() {
         rule.onNodeWithText("Sharp images").performClick()
         rule.runOnIdle { settings = false }
         waitFor("the new list") { calls.get() == 2 }
+    }
+
+    @Test fun aSettingThatTheSourceRefusesGoesBackToItsValue() {
+        val made = install(object : FakeSource("a") {
+            override suspend fun settingOptions() = listOf(SourceOption("host", "Address", SourceOption.Kind.Text(null), OptionValue.Text("")))
+            override suspend fun settingValues() = mapOf<String, OptionValue>("host" to OptionValue.Text("old"))
+            override suspend fun setSetting(id: String, value: OptionValue): Unit = throw IOException("the server is off")
+        })
+        show { SourceSettingsScreen(container, made, {}, {}) }
+        waitFor("the setting") { has("old") }
+        rule.onNodeWithText("old").performTextReplacement("fresh")
+        waitFor("the fault") { container.model.fault.value != null }
+        assertEquals("the server is off", container.model.fault.value)
+        waitFor("the value of the source") { has("old") }
+        assertFalse(has("fresh"))
     }
 }

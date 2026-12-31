@@ -68,7 +68,9 @@ class Downloads(private val context: Context, private val model: AppModel, priva
 
     private fun load(): List<Job> = runCatching { json.decodeFromString(ListSerializer(Job.serializer()), file.readText()) }.getOrDefault(emptyList())
 
-    private fun save(queue: List<Job>) {
+    /** Writes the newest queue. Two changes can come at the same time, and then an older queue must not go over a newer one. */
+    @Synchronized private fun save() {
+        val queue = state.value.queue.jobs
         runCatching {
             file.parentFile?.mkdirs()
             val part = File(file.path + ".part")
@@ -78,16 +80,8 @@ class Downloads(private val context: Context, private val model: AppModel, priva
     }
 
     private fun change(body: (State) -> State) {
-        val next = stateFlow.updateAndGet(body)
-        save(next.queue.jobs)
-    }
-
-    private fun MutableStateFlow<State>.updateAndGet(body: (State) -> State): State {
-        while (true) {
-            val before = value
-            val after = body(before)
-            if (compareAndSet(before, after)) return after
-        }
+        stateFlow.update(body)
+        save()
     }
 
     fun enqueue(jobs: List<Job>) {

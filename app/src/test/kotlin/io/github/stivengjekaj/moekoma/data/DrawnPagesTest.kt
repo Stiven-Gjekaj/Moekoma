@@ -42,4 +42,12 @@ class DrawnPagesTest {
         assertEquals(first, pages.write(folder, 0, byteArrayOf(1)))
         assertNotEquals(first, pages.write(folder, 0, byteArrayOf(2)))
     }
+
+    @Test fun eachSourceHasItsOwnFolderInTheCache() {
+        val root = temp.newFolder("pages")
+        val pages = DrawnPages(root)
+        val folders = listOf("a/b", "a_b", "..", ".", "").map { pages.folder(it, "s", "c1") }
+        assertEquals(folders.size, folders.map { it.canonicalPath }.distinct().size)
+        assertTrue(folders.all { it.canonicalFile.parentFile!!.parentFile == root.canonicalFile })
+    }
 }

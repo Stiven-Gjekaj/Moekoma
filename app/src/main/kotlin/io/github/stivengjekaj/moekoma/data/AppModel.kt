@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import io.github.stivengjekaj.moekoma.core.Backup
 import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.BrowserCheck
 import io.github.stivengjekaj.moekoma.core.BookFormat
 import io.github.stivengjekaj.moekoma.core.BookImporter
@@ -397,8 +398,8 @@ class AppModel(
         }
     }
 
-    /** Downloads a book from a source and imports it into the library. */
-    suspend fun download(url: String, source: SourceLink?, title: String, fileExtension: String): Boolean {
+    /** Downloads a book from a source and imports it into the library. `publication` is the entry of a catalog that gave the file. */
+    suspend fun download(url: String, source: SourceLink?, title: String, fileExtension: String, publication: BookOrigin? = null): Boolean {
         if (refusesBooks()) return false
         val safe = title.replace('/', '-').replace(':', '-').ifEmpty { "Book" }
         val name = "$safe.$fileExtension"
@@ -423,7 +424,7 @@ class AppModel(
         } finally {
             file.delete()
         }
-        result.onSuccess { book -> change { it.copy(books = it.books + book) } }
+        result.onSuccess { book -> change { it.copy(books = it.books + book.copy(publication = publication)) } }
             .onFailure { fault.value = "$name: ${describe(it)}" }
         return result.isSuccess
     }

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import io.github.stivengjekaj.moekoma.core.Opds
+import io.github.stivengjekaj.moekoma.core.OpdsPublication
 import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import org.junit.Assert.assertEquals
@@ -104,5 +105,31 @@ class CatalogScreensTest : ScreenTest() {
         go.countDown()
         until("the book") { container.model.library.value.books.any { it.title == "Tea" } }
         assertEquals(null, container.model.fault.value)
+    }
+
+    @Test fun aBookOfTheLibraryDoesNotDownloadAgain() {
+        val calls = AtomicInteger()
+        val base = serve("/book.txt" to { _ -> calls.incrementAndGet(); "Some text.".toByteArray() })
+        val (tea, milk) = Opds.parse(feed("Shelf", entry("Tea") + entry("Milk")), "$base/feed").publications
+        val link = SourceLink(id = list, url = "$base/feed", kind = SourceKind.Opds)
+        var shown by mutableStateOf<OpdsPublication?>(tea)
+        show { shown?.let { PublicationScreen(container, link, it, {}, {}) } }
+        rule.onNodeWithText("Download").performClick()
+        waitFor("the book") { has("In the library") }
+        rule.runOnIdle { shown = null }
+        rule.waitForIdle()
+        rule.runOnIdle { shown = tea }
+        rule.waitForIdle()
+        assertTrue("The screen has ${texts()}", has("In the library"))
+        assertEquals(1, calls.get())
+        rule.runOnIdle { shown = null }
+        rule.waitForIdle()
+        rule.runOnIdle { shown = milk }
+        rule.waitForIdle()
+        assertTrue("A different entry with the same file can download.", has("Download"))
+        rule.runOnIdle { shown = null; container.model.library.value.books.forEach(container.model::delete) }
+        rule.waitForIdle()
+        rule.runOnIdle { shown = tea }
+        waitFor("the button") { has("Download") }
     }
 }

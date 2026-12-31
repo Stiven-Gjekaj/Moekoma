@@ -6,6 +6,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.SourceLink
@@ -109,18 +110,18 @@ class AppContainer(val app: Application, root: File = File(app.filesDir, "Moekom
         downloads.touch()
     }
 
-    /** The URLs of the books of a catalog that download now. */
-    val catalogDownloads = MutableStateFlow<Set<String>>(emptySet())
+    /** The entries of the catalogs that download now. */
+    val catalogDownloads = MutableStateFlow<Set<BookOrigin>>(emptySet())
 
     /** Downloads a book of a catalog. The download goes on when the user leaves the screen. */
-    fun downloadPublication(url: String, source: SourceLink, title: String, fileExtension: String, done: (Boolean) -> Unit) {
-        if (url in catalogDownloads.value) return
-        catalogDownloads.update { it + url }
+    fun downloadPublication(publication: BookOrigin, url: String, source: SourceLink, title: String, fileExtension: String) {
+        if (publication in catalogDownloads.value) return
+        catalogDownloads.update { it + publication }
         scope.launch {
             try {
-                done(model.download(url, source, title, fileExtension))
+                model.download(url, source, title, fileExtension, publication)
             } finally {
-                catalogDownloads.update { it - url }
+                catalogDownloads.update { it - publication }
             }
         }
     }

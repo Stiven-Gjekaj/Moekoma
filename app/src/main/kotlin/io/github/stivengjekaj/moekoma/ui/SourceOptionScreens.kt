@@ -227,7 +227,15 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
                         // The change goes to the source also when the user leaves the screen. A save waits for the
                         // save before it, so that the source keeps the last value.
                         container.scope.launch {
-                            saving.withLock { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
+                            saving.withLock {
+                                val source = runCatching { container.sources.load(installed) }
+                                runCatching { source.getOrThrow().setSetting(option.id, value) }.onFailure { e ->
+                                    container.model.fault.value = e.message ?: "The setting did not change."
+                                    // The screen shows the value that the source still has.
+                                    val kept = runCatching { source.getOrThrow().settingValues()[option.id] }.getOrNull() ?: option.initial
+                                    if (values[option.id] == value) values = values + (option.id to kept)
+                                }
+                            }
                             container.sources.settingsChanged(installed)
                         }
                     }

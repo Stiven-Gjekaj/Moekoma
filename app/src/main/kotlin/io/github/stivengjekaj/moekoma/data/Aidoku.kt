@@ -65,7 +65,7 @@ class DrawnPages(private val root: File) {
 
     /** The folder of the pages of a chapter. It also removes the pages of the older chapters of the source. */
     fun folder(source: String, series: String, chapter: String): File {
-        val folder = File(root, "${source.replace('/', '_')}/${hash("$series\n$chapter".toByteArray())}")
+        val folder = File(root, "${hash(source.toByteArray())}/${hash("$series\n$chapter".toByteArray())}")
         folder.mkdirs()
         folder.setLastModified(System.currentTimeMillis())
         // The last four chapters stay, and also each chapter of the last hour, because a reader can show a chapter

@@ -10,9 +10,26 @@ import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.Key
+import java.security.KeyStoreSpi
+import java.security.Provider
+import java.security.SecureRandom
+import java.security.Security
+import java.security.cert.Certificate
+import java.security.spec.AlgorithmParameterSpec
+import java.util.Collections
+import java.util.Date
+import java.util.Enumeration
 import java.util.concurrent.CountDownLatch
+import javax.crypto.KeyGeneratorSpi
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -49,6 +66,27 @@ class SourcesTest : ModelTest() {
         val now = container.model.library.value.book(book.id)!!
         assertEquals("new", now.origin!!.source)
         assertEquals(listOf("new1", "new2", "new3"), container.model.novel(now)!!.chapters.map { it.remote })
+    }
+
+    @Test fun aMoveWaitsForTheEndOfACheckOfTheSameBook() {
+        val old = FakeSource("old")
+        val book = addSeries(install(old), 3)
+        val target = install(FakeSource("new"))
+        old.onDetails = { OnlineDetails(it, chapters = chapters("c1", "c2", "c3", "c4")) }
+        val writing = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        // The check has the chapters of the old source in the folder, and its change of the library comes next.
+        container.sources.onChaptersMoved = { _, _ -> writing.countDown(); go.await() }
+        val check = container.scope.async { container.sources.refresh(book) }
+        until("the check") { writing.count == 0L }
+        val move = container.scope.async { container.sources.move(book, target, moved) }
+        pause(300)
+        go.countDown()
+        until("the end of the two") { check.isCompleted && move.isCompleted }
+        val now = container.model.library.value.book(book.id)!!
+        assertEquals("new", now.origin!!.source)
+        assertEquals(listOf("new1", "new2", "new3"), container.model.novel(now)!!.chapters.map { it.remote })
+        assertEquals(3, now.pageCount)
     }
 
     @Test fun aChapterThatComesAfterAMoveLeavesNoFile() {
@@ -179,7 +217,7 @@ class SourcesTest : ModelTest() {
         /** Installs the first version, with a word of the user in its settings. */
         fun start() {
             save()
-            until("the first version") { container.model.library.value.installed.size == 1 && container.sources.setup.value == null }
+            until("the first version") { container.model.library.value.installed.size == 1 && !container.sources.isSettingUp }
             files.settings(source).writeText("""{"word":"tea"}""")
         }
 
@@ -270,5 +308,99 @@ class SourcesTest : ModelTest() {
         container.sources.updateSoon(now = 100_000_000_000 + 50 * 3_600_000)
         pause(500)
         assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
+    }
+
+    /** An extension that keeps the word [token] in its secure state at each start. */
+    private fun extension(token: String, end: String = "") =
+        "var source = { quiet: { async initialise() { Application.setSecureState('$token', 'token'); $end } } };"
+
+    /** Runs [body] with a source whose sign-in is "old", and an update of it whose code is [code]. It gives the fault of the update. */
+    private fun updateSignedIn(code: String, whileItDownloads: (InstalledSource) -> Unit = {}): Pair<InstalledSource, Throwable?> {
+        lateinit var made: InstalledSource
+        val base = serve("/new.js" to { _ -> whileItDownloads(made); code.toByteArray() })
+        val link = SourceLink(url = "$base/versioning.json", kind = SourceKind.Paperback)
+        made = InstalledSource(link.id, FakeSource("quiet").info)
+        container.model.change { it.copy(sources = listOf(link), installed = listOf(made)) }
+        container.model.secrets.setSecret("source." + made.id, SIGN_IN)
+        val new = made.info.copy(version = "2", code = "$base/new.js")
+        return made to main { runCatching { container.sources.update(listOf(new), link) } }.exceptionOrNull()
+    }
+
+    @Test fun theNewVersionOfASourceDownloadsWithThePasswordOfItsList() {
+        val asked = mutableListOf<String?>()
+        val base = serve("/new" to { call -> asked += call.requestHeaders.getFirst("Authorization"); "no code".toByteArray() })
+        for (kind in listOf(SourceKind.LnReader, SourceKind.Mihon)) {
+            val link = SourceLink(url = "$base/list.json", kind = kind, username = "reader")
+            val made = InstalledSource(link.id, FakeSource("9").info)
+            container.model.change { it.copy(sources = listOf(link), installed = listOf(made)) }
+            container.sources.useKey(link, "key")
+            asked.clear()
+            main { runCatching { container.sources.update(listOf(made.info.copy(version = "2", code = "$base/new")), link) } }
+            assertEquals(kind.label, listOf(true), asked.map { it != null })
+        }
+    }
+
+    @Test fun aNewVersionThatDoesNotLoadLeavesTheSignInOfTheOldOne() = withKeyStore {
+        val (made, fault) = updateSignedIn(extension("new", "throw new Error('broken');"))
+        assertTrue(fault.toString(), "broken" in fault?.message.orEmpty())
+        assertEquals(SIGN_IN, container.model.secrets.secret("source." + made.id))
+    }
+
+    @Test fun aNewVersionChangesTheSignInFromItsFirstUse() = withKeyStore {
+        val (made, fault) = updateSignedIn(extension("new"))
+        assertNull(fault)
+        assertEquals(SIGN_IN, container.model.secrets.secret("source." + made.id))
+        main { container.sources.load(made) }
+        assertEquals("""{"token":"\"new\""}""", container.model.secrets.secret("source." + made.id))
+    }
+
+    @Test fun aSourceThatTheUserRemovesDuringItsUpdateLeavesNoSignIn() = withKeyStore {
+        val (made, _) = updateSignedIn(extension("new")) { source -> runBlocking(Dispatchers.Main) { container.sources.uninstall(source) } }
+        assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
+        assertNull(container.model.secrets.secret("source." + made.id))
+    }
+
+    /** Runs [body] with a key store that has one key in memory, because the JVM has no key store of Android. */
+    private fun withKeyStore(body: () -> Unit) {
+        Security.addProvider(OneKeyStore())
+        try { body() } finally { Security.removeProvider("AndroidKeyStore") }
+    }
+
+    private class OneKeyStore : Provider("AndroidKeyStore", 1.0, "One key in memory") {
+        init {
+            put("KeyStore.AndroidKeyStore", Store::class.java.name)
+            put("KeyGenerator.AES", Generator::class.java.name)
+        }
+
+        class Generator : KeyGeneratorSpi() {
+            override fun engineInit(random: SecureRandom?) {}
+            override fun engineInit(params: AlgorithmParameterSpec?, random: SecureRandom?) {}
+            override fun engineInit(size: Int, random: SecureRandom?) {}
+            override fun engineGenerateKey(): SecretKey = SecretKeySpec(ByteArray(16) { 7 }, "AES")
+        }
+
+        /** An empty store, so the app makes the key. */
+        class Store : KeyStoreSpi() {
+            override fun engineGetKey(alias: String?, password: CharArray?): Key? = null
+            override fun engineGetCertificateChain(alias: String?): Array<Certificate>? = null
+            override fun engineGetCertificate(alias: String?): Certificate? = null
+            override fun engineGetCreationDate(alias: String?): Date? = null
+            override fun engineSetKeyEntry(alias: String?, key: Key?, password: CharArray?, chain: Array<out Certificate>?) {}
+            override fun engineSetKeyEntry(alias: String?, key: ByteArray?, chain: Array<out Certificate>?) {}
+            override fun engineSetCertificateEntry(alias: String?, cert: Certificate?) {}
+            override fun engineDeleteEntry(alias: String?) {}
+            override fun engineAliases(): Enumeration<String> = Collections.emptyEnumeration()
+            override fun engineContainsAlias(alias: String?) = false
+            override fun engineSize() = 0
+            override fun engineIsKeyEntry(alias: String?) = false
+            override fun engineIsCertificateEntry(alias: String?) = false
+            override fun engineGetCertificateAlias(cert: Certificate?): String? = null
+            override fun engineStore(stream: OutputStream?, password: CharArray?) {}
+            override fun engineLoad(stream: InputStream?, password: CharArray?) {}
+        }
+    }
+
+    private companion object {
+        const val SIGN_IN = """{"token":"\"old\""}"""
     }
 }

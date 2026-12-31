@@ -97,6 +97,10 @@ class Sources(
     private val keys = mutableMapOf<UUID, String>()
     private var setUpJob: Job? = null
     private var updateJob: Job? = null
+
+    /** True until a save of the source list did all of its work, also the work after the last source. */
+    internal val isSettingUp: Boolean get() = setUpJob?.isActive == true
+
     private val loading = mutableMapOf<String, Deferred<OnlineSource>>()
     private val adding = mutableMapOf<BookOrigin, Deferred<Book>>()
 
@@ -126,7 +130,7 @@ class Sources(
 
     /** Brings one list up to date, such as a line whose kind the app just found. A setup that runs does this line too. */
     fun setUpList(link: SourceLink) {
-        if (setUpJob?.isActive == true) return
+        if (isSettingUp) return
         val update = updateJob
         setUpJob = scope.launch {
             update?.cancelAndJoin()
@@ -142,7 +146,7 @@ class Sources(
     fun updateSoon(now: Long = System.currentTimeMillis()) {
         val lists = installed.map { it.list }.toSet()
         val links = model.library.value.sources.filter { it.id in lists && it.kind != null }
-        if (links.isEmpty() || setUpJob?.isActive == true || updateJob?.isActive == true) return
+        if (links.isEmpty() || isSettingUp || updateJob?.isActive == true) return
         if (now - settings.sourcesUpdated in 0 until DAY || !ChapterChecks.mayDownloadNow(context, settings.preferences.value.wifiOnly)) return
         updateJob = scope.launch {
             for (link in links) {
@@ -476,13 +480,13 @@ class Sources(
         // A Mihon extension and a plugin of Kotatsu have their files already, and the code of a server is on the server.
         val hasCode = link.kind == SourceKind.LnReader || link.kind == SourceKind.Aidoku || link.kind == SourceKind.Paperback
         val part = code.part(new)
-        // The first load of a new version can change its settings, so it works on a copy.
+        // The first load of a new version can change its settings and its sign-in, so it works on copies.
         val settings = File(part.path + ".json")
         try {
             if (hasCode) code.download(new, http, model.headers(new.info.code, link))
             withContext(Dispatchers.IO) {
                 if (hasCode) code.settings(new).takeIf { it.isFile }?.copyTo(settings, overwrite = true)
-                if (link.kind != SourceKind.Suwayomi) runSource(new.info.name) { make(new, part, settings) }.closer()?.close()
+                if (link.kind != SourceKind.Suwayomi) runSource(new.info.name) { make(new, part, settings, secrets(new).copy()) }.closer()?.close()
             }
             withContext(Dispatchers.Main) {
                 if (old !in installed) return@withContext
@@ -579,23 +583,25 @@ class Sources(
         return SourceSecrets({ model.secrets.secret(name) }, { model.secrets.setSecret(name, it) })
     }
 
-    private suspend fun make(source: InstalledSource, file: File = code.file(source), settings: File = code.settings(source)): OnlineSource = when (kind(source)) {
+    private suspend fun make(
+        source: InstalledSource, file: File = code.file(source), settings: File = code.settings(source), secrets: SourceSecrets = secrets(source),
+    ): OnlineSource = when (kind(source)) {
         SourceKind.Mihon -> mihon.load(source)
         SourceKind.Kotatsu -> kotatsu.load(source)
         SourceKind.LnReader -> {
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings, secrets(source)), http)
+            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings, secrets), http)
         }
         SourceKind.Aidoku -> {
             // The code file of an Aidoku source holds its .aix package.
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform, secrets(source))
+            val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform, secrets)
             AidokuOnlineSource(source, loaded, http, drawnPages)
         }
         SourceKind.Paperback -> {
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
             val extension = PaperbackExtension.load(
-                source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), secrets(source), paperbackWebView::run,
+                source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), secrets, paperbackWebView::run,
             )
             PaperbackSource(source, extension, http)
         }
@@ -682,7 +688,10 @@ class Sources(
         return merge(load(source).details(OnlineSeries(origin.series, book.title)), book)
     }
 
-    /** One answer at a time goes into a book. Two answers with the same new chapter add it one time. */
+    /**
+     * One change of the chapters of a book runs at a time: an answer of the source, or a move to another source. Two
+     * answers with the same new chapter add it one time.
+     */
     private val merging = Mutex()
 
     /** Puts the new chapters of an answer of the source into the book. It gives the number of new chapters. */
@@ -713,7 +722,9 @@ class Sources(
      * the same number in the new source. The chapters of the old source leave the device. The caller stops the
      * downloads of the book first.
      */
-    suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) {
+    suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) { merging.withLock { replaceChapters(book, to, details) } }
+
+    private fun replaceChapters(book: Book, to: InstalledSource, details: OnlineDetails): Book {
         // A move to a source with no chapters loses the place of the user.
         if (details.chapters.isEmpty()) throw IOException("The book has no chapters.")
         val folder = model.folder(book)
@@ -736,7 +747,7 @@ class Sources(
                 )
             }
         }
-        model.library.value.books.first { it.id == book.id }
+        return model.library.value.books.first { it.id == book.id }
     }
 
     /** The result of a check for new chapters: the new chapters, the titles of the books whose source did not answer, and each book with new chapters. */

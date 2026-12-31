@@ -6,8 +6,11 @@ import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import java.io.IOException
 import java.util.Collections
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -113,21 +116,54 @@ class DownloadsTest : ModelTest() {
     }
 
     @Test fun theProgressOfAChapterComesInOrder() {
-        val page = ByteArray(64).also { byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A).copyInto(it) }
+        val image = ByteArray(64).also { byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A).copyInto(it) }
+        val told = Collections.synchronizedList(mutableListOf<Int>())
+        val firstStarted = CountDownLatch(1)
+        val firstEnds = CountDownLatch(1)
+        val secondCame = CountDownLatch(1)
         val source = object : FakeSource("c") {
-            override suspend fun image(image: RemoteImage): Response = Response.Builder().request(Request.Builder().url("http://127.0.0.1:9/p").build())
-                .protocol(Protocol.HTTP_1_1).code(200).message("OK").body(page.toResponseBody()).build().also { withContext(Dispatchers.IO) { Thread.sleep(20) } }
+            override suspend fun image(image: RemoteImage): Response {
+                // The first number goes to the notification while the next pages come. The last page comes after a second number.
+                when (image.item) {
+                    "p2" -> firstStarted.await(10, TimeUnit.SECONDS)
+                    "p8" -> { firstEnds.countDown(); secondCame.await(10, TimeUnit.SECONDS) }
+                }
+                return response()
+            }
+
+            private fun response() = Response.Builder().request(Request.Builder().url("http://127.0.0.1:9/p").build())
+                .protocol(Protocol.HTTP_1_1).code(200).message("OK").body(image.toResponseBody()).build()
         }
         val made = install(source)
         source.onContent = { ChapterContent.Pages((1..8).map { RemoteImage(made.id, "p$it", "p$it") }) }
         val book = addSeries(made, 1)
         container.downloads.downloadChapters(book)
-        val told = Collections.synchronizedList(mutableListOf<Int>())
-        // The notification takes a longer time for the first pages.
-        main { container.downloads.run { _, done, _ -> withContext(Dispatchers.IO) { Thread.sleep(maxOf(0L, 200L - done * 40)) }; told += done } }
-        pause(300)
+        main {
+            container.downloads.run { _, done, _ ->
+                if (done == 1) withContext(Dispatchers.IO) { firstStarted.countDown(); firstEnds.await(10, TimeUnit.SECONDS) }
+                told += done
+                if (told.size == 2) secondCame.countDown()
+            }
+        }
         assertEquals(setOf(0), container.downloads.downloaded(book))
+        // The numbers between them can stay out, because the notification shows only the newest one.
+        assertEquals(listOf(1, 7), told.take(2))
         assertEquals(told.sorted(), told)
-        assertEquals(true, told.size > 1)
+    }
+
+    @Test fun theFileHasTheNewestQueueWhenChangesComeAtTheSameTime() {
+        val rounds = List(50) { List(8) { UUID.randomUUID() } }
+        val stays = UUID.randomUUID()
+        container.downloads.enqueue((rounds.flatten() + stays).map { DownloadQueue.Job(it, 0) })
+        rounds.forEachIndexed { number, books ->
+            val start = CountDownLatch(1)
+            val threads = books.map { book -> thread { start.await(); container.downloads.cancel(book) } }
+            start.countDown()
+            threads.forEach { it.join() }
+            val left = (rounds.drop(number + 1).flatten() + stays).map { DownloadQueue.Job(it, 0) }
+            assertEquals(left, container.downloads.state.value.queue.jobs)
+            // The next start of the app reads the file.
+            assertEquals(left, Downloads(container.app, container.model, container.sources, container.model.root).state.value.queue.jobs)
+        }
     }
 }
