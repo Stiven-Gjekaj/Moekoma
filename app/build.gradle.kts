@@ -58,6 +58,13 @@ android {
     }
 }
 
+// The unit tests run on the JVM of the computer, so they get the build of QuickJS with its libraries.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("io.github.dokar3:quickjs-kt")).using(module(libs.quickjs.kt.jvm.get().toString()))
+    }
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(project(":mihon"))
