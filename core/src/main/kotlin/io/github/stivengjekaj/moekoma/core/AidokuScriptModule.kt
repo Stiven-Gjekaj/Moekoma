@@ -60,9 +60,8 @@ internal fun AidokuHost.installScript(define: Define) {
     }
     define("js", "webview_load", listOf(i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        val request = item(a[1].toInt()) as? AidokuHost.Request ?: return@define result(-5)
-        val url = request.url ?: return@define result(-5)
-        view.load(HttpRequest(url, request.method, request.headers.toMap(), request.body))
+        val request = (item(a[1].toInt()) as? AidokuHost.Request)?.toHttp() ?: return@define result(-5)
+        view.load(request)
         result(0)
     }
     define("js", "webview_load_html", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->

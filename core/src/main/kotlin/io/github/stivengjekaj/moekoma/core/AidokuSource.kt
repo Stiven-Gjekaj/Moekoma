@@ -305,8 +305,7 @@ class AidokuSource private constructor(
         val contextArgument: Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
         val rid = PostcardReader(call("get_image_request", urlBytes, contextArgument)).signed().toInt()
         try {
-            val request = item(rid) as? AidokuHost.Request ?: return null
-            return HttpRequest(request.url ?: return null, request.method, request.headers.toMap(), request.body)
+            return (item(rid) as? AidokuHost.Request)?.toHttp()
         } finally {
             destroy(rid)
         }

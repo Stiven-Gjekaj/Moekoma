@@ -183,6 +183,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         /** The time limit that the source gave, in milliseconds. With none, the network of the app has its own limit. */
         var timeout: Long? = null
         var response: HttpResponse? = null
+
+        /** The request for the network, or null when it has no URL. */
+        fun toHttp(): HttpRequest? = url?.let { HttpRequest(it, method, headers.toMap(), body) }
     }
 
     /** An image of the canvas module. An image from the network keeps its bytes, because a source can decrypt them. */
@@ -429,9 +432,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
     private suspend fun send(request: Request): Int {
         // A request that fails does not keep the answer of an older send.
         request.response = null
-        val url = request.url ?: return -4
+        val http = request.toHttp() ?: return -4
         val response = withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {
-            runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
+            runCatching { fetcher(http) }.getOrNull()
         } ?: return -10
         request.response = response
         return 0
