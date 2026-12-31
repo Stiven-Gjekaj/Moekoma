@@ -299,11 +299,13 @@ class AidokuSource private constructor(
     /** A cover or a page with the referer of the site, which many sites ask for. */
     fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to it.trimEnd('/') + "/") }.orEmpty())
 
+    /** The context of a page as an argument of an export, or -1 when the page has none. */
+    private fun argument(context: Map<String, String>?): Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
+
     /** The request of an image of the source, with `get_image_request` when the source has it. The caller is on the thread of the source. */
     private fun AidokuHost.imageRequest(url: String, context: Map<String, String>?): HttpRequest? {
         val urlBytes = PostcardWriter.write { string(url) }
-        val contextArgument: Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
-        val rid = PostcardReader(call("get_image_request", urlBytes, contextArgument)).signed().toInt()
+        val rid = PostcardReader(call("get_image_request", urlBytes, argument(context))).signed().toInt()
         try {
             return (item(rid) as? AidokuHost.Request)?.toHttp()
         } finally {
@@ -381,8 +383,7 @@ class AidokuSource private constructor(
                     Aidoku.writeMap(request.headers, this)
                     signed(rid)
                 }
-                val context: Any = page.context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
-                val drawn = runCatching { PostcardReader(call("process_page_image", answer, context)).signed().toInt() }.getOrNull() ?: return@run response
+                val drawn = runCatching { PostcardReader(call("process_page_image", answer, argument(page.context))).signed().toInt() }.getOrNull() ?: return@run response
                 try {
                     val png = (item(drawn) as? AidokuHost.Picture)?.fileData
                     if (png == null || platform?.decode(png) == null) response else HttpResponse(200, request.url, mapOf("content-type" to "image/png"), png)
