@@ -58,7 +58,7 @@ data class Novel(
         val source = online.associateBy { stableId(it.id) }
         val indices = mutableMapOf<String, Int>()
         old.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(stableId(it), index) } }
-        val known = online.mapNotNull { indices[stableId(it.id)] }
+        val known = online.distinctBy { stableId(it.id) }.mapNotNull { indices[stableId(it.id)] }
         // When the source changed its order, a place between two old chapters means nothing. The new chapters go to the end.
         val ordered = known.zipWithNext().all { (a, b) -> a <= b }
 
