@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.data
 
+import androidx.work.WorkManager
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
@@ -93,5 +94,15 @@ class DownloadsTest : ModelTest() {
         assertEquals(true, DownloadQueue.Job(book.id, 2) in container.downloads.state.value.failed)
         container.downloads.moveChapters(book.id, listOf(0, 1, 3, 4))
         assertEquals(true, DownloadQueue.Job(book.id, 3) in container.downloads.state.value.failed)
+    }
+
+    @Test fun aChapterThatComesWhileAWorkerRunsGetsAWorkerAfterIt() {
+        val book = addSeries(install(FakeSource("n", novels = true)), 2)
+        container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 0)))
+        // The tests share the work of Android.
+        fun workers() = WorkManager.getInstance(container.app).getWorkInfosForUniqueWork(Downloads.WORK).get().size
+        val before = workers()
+        container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 1)))
+        assertEquals(before + 1, workers())
     }
 }

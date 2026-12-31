@@ -93,11 +93,14 @@ class Downloads(private val context: Context, private val model: AppModel, priva
         start()
     }
 
-    /** Starts the worker, which runs the queue. A worker that runs already goes on. */
+    /**
+     * Starts the worker, which runs the queue. A worker that runs already goes on, and the new one comes after it. The
+     * running one can be at its end already, and then it does not see the new chapters.
+     */
     fun start() {
         if (state.value.queue.jobs.isEmpty()) return
         WorkManager.getInstance(context).enqueueUniqueWork(
-            WORK, ExistingWorkPolicy.KEEP,
+            WORK, ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<DownloadWorker>().setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build(),
         )
     }
@@ -277,6 +280,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result {
         val downloads = (applicationContext as MoekomaApp).container.downloads
+        // The worker before this one can have done all of the queue.
+        if (downloads.state.value.queue.jobs.isEmpty()) return Result.success()
         runCatching { setForeground(getForegroundInfo()) }
         downloads.run { title, done, total -> runCatching { setForeground(info(title, done, total)) } }
         return Result.success()
