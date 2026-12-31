@@ -130,4 +130,36 @@ class JsRuntimeTest {
         assertEquals("A", JsRuntime.decode(byteArrayOf(0xFE.toByte(), 0xFF.toByte(), 0, 0x41), "utf-16be"))
         runtime.close()
     }
+
+    @Test fun runsAnIntervalUntilTheSourceClearsIt() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        val answer = runtime.invoke(String.serializer(), """
+            () => new Promise((resolve) => {
+              let ticks = 0;
+              const id = setInterval(() => {
+                ticks += 1;
+                if (ticks === 3) { clearInterval(id); setTimeout(() => resolve('ticks: ' + ticks), 100); }
+              }, 10);
+            })
+        """)
+        assertEquals("ticks: 3", answer)
+        runtime.close()
+    }
+
+    @Test fun anIntervalGoesOnAfterAnError() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        val answer = runtime.invoke(String.serializer(), """
+            () => new Promise((resolve) => {
+              let ticks = 0;
+              const id = setInterval(() => {
+                ticks += 1;
+                if (ticks === 1) throw new Error('first');
+                clearInterval(id);
+                resolve('ticks: ' + ticks);
+              }, 10);
+            })
+        """)
+        assertEquals("ticks: 2", answer)
+        runtime.close()
+    }
 }

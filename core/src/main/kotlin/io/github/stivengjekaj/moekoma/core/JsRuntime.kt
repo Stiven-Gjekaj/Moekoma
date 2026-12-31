@@ -216,7 +216,7 @@ private val SHIM = """
         (e) => __fetchDone(id, String((e && e.message) || e)));
     },
     decode(bytes, label) { return __kt_decode(signed(bytes), label); },
-    timer(id, ms) { __kt_sleep(ms).then(() => __timerFire(id)); },
+    timer(id, ms) { __kt_sleep(ms).then(() => { try { __timerFire(id); } catch (e) { __kt_log(String(e)); } }); },
     log(message) { __kt_log(String(message)); },
   };
 })();
