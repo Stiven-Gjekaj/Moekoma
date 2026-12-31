@@ -26,6 +26,7 @@
  "%d-%d of %d": "%1$d-%2$d / %3$d",
  "1 book moved.": "1 冊を移しました。",
  "1 chapter": "1 話",
+ "1 chapter is not on the device, so the search does not read it.": "1 話は端末にないため、検索の対象になりません。",
  "1 chapter on the device": "端末に 1 話",
  "1 new chapter": "新しい話 1 件",
  "A Suwayomi server, for Mihon extensions": "Mihon の拡張機能のための Suwayomi サーバー",

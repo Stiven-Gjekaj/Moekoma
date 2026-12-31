@@ -355,7 +355,11 @@ fun NovelReaderScreen(
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }, modifier = Modifier.fillMaxWidth(),
                 )
                 if (found.missing > 0) {
-                    Text("${found.missing} chapters are not on the device, so the search does not read them.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    Text(
+                        if (found.missing == 1) "1 chapter is not on the device, so the search does not read it."
+                        else "${found.missing} chapters are not on the device, so the search does not read them.",
+                        style = MaterialTheme.typography.bodySmall, color = palette.textSecondary,
+                    )
                 }
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     items(found.results) { result ->
