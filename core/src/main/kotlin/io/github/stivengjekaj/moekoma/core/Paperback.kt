@@ -56,23 +56,43 @@ object PaperbackIndex {
     }
 }
 
-/** The state of one extension, as JSON text for each key. It stays in a file next to the code of the extension. */
-class PaperbackState(private val file: File?) {
+/**
+ * The state of one extension, as JSON text for each key. It stays in a file next to the code of the extension. The
+ * secure state stays in the secrets of the device.
+ */
+class PaperbackState(private val file: File?, secrets: SourceSecrets? = null) {
+    /** The secure values in the file are from an older version. They stay only until the secrets have them. */
     @Serializable
     private data class Stored(val plain: Map<String, String> = emptyMap(), val secure: Map<String, String> = emptyMap())
 
     private var stored: Stored = file?.takeIf { it.isFile }?.let { runCatching { Json.decodeFromString(Stored.serializer(), it.readText()) }.getOrNull() } ?: Stored()
+    private val secure = SecretValues(secrets, stored.secure)
 
-    @Synchronized fun get(key: String, secure: Boolean): String? = if (secure) stored.secure[key] else stored.plain[key]
+    init {
+        writeLeft()
+    }
+
+    @Synchronized fun get(key: String, secure: Boolean): String? = if (secure) this.secure[key] else stored.plain[key]
 
     @Synchronized fun set(key: String, value: String?, secure: Boolean) {
-        fun Map<String, String>.with() = if (value == null) this - key else this + (key to value)
-        stored = if (secure) stored.copy(secure = stored.secure.with()) else stored.copy(plain = stored.plain.with())
-        write()
+        if (secure) {
+            this.secure[key] = value
+            writeLeft()
+        } else {
+            stored = stored.copy(plain = if (value == null) stored.plain - key else stored.plain + (key to value))
+            write()
+        }
     }
 
     @Synchronized fun reset() {
         stored = stored.copy(plain = emptyMap())
+        write()
+    }
+
+    /** Keeps in the file only the secure values that the secrets do not have. */
+    private fun writeLeft() {
+        if (secure.left == stored.secure) return
+        stored = stored.copy(secure = secure.left)
         write()
     }
 
@@ -135,11 +155,12 @@ class PaperbackExtension private constructor(
          * JSON of the answer. With no web view, the call fails, and the other functions work.
          */
         suspend fun load(
-            info: SourceInfo, code: String, stateFile: File?, userAgent: String, fetcher: Fetcher, webView: (suspend (String) -> String)? = null,
+            info: SourceInfo, code: String, stateFile: File?, userAgent: String, fetcher: Fetcher, secrets: SourceSecrets? = null,
+            webView: (suspend (String) -> String)? = null,
         ): PaperbackExtension {
             val runtime = JsRuntime.create(fetcher)
             try {
-                natives(runtime, PaperbackState(stateFile), userAgent)
+                natives(runtime, PaperbackState(stateFile, secrets), userAgent)
                 runtime.defineAsync("webView") { input -> webView?.invoke(input) ?: throw JsException("Moekoma has no web view here.") }
                 runtime.evaluate(JsRuntime.resource("paperback.js"), "paperback.js")
                 runtime.evaluate(code, "${info.id}/index.js")

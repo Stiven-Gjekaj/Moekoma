@@ -28,6 +28,7 @@ import io.github.stivengjekaj.moekoma.core.SourceLanguages
 import io.github.stivengjekaj.moekoma.core.SuwayomiServer
 import io.github.stivengjekaj.moekoma.core.SuwayomiSource
 import io.github.stivengjekaj.moekoma.core.SourceLink
+import io.github.stivengjekaj.moekoma.core.SourceSecrets
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -319,7 +320,10 @@ class Sources(
         val others = installed.filter { it.id != source.id }.map { it.info }
         when (kind(source)) {
             SourceKind.Kotatsu -> kotatsu.uninstall(source.info, others)
-            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.remove(source)
+            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> {
+                code.remove(source)
+                model.secrets.setSecret(secretName(source), null)
+            }
             SourceKind.Mihon, null -> mihon.uninstall(source.info, others)
             else -> {}
         }
@@ -347,6 +351,14 @@ class Sources(
         return load(source)
     }
 
+    /** The name of the entry of a source in the key store, for its secret values. */
+    private fun secretName(source: InstalledSource) = "source." + source.id
+
+    private fun secrets(source: InstalledSource): SourceSecrets {
+        val name = secretName(source)
+        return SourceSecrets({ model.secrets.secret(name) }, { model.secrets.setSecret(name, it) })
+    }
+
     private suspend fun make(source: InstalledSource): OnlineSource = when (kind(source)) {
         SourceKind.Mihon -> mihon.load(source)
         SourceKind.Kotatsu -> kotatsu.load(source)
@@ -366,7 +378,7 @@ class Sources(
             val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
             val extension = PaperbackExtension.load(
-                source.info, file.readText(), code.settings(source), BrowserChecks.userAgent(context), networkFetcher(), paperbackWebView::run,
+                source.info, file.readText(), code.settings(source), BrowserChecks.userAgent(context), networkFetcher(), secrets(source), paperbackWebView::run,
             )
             PaperbackSource(source, extension, http)
         }

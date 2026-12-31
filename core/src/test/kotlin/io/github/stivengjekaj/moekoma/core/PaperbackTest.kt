@@ -361,4 +361,36 @@ class PaperbackTest {
             source.close()
         }
     }
+
+    @Test fun keepsTheSecureStateInTheSecretsOfTheDevice() {
+        val file = File(temporaryFolder(), "state.json")
+        val box = SecretBox()
+        val state = PaperbackState(file, box.secrets)
+        state.set("name", "\"Mina\"", secure = false)
+        state.set("token", "\"my-secret\"", secure = true)
+        assertTrue("Mina" in file.readText() && "my-secret" !in file.readText())
+        val next = PaperbackState(file, box.secrets)
+        assertEquals("\"my-secret\"", next.get("token", secure = true))
+        assertEquals(null, next.get("token", secure = false))
+        next.set("token", null, secure = true)
+        assertEquals("An extension with no secure value keeps no entry.", null, box.value)
+    }
+
+    @Test fun movesTheSecureStateOfAnOlderVersion() {
+        val file = File(temporaryFolder(), "state.json")
+        file.writeText("""{"plain":{"name":"1"},"secure":{"token":"\"my-secret\"","other":"2"}}""")
+        // The device refuses the secret, so the only copy stays in the file.
+        val kept = PaperbackState(file, SecretBox(works = false).secrets)
+        assertEquals("\"my-secret\"", kept.get("token", secure = true))
+        kept.set("other", null, secure = true)
+        kept.set("new", "3", secure = true)
+        assertTrue(file.readText(), "my-secret" in file.readText() && "other" !in file.readText() && "new" !in file.readText())
+
+        val box = SecretBox()
+        val moved = PaperbackState(file, box.secrets)
+        assertEquals("\"my-secret\"", moved.get("token", secure = true))
+        assertEquals("1", moved.get("name", secure = false))
+        assertFalse("my-secret" in file.readText())
+        assertEquals("\"my-secret\"", PaperbackState(file, box.secrets).get("token", secure = true))
+    }
 }
