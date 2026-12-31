@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The sources of the lists, and the books that come from them. */
@@ -85,5 +86,23 @@ class SourcesTest : ModelTest() {
         val info = FakeSource("quiet").info.copy(code = "$base/code.js")
         main { container.sources.install(info, link) }
         assertEquals("code", SourceCode(container.model.root).file(InstalledSource(link.id, info)).readText())
+    }
+
+    @Test fun aChapterWithNoTextLeavesNoFileAndDownloadsTheNextTime() {
+        val source = FakeSource("n", novels = true)
+        val book = addSeries(install(source), 1)
+        for (empty in listOf("", "<div> &nbsp;</div>")) {
+            source.onContent = { ChapterContent.Html(empty) }
+            assertEquals("The chapter has no text.", main { runCatching { container.sources.chapterFile(book, 0) } }.exceptionOrNull()?.message)
+        }
+        source.onContent = { ChapterContent.Html("<p>Dawn</p>") }
+        assertTrue("Dawn" in main { container.sources.chapterFile(book, 0) }.readText())
+    }
+
+    @Test fun aChapterWithOnlyAnImageOpens() {
+        val source = FakeSource("n", novels = true)
+        val book = addSeries(install(source), 1)
+        source.onContent = { ChapterContent.Html("<img src=\"https://a.test/1.jpg\">") }
+        assertTrue(main { container.sources.chapterFile(book, 0) }.isFile)
     }
 }

@@ -54,6 +54,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import org.jsoup.Jsoup
 
 /** The install of the sources of the lists: the sources that installed, of all of them. */
 data class SourceSetup(val done: Int, val total: Int)
@@ -578,6 +579,9 @@ class Sources(
         val source = installed(book) ?: throw IOException("The source of this book is not installed. Add its list again in Settings, Sources.")
         val content = load(source).content(OnlineChapter(remote, chapter.title.orEmpty()), OnlineSeries(origin.series, book.title))
         val html = (content as? ChapterContent.Html)?.html ?: throw IOException("The source gave images for this chapter, not text.")
+        // A chapter that did not load must not stay on the device as an empty one.
+        val shown = Jsoup.parseBodyFragment(html)
+        if (shown.text().isBlank() && shown.selectFirst("img, image, svg, video, audio, iframe") == null) throw IOException("The chapter has no text.")
         val heading = chapter.title?.let { "<h2>${Xhtml.escape(it)}</h2>\n" }.orEmpty()
         val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>${Xhtml.escape(chapter.title.orEmpty())}</title></head><body>\n$heading$html\n</body></html>"
         // The user can remove the downloads while the source answers. Then no file comes back.
