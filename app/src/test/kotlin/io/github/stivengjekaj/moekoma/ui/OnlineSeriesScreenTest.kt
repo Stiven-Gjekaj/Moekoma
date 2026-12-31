@@ -1,14 +1,21 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.chapters
+import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
 import io.github.stivengjekaj.moekoma.core.SearchHit
 import io.github.stivengjekaj.moekoma.data.BrowserChecks
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,5 +53,37 @@ class OnlineSeriesScreenTest : ScreenTest() {
     @Test fun aTitleOfASourceThatIsNotInstalledSaysSo() {
         show { OnlineSeriesScreen(container, route("gone"), {}, {}) }
         waitFor("the fault") { has("is not installed") }
+    }
+
+    private fun place(book: Book): String? {
+        val now = container.model.library.value.book(book.id)!!
+        return container.model.novel(now)!!.chapters[now.page].remote
+    }
+
+    @Test fun aTapOnAChapterThatTheBookDoesNotHaveOpensThatChapter() {
+        val source = FakeSource("a")
+        val made = install(source)
+        source.onDetails = { OnlineDetails(it, chapters = chapters("c0", "c1", "c2", "c3")) }
+        var read: UUID? = null
+        show { OnlineSeriesScreen(container, route(made.id), { read = it }, {}) }
+        waitFor("the chapters") { has("4 chapters") }
+        // The book comes after the answer, and with fewer chapters.
+        val book = runBlocking { container.sources.add(OnlineDetails(series, chapters = chapters("c1", "c2", "c3")), made, true) }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Chapter 0").onFirst().performClick()
+        waitFor("the reader") { read != null }
+        assertEquals("c0", place(book))
+    }
+
+    @Test fun theBookOfATitleGetsItsNewChaptersFromOneQuestion() {
+        val source = FakeSource("a")
+        val made = install(source)
+        val calls = AtomicInteger()
+        source.onDetails = { calls.incrementAndGet(); OnlineDetails(it, chapters = chapters("c1", "c2")) }
+        val book = runBlocking { container.sources.add(OnlineDetails(series, chapters = chapters("c1")), made, true) }
+        show { OnlineSeriesScreen(container, route(made.id), {}, {}) }
+        waitFor("the new chapter") { container.model.library.value.book(book.id)!!.pageCount == 2 }
+        rest(500)
+        assertEquals(1, calls.get())
     }
 }

@@ -492,11 +492,21 @@ class Sources(
     var onNewChapters: (Book, Int) -> Unit = { _, _ -> }
 
     /** Asks the source for new chapters of a book. It gives the number of new chapters. */
-    suspend fun refresh(book: Book): Int = withContext(Dispatchers.IO) {
-        val source = installed(book) ?: return@withContext 0
-        val origin = book.origin ?: return@withContext 0
-        val details = load(source).details(OnlineSeries(origin.series, book.title))
-        if (!comesFrom(book, origin)) return@withContext 0
+    suspend fun refresh(book: Book): Int {
+        val source = installed(book) ?: return 0
+        val origin = book.origin ?: return 0
+        return merge(load(source).details(OnlineSeries(origin.series, book.title)), book)
+    }
+
+    /** One answer at a time goes into a book. Two answers with the same new chapter add it one time. */
+    private val merging = Mutex()
+
+    /** Puts the new chapters of an answer of the source into the book. It gives the number of new chapters. */
+    suspend fun merge(details: OnlineDetails, book: Book): Int = withContext(Dispatchers.IO) { merging.withLock { addChapters(details, book) } }
+
+    private fun addChapters(details: OnlineDetails, book: Book): Int {
+        val origin = book.origin ?: return 0
+        if (!comesFrom(book, origin)) return 0
         val folder = model.folder(book)
         val (novel, added) = Novel.load(folder).merge(details.chapters)
         if (added > 0) {
@@ -507,7 +517,7 @@ class Sources(
             model.change { library -> library.record((first until novel.chapters.size).map { it to novel.chapters[it].title }, book.id) }
             model.library.value.book(book.id)?.let { onNewChapters(it, first) }
         }
-        added
+        return added
     }
 
     /**

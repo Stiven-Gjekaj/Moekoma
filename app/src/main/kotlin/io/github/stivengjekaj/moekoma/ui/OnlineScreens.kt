@@ -7,6 +7,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.Manifest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -222,6 +223,14 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     // keep the processor from the chosen source.
     val gate = remember { Semaphore(4) }
 
+    suspend fun merge(details: OnlineDetails, book: Book) {
+        try {
+            sources.merge(details, book)
+        } catch (e: IOException) {
+            // The chapters of the book on the device cannot be read. The page still shows the ones of the source.
+        }
+    }
+
     suspend fun ask(asked: List<SearchHit>) = coroutineScope {
         asked.map { hit ->
             async {
@@ -231,7 +240,10 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                     return@async
                 }
                 try {
-                    answers[hit.source] = gate.withPermit { sources.load(source).details(hit.series) }
+                    val details = gate.withPermit { sources.load(source).details(hit.series) }
+                    answers[hit.source] = details
+                    // The book of the title gets the new chapters of the same answer.
+                    bookOf(hit)?.let { merge(details, it) }
                 } catch (e: CancellationException) {
                     // The page went away, or it asks again after a browser check. The cancel is no fault of the source.
                     throw e
@@ -272,9 +284,6 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
             }
         }
     }
-    // A book of the chosen source gets its new chapters.
-    LaunchedEffect(chosen) { book?.let { runCatching { sources.refresh(it) } } }
-
     suspend fun add(details: OnlineDetails, listed: Boolean): Book? {
         val source = installed ?: return null
         adding = true
@@ -288,20 +297,27 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
         }
     }
 
-    /** The place of a chapter of the source in the book, which has all of them in order. */
-    fun position(book: Book, details: OnlineDetails, index: Int): Int =
-        container.model.novel(book)?.chapters?.indexOfFirst { it.remote == details.chapters[index].id }?.takeIf { it >= 0 } ?: index
+    /** The place of a chapter of the source in the book, or null when the book does not have the chapter. */
+    fun position(book: Book, details: OnlineDetails, index: Int): Int? =
+        container.model.novel(book)?.chapters?.indexOfFirst { it.remote == details.chapters[index].id }?.takeIf { it >= 0 }
+
+    /** The place of a chapter in the book. A book that does not have the chapter yet gets the chapters of the page first. */
+    suspend fun place(book: Book, details: OnlineDetails, index: Int): Int? {
+        position(book, details, index)?.let { return it }
+        merge(details, book)
+        return position(book, details, index) ?: null.also { container.model.fault.value = "The chapters of this book cannot be read. Import the book again." }
+    }
 
     fun open(index: Int, details: OnlineDetails) = scope.launch {
         val added = add(details, listed = book?.listed ?: false) ?: return@launch
-        val at = position(added, details, index)
+        val at = place(added, details, index) ?: return@launch
         container.model.update(added.id) { it.read(chapter = at, position = 0.0) }
         onRead(added.id)
     }
 
     fun markRead(upTo: Int, details: OnlineDetails) = scope.launch {
         val added = add(details, listed = book?.listed ?: false) ?: return@launch
-        val at = position(added, details, upTo)
+        val at = place(added, details, upTo) ?: return@launch
         container.model.update(added.id) { if (at + 1 < it.pageCount) it.read(chapter = at + 1, position = 0.0) else it.read(chapter = at, position = 1.0) }
     }
 
@@ -444,7 +460,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                             }
                         }
                     }
-                    val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || position(book, details, index) < book.page) }
+                    val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || (position(book, details, index) ?: index) < book.page) }
                     val isCurrent = { index: Int -> book != null && book.lastRead != null && book.page == index }
                     if (shownVolumes != null) {
                         val order = if (newestFirst) shownVolumes.reversed() else shownVolumes
