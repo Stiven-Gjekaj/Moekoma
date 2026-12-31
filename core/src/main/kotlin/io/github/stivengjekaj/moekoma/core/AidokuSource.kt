@@ -142,7 +142,10 @@ class AidokuSource private constructor(
 ) : AutoCloseable {
     /** The full data of each series and chapter that the source gave, because a source can need more than the key. */
     private val known = HashMap<String, Aidoku.Manga>()
-    private val chapters = HashMap<String, Aidoku.Chapter>()
+    private val chapters = HashMap<ChapterKey, Aidoku.Chapter>()
+
+    /** Two series can have a chapter with the same key. */
+    private data class ChapterKey(val series: String, val chapter: String)
 
     companion object {
         /** Loads the source from its .aix [file]. The values of its settings stay in [settings]. */
@@ -270,7 +273,8 @@ class AidokuSource private constructor(
         val list = manga.chapters.orEmpty().reversed()
         synchronized(known) {
             known[manga.key] = manga.copy(chapters = null)
-            list.forEach { chapters[it.key] = it }
+            // A source can change the key of a series. The app then asks with the old key or with the new one.
+            for (id in setOf(series.id, manga.key)) list.forEach { chapters[ChapterKey(id, it.key)] = it }
         }
         val authors = manga.authors.orEmpty()
         val people = authors + manga.artists.orEmpty().filter { it !in authors }
@@ -306,9 +310,10 @@ class AidokuSource private constructor(
     }
 
     suspend fun content(chapter: OnlineChapter, series: OnlineSeries): AidokuContent {
-        if (synchronized(known) { chapters[chapter.id] } == null) details(series)
+        val key = ChapterKey(series.id, chapter.id)
+        if (synchronized(known) { chapters[key] } == null) details(series)
         val mangaBytes = PostcardWriter.write { manga(series).write(this) }
-        val chapterBytes = PostcardWriter.write { (synchronized(known) { chapters[chapter.id] } ?: Aidoku.Chapter(chapter.id, chapter.title)).write(this) }
+        val chapterBytes = PostcardWriter.write { (synchronized(known) { chapters[key] } ?: Aidoku.Chapter(chapter.id, chapter.title)).write(this) }
         val hasImageRequest = "get_image_request" in host.exports
         val processes = "process_page_image" in host.exports
         val prepared: List<Any> = host.run {

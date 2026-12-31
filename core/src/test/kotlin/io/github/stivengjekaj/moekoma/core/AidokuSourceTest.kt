@@ -147,4 +147,45 @@ class AidokuSourceTest {
         assertTrue("The search with a filter gives titles.", page.items.isNotEmpty())
         source.close()
     }
+
+    /**
+     * A source of two series, "a" and "b", that both have a chapter "1". The chapter of a series has its name as the
+     * title, and the text of a chapter tells which one the source got. [answer] is the key that the series "a" gives.
+     */
+    private suspend fun twoSeries(answer: String = "a") = AidokuModule.load("""
+        (import "std" "buffer_len" (func ${'$'}len (param i32) (result i32)))
+        (import "std" "read_buffer" (func ${'$'}read (param i32 i32 i32) (result i32)))
+        (memory (export "memory") 1)
+        ${AidokuModule.result(4096, AidokuModule.manga(answer, Aidoku.Chapter("1", "A")))}
+        ${AidokuModule.result(5120, AidokuModule.manga("b", Aidoku.Chapter("1", "B")))}
+        ${AidokuModule.result(6144, AidokuModule.pages(AidokuModule.text("The text of a.")))}
+        ${AidokuModule.result(7168, AidokuModule.pages(AidokuModule.text("The text of b.")))}
+        ;; The byte 1 of a series is the first letter of its key.
+        (func (export "get_manga_update") (param ${'$'}manga i32) (param i32 i32) (result i32)
+          (drop (call ${'$'}read (local.get ${'$'}manga) (i32.const 512) (call ${'$'}len (local.get ${'$'}manga))))
+          (if (result i32) (i32.eq (i32.load8_u (i32.const 513)) (i32.const 98)) (then (i32.const 5120)) (else (i32.const 4096))))
+        ;; The byte 4 of a chapter is the first letter of its title.
+        (func (export "get_page_list") (param i32) (param ${'$'}chapter i32) (result i32)
+          (drop (call ${'$'}read (local.get ${'$'}chapter) (i32.const 1024) (call ${'$'}len (local.get ${'$'}chapter))))
+          (if (result i32) (i32.eq (i32.load8_u (i32.const 1028)) (i32.const 65)) (then (i32.const 6144)) (else (i32.const 7168))))
+    """)
+
+    @Test fun opensTheChapterOfItsSeriesWhenTwoSeriesHaveTheSameKey() = runBlocking {
+        val source = twoSeries()
+        val a = source.details(OnlineSeries("a", "A"))
+        val b = source.details(OnlineSeries("b", "B"))
+        assertEquals(AidokuContent.Html("<p>The text of a.</p>"), source.content(a.chapters[0], a.series))
+        assertEquals(AidokuContent.Html("<p>The text of b.</p>"), source.content(b.chapters[0], b.series))
+        source.close()
+    }
+
+    @Test fun findsTheChapterOfASeriesThatChangedItsKey() = runBlocking {
+        val source = twoSeries(answer = "c")
+        val old = OnlineSeries("a", "A")
+        val details = source.details(old)
+        assertEquals("c", details.series.id)
+        assertEquals(AidokuContent.Html("<p>The text of a.</p>"), source.content(details.chapters[0], old))
+        assertEquals(AidokuContent.Html("<p>The text of a.</p>"), source.content(details.chapters[0], details.series))
+        source.close()
+    }
 }
