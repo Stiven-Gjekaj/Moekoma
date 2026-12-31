@@ -359,13 +359,10 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
     }
 
     deleting?.let { book ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete ${book.title}?") },
-            text = { Text("The book and its progress leave the library. A file that you imported stays where it is.") },
-            confirmButton = { TextButton(onClick = { downloads.cancel(book.id); model.delete(book); deleting = null }) { Text("Delete", color = palette.danger) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-        )
+        ConfirmDialog(
+            "Delete ${book.title}?", "The book and its progress leave the library. A file that you imported stays where it is.",
+            "Delete", onDismiss = { deleting = null },
+        ) { downloads.cancel(book.id); model.delete(book) }
     }
 }
 

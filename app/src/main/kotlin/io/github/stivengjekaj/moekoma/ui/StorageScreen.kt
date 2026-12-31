@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,17 +92,9 @@ fun StorageScreen(container: AppContainer, onBack: () -> Unit) {
     }
 
     if (clearing) {
-        AlertDialog(
-            onDismissRequest = { clearing = false },
-            title = { Text("Remove all downloads?") },
-            text = { Text("The books stay in your library. Their chapters download again when you read them.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    books.forEach { container.downloads.cancel(it.id); container.downloads.remove(it) }
-                    clearing = false
-                }) { Text("Remove all", color = palette.danger) }
-            },
-            dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
-        )
+        ConfirmDialog(
+            "Remove all downloads?", "The books stay in your library. Their chapters download again when you read them.",
+            "Remove all", onDismiss = { clearing = false },
+        ) { books.forEach { container.downloads.cancel(it.id); container.downloads.remove(it) } }
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,13 +95,9 @@ fun HistoryScreen(model: AppModel, onRead: (Book) -> Unit, onBack: () -> Unit) {
     }
 
     if (clearing) {
-        AlertDialog(
-            onDismissRequest = { clearing = false },
-            title = { Text("Remove all the history?") },
-            text = { Text("Your books and the place in each book stay.") },
-            confirmButton = { TextButton(onClick = { model.change { it.copy(history = emptyList()) }; clearing = false }) { Text("Remove all", color = palette.danger) } },
-            dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
-        )
+        ConfirmDialog("Remove all the history?", "Your books and the place in each book stay.", "Remove all", onDismiss = { clearing = false }) {
+            model.change { it.copy(history = emptyList()) }
+        }
     }
 }
 

@@ -355,13 +355,10 @@ private fun SettingsRoot(container: AppContainer, newer: String?, open: (Setting
     }
 
     if (startingOver) {
-        AlertDialog(
-            onDismissRequest = { startingOver = false },
-            title = { Text("Start a new library?") },
-            text = { Text("The new library is empty. The copy of the old file stays.") },
-            confirmButton = { TextButton(onClick = { startingOver = false; container.model.startNewLibrary() }) { Text("Start a new library", color = palette.danger) } },
-            dismissButton = { TextButton(onClick = { startingOver = false }) { Text("Cancel") } },
-        )
+        ConfirmDialog(
+            "Start a new library?", "The new library is empty. The copy of the old file stays.",
+            "Start a new library", onDismiss = { startingOver = false },
+        ) { container.model.startNewLibrary() }
     }
 }
 
