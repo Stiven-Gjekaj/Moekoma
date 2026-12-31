@@ -117,7 +117,6 @@ class LocalScreensTest : ScreenTest() {
 
     /** Only the native graphics measure the width of a text. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-
     @Test
     fun theCardOfContinueReadingGrowsWithTheText() {
         add(Book(title = "The long evening of the tea house at the sea", format = BookFormat.Comic, fileName = "f", pageCount = 20, page = 2, lastRead = Instant.now()))
@@ -190,5 +189,11 @@ class LocalScreensTest : ScreenTest() {
         val book = readingNovel()
         show { TrackSheet(container, book.id) {} }
         assertTrue(rule.onAllNodes(hasScrollAction() and hasAnyDescendant(hasText("Track"))).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun theWidgetDrawsAgainWhenABookGetsANewChapter() {
+        val book = Book(title = "Tea", format = BookFormat.Novel, fileName = "f", pageCount = 5, page = 2, lastRead = Instant.now())
+        assertNotEquals(ContinueReadingWidget.shown(Library(books = listOf(book))), ContinueReadingWidget.shown(Library(books = listOf(book.copy(pageCount = 6)))))
     }
 }
