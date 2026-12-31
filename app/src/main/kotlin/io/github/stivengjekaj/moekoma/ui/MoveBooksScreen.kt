@@ -61,7 +61,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
     var moved by remember { mutableStateOf<Int?>(null) }
     // The online books of the library, the read list first.
     val books = library.books.filter { it.origin != null }
-        .sortedWith(compareBy<Book> { if (it.listed) 0 else 1 }.thenComparator { a, b -> NaturalOrder.compare(a.title, b.title) })
+        .sortedWith(compareBy<Book> { if (it.listed) 0 else 1 }.thenComparator { a, b -> NaturalOrder.titles.compare(a.title, b.title) })
     val installed = library.installed.firstOrNull { it.id == target }
     val usable = books.mapNotNull { book -> matches?.get(book.id)?.takeIf { it.second }?.first?.let { book to it } }
 
@@ -144,7 +144,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                 Box {
                     LinkRow(installed?.info?.name ?: "Choose a source") { targetMenu = true }
                     DropdownMenu(expanded = targetMenu, onDismissRequest = { targetMenu = false }) {
-                        library.installed.sortedWith { a, b -> NaturalOrder.compare(a.info.name, b.info.name) }.forEach { source ->
+                        library.installed.sortedWith { a, b -> NaturalOrder.titles.compare(a.info.name, b.info.name) }.forEach { source ->
                             DropdownMenuItem(text = { Text(source.info.name) }, onClick = { target = source.id; clearMatches(); targetMenu = false })
                         }
                     }

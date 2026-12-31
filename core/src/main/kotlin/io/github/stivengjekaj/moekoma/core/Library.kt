@@ -204,7 +204,7 @@ data class Library(
         return when (order) {
             ReadListOrder.Added -> list
             ReadListOrder.LastRead -> list.sortedByDescending { it.lastRead ?: Instant.MIN }
-            ReadListOrder.Title -> list.sortedWith { a, b -> NaturalOrder.compare(a.title, b.title) }
+            ReadListOrder.Title -> list.sortedWith { a, b -> NaturalOrder.titles.compare(a.title, b.title) }
             // The books that the user did not finish come first, the least read first.
             ReadListOrder.Unread -> list.sortedBy { if (it.finished) 2.0 else it.progress }
         }

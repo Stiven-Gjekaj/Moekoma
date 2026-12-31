@@ -10,15 +10,25 @@ import java.text.Normalizer
  */
 object NaturalOrder : Comparator<String> {
     override fun compare(a: String, b: String): Int {
-        val left = a.replace(extension, "").split('/').filter { it.isNotEmpty() }
-        val right = b.replace(extension, "").split('/').filter { it.isNotEmpty() }
+        val result = compareParts(a.replace(extension, ""), b.replace(extension, ""))
+        // Two names that differ only in case or in the extension keep one order each time.
+        return if (result != 0) result else a.compareTo(b)
+    }
+
+    /** The order of titles. The text after a dot in a title is not an extension. */
+    val titles = Comparator<String> { a, b ->
+        val result = compareParts(a, b)
+        if (result != 0) result else a.compareTo(b)
+    }
+
+    private fun compareParts(a: String, b: String): Int {
+        val left = a.split('/').filter { it.isNotEmpty() }
+        val right = b.split('/').filter { it.isNotEmpty() }
         for (i in 0 until minOf(left.size, right.size)) {
             val result = comparePart(left[i], right[i])
             if (result != 0) return result
         }
-        if (left.size != right.size) return left.size.compareTo(right.size)
-        // Two names that differ only in case or in the extension keep one order each time.
-        return a.compareTo(b)
+        return left.size.compareTo(right.size)
     }
 
     private val extension = Regex("""\.[A-Za-z][A-Za-z0-9]*$""")
