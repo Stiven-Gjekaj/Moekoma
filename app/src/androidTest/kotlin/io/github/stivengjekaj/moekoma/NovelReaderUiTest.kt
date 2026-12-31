@@ -334,4 +334,11 @@ class NovelReaderUiTest {
         val first = before.filter { it.isDigit() }.toInt()
         assertEquals("The first paragraph on the screen", first.toDouble(), js(top).filter { it.isDigit() }.toDouble(), 6.0)
     }
+
+    @Test fun anOpenedNovelIsReadBeforeItsTextLoads() {
+        val book = novel(null, position = 0.6)
+        show(book) { delay(60_000) }
+        compose.waitUntil(5_000) { now(book).lastRead != null }
+        assertEquals(0.6, now(book).position, 0.001)
+    }
 }

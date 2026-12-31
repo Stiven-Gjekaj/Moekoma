@@ -177,7 +177,11 @@ fun NovelReaderScreen(
 
     LaunchedEffect(bookId) {
         novel = withContext(Dispatchers.IO) { model.novel(book) }
-        novel?.let { chapter = chapter.coerceIn(0, maxOf(it.chapters.size - 1, 0)) }
+        novel?.takeIf { it.chapters.isNotEmpty() }?.let { opened ->
+            chapter = chapter.coerceIn(opened.chapters.indices)
+            // To open a book is to read it, as in the reader of comics.
+            model.update(bookId) { it.read(chapter = chapter, position = place) }
+        }
         loaded = true
     }
 
