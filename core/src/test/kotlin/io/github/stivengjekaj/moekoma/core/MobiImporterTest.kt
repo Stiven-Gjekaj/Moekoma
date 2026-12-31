@@ -181,4 +181,9 @@ class MobiImporterTest {
         assertEquals(listOf("Chapter 1", "Chapter 2"), chapters("Chapter 1\nOne.\nChapter 2\nTwo.\n").map { it.take(9) })
         assertTrue("<h1>Title</h1>" in chapters("<h1>Title</h1><p>x</p>")[0])
     }
+
+    @Test fun readsTheNameOfTheBookInItsEncoding() {
+        val name = "Café".toByteArray(Charsets.ISO_8859_1)
+        assertEquals("Café", importFile("a.mobi", book("<p>x</p>".toByteArray(), fields = mapOf(28 to 1252L), name = name)).first.title)
+    }
 }

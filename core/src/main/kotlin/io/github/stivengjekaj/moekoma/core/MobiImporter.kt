@@ -486,7 +486,7 @@ class MobiHeader(record: ByteArray) {
             val nameOffset = field(84)
             val nameSize = field(88)
             if (nameOffset != null && nameSize != null && nameOffset >= 0 && nameSize >= 0 && nameOffset + nameSize <= record.size) {
-                fullName = String(record, nameOffset, nameSize, Charsets.UTF_8).nonEmpty()
+                fullName = MobiImporter.decodeText(record.copyOfRange(nameOffset, nameOffset + nameSize), encoding).nonEmpty()
             }
             firstImage = field(108)
             if (length >= 0xE4 && 16 + 0xE4 <= record.size) extraFlags = record.u16(0xF2)
