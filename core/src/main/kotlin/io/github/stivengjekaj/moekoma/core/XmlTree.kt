@@ -40,7 +40,10 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
         return found
     }
 
-    /** The text of this element and of all elements below it, in the order of the document, with the spaces made one. */
+    /**
+     * The text of this element and of all elements below it, in the order of the document, with the spaces made one.
+     * The reading of a word in <ruby> is not in it.
+     */
     val allText: String
         get() = buildString { addText(this) }.onOneLine()
 
@@ -50,6 +53,7 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
                 text.append(part)
                 continue
             }
+            if (part.name in readingNames) continue
             // An element such as a paragraph or a line break is apart from the text around it.
             val space = if (part.name in inlineNames) "" else " "
             text.append(space)
@@ -62,9 +66,12 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
         /** The elements of XHTML and FB2 that mark words in a line. The text goes on through them with no space. */
         private val inlineNames = setOf(
             "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "emphasis", "font", "i", "ins",
-            "kbd", "mark", "q", "ruby", "s", "samp", "small", "span", "strike", "strikethrough", "strong", "style", "sub", "sup",
+            "kbd", "mark", "q", "rb", "ruby", "s", "samp", "small", "span", "strike", "strikethrough", "strong", "style", "sub", "sup",
             "time", "tt", "u", "var", "wbr",
         )
+
+        /** The reading above a word of Japanese or Chinese, and the brackets around it. It is a note and not a part of the line. */
+        private val readingNames = setOf("rt", "rtc", "rp")
 
         /**
          * Parses a document. A document of XHTML can use the entities of HTML, such as &nbsp;, which XML does not know.

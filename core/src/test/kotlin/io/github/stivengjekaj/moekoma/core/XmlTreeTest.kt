@@ -52,4 +52,11 @@ class XmlTreeTest {
     @Test fun aPlaceForALineBreakDoesNotCutAWord() {
         assertEquals("Donaudampfschiff", XmlElement.parse("<a>Donau<wbr/>dampf<wbr/>schiff</a>".toByteArray())!!.allText)
     }
+
+    @Test fun theReadingAboveAWordIsNotInTheText() {
+        for ((source, text) in listOf(
+            "<a><ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>の朝</a>" to "東京の朝",
+            "<a><ruby><rb>漢</rb><rp>(</rp><rt>かん</rt><rp>)</rp></ruby>字</a>" to "漢字",
+        )) assertEquals(text, XmlElement.parse(source.toByteArray())!!.allText)
+    }
 }
