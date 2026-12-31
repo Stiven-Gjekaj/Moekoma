@@ -287,11 +287,9 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
                 is OptionValue.Sort, is OptionValue.Range -> return
             }
         }
-        runCatching {
-            server.query(Changed.serializer(), """
-                mutation (${'$'}input: UpdateSourcePreferenceInput!) { updateSourcePreference(input: ${'$'}input) { clientMutationId } }
-            """.trimIndent(), buildJsonObject { put("input", buildJsonObject { put("source", info.id); put("change", change) }) })
-        }
+        server.query(Changed.serializer(), """
+            mutation (${'$'}input: UpdateSourcePreferenceInput!) { updateSourcePreference(input: ${'$'}input) { clientMutationId } }
+        """.trimIndent(), buildJsonObject { put("input", buildJsonObject { put("source", info.id); put("change", change) }) })
     }
 
     // A series

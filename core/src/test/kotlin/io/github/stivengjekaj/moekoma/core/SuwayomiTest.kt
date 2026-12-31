@@ -132,4 +132,13 @@ class SuwayomiTest {
         val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.browse(1, "", mapOf("0" to OptionValue.Toggle(true))) } }
         assertEquals("The Suwayomi server answered: busy", error.message)
     }
+
+    @Test fun givesAFaultWhenTheServerRefusesASetting() {
+        val source = source(
+            "updateSourcePreference" to """{"errors":[{"message":"No"}]}""",
+            "preferences {" to """{"data":{"source":{"preferences":[{"__typename":"SwitchPreference","key":"a","title":"A","visible":true,"on":false,"onDefault":false}]}}}""",
+        )
+        val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.setSetting("0", OptionValue.Toggle(true)) } }
+        assertEquals("The Suwayomi server answered: No", error.message)
+    }
 }
