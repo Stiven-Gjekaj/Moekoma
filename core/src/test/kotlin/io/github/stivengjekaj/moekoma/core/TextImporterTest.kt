@@ -106,4 +106,30 @@ class TextImporterTest {
         val html = "<html><head><title>Tom &amp; Jerry\n  &#233;t&nbsp;caf&eacute; &unknown;</title></head><body>x</body></html>"
         assertEquals("Tom & Jerry ét café &unknown;", importFile("p.html", html.toByteArray()).first.title)
     }
+
+    /** The texts of the chapters of an FB2 with this body, and an image with the ID "i". */
+    private fun fb2(bodies: String): Pair<List<Novel.Chapter>, List<String>> {
+        val image = Base64.getEncoder().encodeToString(page(7))
+        val folder = importFile("b.fb2", """
+            <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+            <description><title-info><book-title>T</book-title></title-info></description>$bodies
+            <binary id="i" content-type="image/png">$image</binary></FictionBook>
+        """.trimIndent().toByteArray()).second
+        val chapters = Novel.load(folder).chapters
+        return chapters to chapters.map { File(folder, it.path).readText() }
+    }
+
+    @Test fun keepsAllTheTextOfASectionOfAnFb2() {
+        val (_, texts) = fb2("""<body><section><title><p>One</p></title>
+            <poem><title><p>The poem</p></title><stanza><v>A line</v></stanza><text-author>A poet</text-author></poem>
+            <p>In <image l:href="#i"/></p><p><image l:href="#i"/></p>
+            <table><tr><th>Head</th><td>Cell <image l:href="#i"/></td></tr></table>
+            <new-thing>Words of a new element</new-thing></section></body>""")
+        val text = texts.single()
+        for (part in listOf(
+            "<h3>The poem</h3>", "<p>A line</p>", "<p>A poet</p>", "<p>In</p><p><img src=\"images/0.png\" alt=\"\"/></p>",
+            "<table><tr><th>Head</th><td>Cell<p><img src=\"images/0.png\" alt=\"\"/></p></td></tr></table>", "<p>Words of a new element</p>",
+        )) assertTrue(part + "\n" + text, part in text)
+        assertTrue(text, "<p></p>" !in text)
+    }
 }

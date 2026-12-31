@@ -110,21 +110,38 @@ object Fb2Importer {
             return images[link.removePrefix("#")]
         }
 
-        fun render(element: XmlElement): String = when (element.name) {
-            "p", "v" -> "<p>${Xhtml.escape(element.allText)}</p>"
-            "subtitle" -> "<h3>${Xhtml.escape(element.allText)}</h3>"
-            "empty-line" -> "<br/>"
-            "image" -> href(element)?.let { "<p><img src=\"$it\" alt=\"\"/></p>" } ?: ""
-            "poem", "stanza", "cite", "epigraph" -> "<blockquote>" + element.children.joinToString("\n") { render(it) } + "</blockquote>"
-            "title", "section" -> ""
-            else -> element.children.joinToString("\n") { render(it) }
+        fun picture(element: XmlElement): String = href(element)?.let { "<p><img src=\"$it\" alt=\"\"/></p>" } ?: ""
+
+        fun pictures(element: XmlElement): String = element.descendants("image").joinToString("") { picture(it) }
+
+        /** The text of the element in a tag, then the images that are in the text. */
+        fun block(tag: String, element: XmlElement): String {
+            val text = element.allText
+            val pictures = pictures(element)
+            return (if (text.isEmpty() && pictures.isNotEmpty()) "" else "<$tag>${Xhtml.escape(text)}</$tag>") + pictures
         }
+
+        fun render(element: XmlElement): String = when (val name = element.name) {
+            "subtitle", "title" -> block("h3", element)
+            "empty-line" -> "<br/>"
+            "image" -> picture(element)
+            "poem", "stanza", "cite", "epigraph" -> "<blockquote>" + element.children.joinToString("\n") { render(it) } + "</blockquote>"
+            "table", "tr" -> "<$name>" + element.children.joinToString("") { render(it) } + "</$name>"
+            "td", "th" -> "<$name>${Xhtml.escape(element.allText)}${pictures(element)}</$name>"
+            "p", "v", "text-author" -> block("p", element)
+            // An element that the importer does not know keeps its text.
+            else -> if (element.text.isBlank()) element.children.joinToString("\n") { render(it) } else block("p", element)
+        }
+
+        /** The parts of a section or a body that are not its title and not its sections. */
+        fun content(element: XmlElement): String =
+            element.children.filter { it.name != "section" && it.name != "title" }.joinToString("\n") { render(it) }
 
         // Each section with text is a chapter. A section that only holds sections gives its title to the first of them.
         val chapters = mutableListOf<Pair<String?, String>>()
         fun walk(section: XmlElement, inherited: String?) {
             val own = section.child("title")?.allText.nonEmpty()
-            val body = section.children.filter { it.name != "section" }.joinToString("\n") { render(it) }
+            val body = content(section)
             val subsections = section.children("section")
             val joined = listOfNotNull(inherited, own).joinToString(": ").nonEmpty()
             if (body.isNotBlank() || subsections.isEmpty()) {
