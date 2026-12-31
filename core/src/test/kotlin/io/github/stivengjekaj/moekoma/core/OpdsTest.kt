@@ -175,4 +175,11 @@ class OpdsTest {
         assertEquals("https://x.test/s?q=sea", Opds.searchUrl("https://x.test/s?q={searchTerms}{&page}", "sea"))
         assertEquals("https://x.test/s?query=sea", Opds.searchUrl("https://x.test/s{?title}{&query}", "sea"))
     }
+
+    @Test fun opensTheFeedOfAnEntryAndNotTheEntry() {
+        val xml = """<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><title>T</title><id>1</id>
+            <link rel="self" type="application/atom+xml;type=entry" href="/self"/>
+            <link rel="subsection" type="application/atom+xml;profile=opds-catalog" href="/sub"/></entry></feed>"""
+        assertEquals("https://x.test/sub", Opds.parse(xml.toByteArray(), "https://x.test/opds").navigation.single().url)
+    }
 }

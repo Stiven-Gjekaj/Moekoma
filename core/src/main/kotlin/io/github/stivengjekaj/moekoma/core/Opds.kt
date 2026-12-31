@@ -228,6 +228,8 @@ object Opds {
                             absolute(item["href"]!!, base), (item["count"] ?: item["pse:count"])?.toIntOrNull() ?: 0,
                             (item["lastRead"] ?: item["pse:lastRead"])?.toIntOrNull(),
                         )
+                    // A link of the entry to itself is not the feed that the entry opens.
+                    rel == "self" -> Unit
                     "application/atom+xml" in type || "opds-catalog" in type -> link = link ?: resolve(item["href"], base)
                 }
             }
