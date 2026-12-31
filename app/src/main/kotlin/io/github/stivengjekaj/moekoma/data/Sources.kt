@@ -242,17 +242,23 @@ class Sources(
         if (failed.isNotEmpty()) model.fault.value = "Moekoma could not read " + failed.joinToString(", ") + "."
     }
 
+    /** Reads a list away from the main thread, because a list can have thousands of sources. */
+    private suspend fun read(link: SourceLink, parse: (ByteArray) -> List<SourceInfo>): List<SourceInfo> {
+        val data = model.fetch(link.url, link)
+        return withContext(Dispatchers.Default) { parse(data) }
+    }
+
     /** The sources in a list of the source list. A list can name one source two times. */
     suspend fun sources(link: SourceLink): List<SourceInfo> = when (link.kind) {
         SourceKind.Mihon -> {
             val store = store(link)
             model.learn(link.id, null, store.name)
-            MihonRepo.sourceInfos(store)
+            withContext(Dispatchers.Default) { MihonRepo.sourceInfos(store) }
         }
-        SourceKind.LnReader -> LnReaderIndex.parse(model.fetch(link.url, link))
+        SourceKind.LnReader -> read(link) { LnReaderIndex.parse(it) }
         SourceKind.Suwayomi -> server(link).sources()
-        SourceKind.Aidoku -> AidokuIndex.parse(model.fetch(link.url, link), link.url)
-        SourceKind.Paperback -> PaperbackIndex.parse(model.fetch(link.url, link), link.url)
+        SourceKind.Aidoku -> read(link) { AidokuIndex.parse(it, link.url) }
+        SourceKind.Paperback -> read(link) { PaperbackIndex.parse(it, link.url) }
         SourceKind.Kotatsu -> {
             val jar = kotatsu.jar(link.url) { url -> model.fetch(url, null) }
             // The list has no name, so it takes the name of the owner of the repository, such as "Gekkoushi".
