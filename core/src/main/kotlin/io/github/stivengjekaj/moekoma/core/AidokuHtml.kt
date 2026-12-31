@@ -48,23 +48,23 @@ internal fun AidokuHost.installHtml(define: Define) {
     val i32 = ValType.I32
     fun one(name: String, body: (Int) -> Int) = define("html", name, listOf(i32), listOf(i32)) { a -> result(body(a[0].toInt())) }
     fun withString(name: String, body: (Int, String) -> Int) =
-        define("html", name, listOf(i32, i32, i32), listOf(i32)) { a -> result(body(a[0].toInt(), string(a[1].toInt(), a[2].toInt()))) }
+        define("html", name, listOf(i32, i32, i32), listOf(i32)) { a -> result(body(a[0].toInt(), string(a, 1))) }
     fun change(name: String, body: (Element, String) -> Unit) = withString(name) { rid, value ->
         val element = element(rid) ?: return@withString -6
         if (runCatching { body(element, value) }.isSuccess) 0 else -6
     }
 
     define("html", "parse", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-        val document = runCatching { Jsoup.parse(string(a[0].toInt(), a[1].toInt()), string(a[2].toInt(), a[3].toInt())) }.getOrNull()
+        val document = runCatching { Jsoup.parse(string(a, 0), string(a, 2)) }.getOrNull()
         result(if (document == null) -3 else add(document))
     }
     define("html", "parse_fragment", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-        val document = runCatching { Jsoup.parseBodyFragment(string(a[0].toInt(), a[1].toInt()), string(a[2].toInt(), a[3].toInt())) }.getOrNull()
+        val document = runCatching { Jsoup.parseBodyFragment(string(a, 0), string(a, 2)) }.getOrNull()
         result(if (document == null) -3 else add(document))
     }
-    define("html", "escape", listOf(i32, i32), listOf(i32)) { a -> result(addString(Entities.escape(string(a[0].toInt(), a[1].toInt())))) }
+    define("html", "escape", listOf(i32, i32), listOf(i32)) { a -> result(addString(Entities.escape(string(a, 0)))) }
     define("html", "unescape", listOf(i32, i32), listOf(i32)) { a ->
-        val raw = string(a[0].toInt(), a[1].toInt())
+        val raw = string(a, 0)
         result(addString(runCatching { Entities.unescape(raw) }.getOrDefault(raw)))
     }
 
@@ -157,7 +157,7 @@ internal fun AidokuHost.installHtml(define: Define) {
     change("remove_attr") { element, value -> element.removeAttr(value) }
     define("html", "set_attr", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
         val element = element(a[0].toInt()) ?: return@define result(-6)
-        val done = runCatching { element.attr(string(a[1].toInt(), a[2].toInt()), string(a[3].toInt(), a[4].toInt())) }.isSuccess
+        val done = runCatching { element.attr(string(a, 1), string(a, 3)) }.isSuccess
         result(if (done) 0 else -6)
     }
     one("remove") { rid ->

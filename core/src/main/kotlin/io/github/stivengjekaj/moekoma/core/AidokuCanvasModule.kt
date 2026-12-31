@@ -82,7 +82,7 @@ internal fun AidokuHost.installCanvas(define: Define) {
     define("canvas", "draw_text", listOf(i32, i32, i32, f32, f32, f32, i32, f32, f32, f32, f32), listOf(i32)) { a ->
         val canvas = canvas(a[0]) ?: return@define result(-1)
         val font = (item(a[6].toInt()) as? Font)?.value
-        canvas.text(string(a[1].toInt(), a[2].toInt()), float(a[3]), font, float(a[4]), float(a[5]), color(a, 7))
+        canvas.text(string(a, 1), float(a[3]), font, float(a[4]), float(a[5]), color(a, 7))
         result(0)
     }
     define("canvas", "get_image", listOf(i32), listOf(i32)) { a ->
@@ -91,13 +91,13 @@ internal fun AidokuHost.installCanvas(define: Define) {
         result(add(AidokuHost.Picture(null, image, platform)))
     }
     define("canvas", "new_font", listOf(i32, i32), listOf(i32)) { a ->
-        result(platform?.font(string(a[0].toInt(), a[1].toInt()))?.let { add(Font(it)) } ?: -11)
+        result(platform?.font(string(a, 0))?.let { add(Font(it)) } ?: -11)
     }
     define("canvas", "system_font", listOf(i32), listOf(i32)) { a ->
         result(platform?.systemFont(a[0].toInt().coerceIn(0, 8))?.let { add(Font(it)) } ?: -11)
     }
     define("canvas", "load_font", listOf(i32, i32), listOf(i32)) { a ->
-        val request = AidokuHost.Request().apply { url = string(a[0].toInt(), a[1].toInt()) }
+        val request = AidokuHost.Request().apply { url = string(a, 0) }
         if (send(listOf(request))[0] != 0) return@define result(-11)
         val body = request.response?.body ?: return@define result(-11)
         result(platform?.loadFont(body)?.let { add(Font(it)) } ?: -11)

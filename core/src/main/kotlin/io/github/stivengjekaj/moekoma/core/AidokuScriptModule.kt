@@ -42,21 +42,21 @@ internal fun AidokuHost.installScript(define: Define) {
     define("js", "context_create", emptyList(), listOf(i32)) { result(runCatching { add(AidokuScript.create()) }.getOrDefault(-1)) }
     define("js", "context_eval", listOf(i32, i32, i32), listOf(i32)) { a ->
         val script = script(a[0]) ?: return@define result(-2)
-        result(script.evaluate(string(a[1].toInt(), a[2].toInt()), async = false)?.let(::addString) ?: -1)
+        result(script.evaluate(string(a, 1), async = false)?.let(::addString) ?: -1)
     }
     define("js", "context_eval_async", listOf(i32, i32, i32), listOf(i32)) { a ->
         val script = script(a[0]) ?: return@define result(-2)
-        result(script.evaluate(string(a[1].toInt(), a[2].toInt()), async = true)?.let(::addString) ?: -1)
+        result(script.evaluate(string(a, 1), async = true)?.let(::addString) ?: -1)
     }
     define("js", "context_get", listOf(i32, i32, i32), listOf(i32)) { a ->
         val script = script(a[0]) ?: return@define result(-2)
-        result(script.global(string(a[1].toInt(), a[2].toInt()))?.let(::addString) ?: -1)
+        result(script.global(string(a, 1))?.let(::addString) ?: -1)
     }
 
     define("js", "webview_create", emptyList(), listOf(i32)) { result(platform?.webView()?.let(::add) ?: -1) }
     define("js", "webview_set_rule_list", listOf(i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        result(if (view.setRuleList(string(a[1].toInt(), a[2].toInt()))) 0 else -6)
+        result(if (view.setRuleList(string(a, 1))) 0 else -6)
     }
     define("js", "webview_load", listOf(i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
@@ -67,8 +67,8 @@ internal fun AidokuHost.installScript(define: Define) {
     }
     define("js", "webview_load_html", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        val base = if (a[4].toInt() > 0) string(a[3].toInt(), a[4].toInt()) else null
-        view.loadHtml(string(a[1].toInt(), a[2].toInt()), base)
+        val base = if (a[4].toInt() > 0) string(a, 3) else null
+        view.loadHtml(string(a, 1), base)
         result(0)
     }
     define("js", "webview_wait_for_load", listOf(i32), listOf(i32)) { a ->
@@ -77,15 +77,15 @@ internal fun AidokuHost.installScript(define: Define) {
     }
     define("js", "webview_eval", listOf(i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        result(view.evaluate(string(a[1].toInt(), a[2].toInt()), async = false)?.let(::addString) ?: -1)
+        result(view.evaluate(string(a, 1), async = false)?.let(::addString) ?: -1)
     }
     define("js", "webview_eval_async", listOf(i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        result(view.evaluate(string(a[1].toInt(), a[2].toInt()), async = true)?.let(::addString) ?: -1)
+        result(view.evaluate(string(a, 1), async = true)?.let(::addString) ?: -1)
     }
     define("js", "webview_add_user_script", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        view.addUserScript(string(a[1].toInt(), a[2].toInt()), atEnd = a[3].toInt() != 0, mainFrameOnly = a[4].toInt() != 0)
+        view.addUserScript(string(a, 1), atEnd = a[3].toInt() != 0, mainFrameOnly = a[4].toInt() != 0)
         result(0)
     }
     define("js", "webview_get_cookies", listOf(i32), listOf(i32)) { a ->
@@ -108,9 +108,9 @@ internal fun AidokuHost.installScript(define: Define) {
         // A name length of 0xFFFFFFFF means all cookies.
         val all = a[2].toInt() == -1
         view.deleteCookies(
-            name = if (all) null else string(a[1].toInt(), a[2].toInt()),
-            value = if (all || a[4].toInt() <= 0) null else string(a[3].toInt(), a[4].toInt()),
-            domain = if (all || a[6].toInt() <= 0) null else string(a[5].toInt(), a[6].toInt()),
+            name = if (all) null else string(a, 1),
+            value = if (all || a[4].toInt() <= 0) null else string(a, 3),
+            domain = if (all || a[6].toInt() <= 0) null else string(a, 5),
         )
         result(0)
     }

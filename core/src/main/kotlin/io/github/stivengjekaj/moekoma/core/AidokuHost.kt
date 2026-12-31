@@ -326,6 +326,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     fun string(pointer: Int, count: Int): String = String(read(pointer, count), Charsets.UTF_8)
 
+    /** The text whose pointer and length are two arguments of an import, the pointer at [at]. */
+    internal fun string(a: LongArray, at: Int): String = string(a[at].toInt(), a[at + 1].toInt())
+
     fun write(data: ByteArray, pointer: Int): Boolean {
         if (pointer < 0 || pointer.toLong() + data.size > byteCount()) return false
         memory!!.write(pointer, data)
@@ -440,7 +443,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         val i32 = ValType.I32
         // env
         define("env", "abort", emptyList(), emptyList()) { printed += "abort"; null }
-        define("env", "print", listOf(i32, i32), emptyList()) { a -> printed += string(a[0].toInt(), a[1].toInt()); null }
+        define("env", "print", listOf(i32, i32), emptyList()) { a -> printed += string(a, 0); null }
         define("env", "sleep", listOf(i32), emptyList()) { a -> waiting { delay(a[0].toInt().coerceIn(0, 10) * 1000L) }; null }
         define("env", "send_partial_result", listOf(i32), emptyList()) { null }
 
@@ -459,10 +462,10 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
             longArrayOf(-(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000).toLong())
         }
         define("std", "parse_date", List(8) { i32 }, listOf(ValType.F64)) { a ->
-            val text = string(a[0].toInt(), a[1].toInt())
-            val format = string(a[2].toInt(), a[3].toInt())
-            val locale = if (a[5].toInt() > 0) string(a[4].toInt(), a[5].toInt()) else ""
-            val zone = if (a[7].toInt() > 0) string(a[6].toInt(), a[7].toInt()) else "UTC"
+            val text = string(a, 0)
+            val format = string(a, 2)
+            val locale = if (a[5].toInt() > 0) string(a, 4) else ""
+            val zone = if (a[7].toInt() > 0) string(a, 6) else "UTC"
             val seconds = runCatching {
                 val formatter = SimpleDateFormat(format, if (locale.isEmpty()) Locale.US else Locale.forLanguageTag(locale.replace('_', '-')))
                 formatter.timeZone = if (zone == "current") TimeZone.getDefault() else TimeZone.getTimeZone(zone)
@@ -473,11 +476,11 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
         // defaults
         define("defaults", "get", listOf(i32, i32), listOf(i32)) { a ->
-            val value = defaults[string(a[0].toInt(), a[1].toInt())] ?: return@define result(-2)
+            val value = defaults[string(a, 0)] ?: return@define result(-2)
             result(add(value))
         }
         define("defaults", "set", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-            val key = string(a[0].toInt(), a[1].toInt())
+            val key = string(a, 0)
             defaults[key] = if (a[2].toInt() == 6) null else encodedBuffer(a[3].toInt())
             result(0)
         }
@@ -498,14 +501,14 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         }
         define("net", "set_url", listOf(i32, i32, i32), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
-            val text = string(a[1].toInt(), a[2].toInt())
+            val text = string(a, 1)
             if (!text.startsWith("http://") && !text.startsWith("https://")) return@define result(-4)
             request.url = text.replace(" ", "%20")
             result(0)
         }
         define("net", "set_header", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
-            request.headers[string(a[1].toInt(), a[2].toInt())] = string(a[3].toInt(), a[4].toInt())
+            request.headers[string(a, 1)] = string(a, 3)
             result(0)
         }
         define("net", "set_body", listOf(i32, i32, i32), listOf(i32)) { a ->
@@ -538,7 +541,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         define("net", "get_url", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.let { addString(it.url) } ?: -8) }
         define("net", "get_header", listOf(i32, i32, i32), listOf(i32)) { a ->
             val response = response(a[0]) ?: return@define result(-8)
-            val name = string(a[1].toInt(), a[2].toInt()).lowercase()
+            val name = string(a, 1).lowercase()
             val values = response.headers.filter { it.key.lowercase() == name }.values
             if (values.isEmpty()) result(-7) else result(addString(values.joinToString(", ")))
         }
