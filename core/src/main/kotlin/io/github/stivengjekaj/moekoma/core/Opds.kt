@@ -126,15 +126,20 @@ object Opds {
     /** The URL of a search, from a template with {searchTerms} (OPDS 1) or {?query} (OPDS 2). */
     fun searchUrl(template: String, query: String): String {
         val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-        var text = template.replace("{searchTerms}", encoded)
-        val at = text.indexOf("{?query}")
-        if (at >= 0) {
-            val joiner = if ('?' in text.substring(0, at)) "&" else "?"
-            text = text.substring(0, at) + joiner + "query=" + encoded + text.substring(at + "{?query}".length)
+        return FIELD.replace(template) { match ->
+            val field = match.value.drop(1).dropLast(1)
+            // "{?query,title}" is a list of parameters. The app fills in only the words of the search.
+            val name = field.drop(1).split(',').map { it.substringBefore('*').substringBefore(':') }.firstOrNull { it == "query" || it == "searchTerms" }
+            when {
+                field == "searchTerms" || field == "query" -> encoded
+                field.startsWith("?") || field.startsWith("&") -> {
+                    val before = FIELD.replace(template.substring(0, match.range.first), "")
+                    if (name == null) "" else (if ('?' in before) "&" else "?") + name + "=" + encoded
+                }
+                // The other parameters of a template, such as {startPage?}, are not used.
+                else -> ""
+            }
         }
-        text = text.replace("{query}", encoded)
-        // The other parameters of a template, such as {startPage?}, are not used.
-        return text.replace(Regex("\\{[^}]*\\}"), "")
     }
 
     /** The template of an OpenSearch description for Atom results. */

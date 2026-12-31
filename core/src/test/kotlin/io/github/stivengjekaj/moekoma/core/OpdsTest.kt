@@ -168,4 +168,11 @@ class OpdsTest {
             Triple("/p/{pageNumber}?w={maxWidth}", "https://x.test/opds/a", "https://x.test/p/{pageNumber}?w={maxWidth}"),
         )) assertEquals(link, Opds.absolute(href, base))
     }
+
+    @Test fun putsTheWordsIntoATemplateWithMoreFields() {
+        assertEquals("https://x.test/s?query=sea", Opds.searchUrl("https://x.test/s{?query,title,author}", "sea"))
+        assertEquals("https://x.test/s?a=1&query=sea", Opds.searchUrl("https://x.test/s?a=1{&page,query}", "sea"))
+        assertEquals("https://x.test/s?q=sea", Opds.searchUrl("https://x.test/s?q={searchTerms}{&page}", "sea"))
+        assertEquals("https://x.test/s?query=sea", Opds.searchUrl("https://x.test/s{?title}{&query}", "sea"))
+    }
 }
