@@ -171,7 +171,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     /** The milliseconds that a call has to end after the user left it. */
     internal var patience = 30_000L
-    private val instance: Instance
+    private var instance: Instance? = null
     val exports: Set<String>
     private val functions = HashMap<String, ExportFunction>()
 
@@ -275,26 +275,27 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     // Values and memory
 
-    private val memory: Memory get() = instance.memory()
+    /** Null when the module has no memory, and while the module starts. */
+    private val memory: Memory? get() = instance?.memory()
 
-    private fun byteCount(): Long = memory.pages().toLong() * Memory.PAGE_SIZE
+    private fun byteCount(): Long = (memory?.pages() ?: 0).toLong() * Memory.PAGE_SIZE
 
     fun read(pointer: Int, count: Int): ByteArray {
         if (count <= 0 || pointer < 0 || pointer.toLong() + count > byteCount()) return ByteArray(0)
-        return memory.readBytes(pointer, count)
+        return memory!!.readBytes(pointer, count)
     }
 
     fun string(pointer: Int, count: Int): String = String(read(pointer, count), Charsets.UTF_8)
 
     fun write(data: ByteArray, pointer: Int): Boolean {
         if (pointer < 0 || pointer.toLong() + data.size > byteCount()) return false
-        memory.write(pointer, data)
+        memory!!.write(pointer, data)
         return true
     }
 
     fun int32(pointer: Int): Int {
         if (pointer < 0 || pointer.toLong() + 4 > byteCount()) return 0
-        return memory.readInt(pointer)
+        return memory!!.readInt(pointer)
     }
 
     /** The payload of a buffer of the source: [length][capacity][postcard], where the length counts the 8 bytes of the head. */
@@ -324,7 +325,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     /** Calls an export with the arguments. The caller is on the thread of the source. */
     fun invoke(name: String, vararg arguments: Long): LongArray {
-        val function = functions.getOrPut(name) { if (name in exports) instance.export(name) else throw AidokuException.Missing(name) }
+        val function = functions.getOrPut(name) { if (name in exports) instance!!.export(name) else throw AidokuException.Missing(name) }
         printed.clear()
         return try {
             function.apply(*arguments) ?: LongArray(0)
@@ -484,7 +485,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
             val count = maxOf(a[1].toInt(), 0)
             if (pointer < 0 || pointer + count * 4L > byteCount()) return@define result(-11)
             val codes = send(List(count) { request(int32(pointer + it * 4).toLong()) })
-            codes.forEachIndexed { index, code -> memory.writeI32(pointer + index * 4, code) }
+            codes.forEachIndexed { index, code -> memory!!.writeI32(pointer + index * 4, code) }
             result(if (codes.any { it != 0 }) -10 else 0)
         }
         fun response(rid: Long) = request(rid)?.response

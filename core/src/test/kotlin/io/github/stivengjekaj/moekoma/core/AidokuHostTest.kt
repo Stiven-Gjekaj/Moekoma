@@ -196,4 +196,11 @@ class AidokuHostTest {
         assertEquals(0, withTimeout(5000) { host.run { invoke("go")[0].toInt() } })
         host.close()
     }
+
+    @Test fun runsAModuleWithNoMemory() = runBlocking {
+        val host = small("""(import "env" "print" (func ${'$'}print (param i32 i32))) (func (export "start") (call ${'$'}print (i32.const 0) (i32.const 4))) (func (export "go") (result i32) (i32.const 16))""")
+        host.run { start() }
+        assertEquals(0, host.run { call("go") }.size)
+        host.close()
+    }
 }
