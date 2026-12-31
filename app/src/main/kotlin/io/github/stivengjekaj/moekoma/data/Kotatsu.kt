@@ -111,6 +111,8 @@ class KotatsuHost(private val context: Context, private val http: OkHttpClient) 
         } catch (e: LinkageError) {
             throw IOException("The plugin did not start: ${e.message}. Moekoma runs plugins for Tsuki 1.0.5.")
         } catch (e: ReflectiveOperationException) {
+            // A server can send a page with the status 200. The next load downloads the file again.
+            remove(file)
             throw IOException("The file is not a plugin of the Kotatsu parsers.")
         }
     }
@@ -119,7 +121,12 @@ class KotatsuHost(private val context: Context, private val http: OkHttpClient) 
     fun uninstall(info: SourceInfo, others: List<SourceInfo>) {
         if (others.any { it.code == info.code }) return
         synchronized(plugins) { plugins.remove(info.code) }
-        jarFile(info.code).apply { setWritable(true); delete() }
+        remove(jarFile(info.code))
+    }
+
+    private fun remove(jar: File) {
+        jar.setWritable(true)
+        jar.delete()
     }
 
     suspend fun load(installed: InstalledSource): OnlineSource = withContext(Dispatchers.IO) {
