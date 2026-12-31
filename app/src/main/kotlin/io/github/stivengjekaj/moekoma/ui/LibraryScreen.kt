@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -158,7 +159,9 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
     var query by rememberSaveable { mutableStateOf("") }
     var filters by remember { mutableStateOf(emptySet<LibraryFilter>()) }
     var filterMenu by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf<UUID?>(null) }
+    // The category of the chip that the user tapped last, and no category after the user deletes it.
+    var chosenCategory by remember { mutableStateOf<UUID?>(null) }
+    val category = chosenCategory?.takeIf { id -> library.categories.any { it.id == id } }
     // The online books with a chapter on the device, for the filter "On the device".
     var onDevice by remember { mutableStateOf(emptySet<UUID>()) }
     val downloadState by downloads.state.collectAsState()
@@ -325,7 +328,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                         }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        CategoryChips(library.categories, category, { category = it }) { editingCategories = true }
+                        CategoryChips(library.categories, category, { chosenCategory = it }) { editingCategories = true }
                     }
                     if (readList.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -475,7 +478,8 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
             if (book.origin == null && model.canShare(book)) {
                 DropdownMenuItem(text = { Text("Share the file") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { open = false; model.share(book) })
             }
-            DropdownMenuItem(text = { Text("Track") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) }, onClick = { open = false; onTrack(book) })
+            // A tracker counts chapters, and a comic file or a PDF has pages.
+            if (book.format != BookFormat.Comic && book.format != BookFormat.Pdf) DropdownMenuItem(text = { Text("Track") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) }, onClick = { open = false; onTrack(book) })
             DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { open = false; onDelete(book) })
         }
     }
@@ -509,10 +513,13 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
 private fun ContinueCard(book: Book, model: AppModel) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(Corner)
+    // The card grows with the text. Its width stays in a narrow screen.
+    val scale = LocalDensity.current.fontScale
+    val height = 117.dp * maxOf(scale, 1f)
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
-            .height(141.dp)
+            .height(height + 24.dp)
             .clip(shape)
             .background(palette.surface)
             .border(palette.outlineWidth, palette.outline, shape)
@@ -520,7 +527,7 @@ private fun ContinueCard(book: Book, model: AppModel) {
             .semantics(mergeDescendants = true) {},
     ) {
         CoverView(model.cover(book), book.title, Modifier.width(78.dp))
-        Column(Modifier.width(150.dp).height(117.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.width(150.dp * scale.coerceIn(1f, 230f / 150f)).height(height), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             val unit = if (book.format == BookFormat.Comic || book.format == BookFormat.Pdf) "Page" else "Chapter"
             Text("$unit ${book.page + 1} of ${book.pageCount}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)

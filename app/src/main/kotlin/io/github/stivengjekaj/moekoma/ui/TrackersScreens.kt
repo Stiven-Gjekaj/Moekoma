@@ -161,7 +161,7 @@ fun TrackSheet(container: AppContainer, bookId: UUID, onDone: () -> Unit) {
     LaunchedEffect(kind) {
         if (kind in accounts) search()
     }
-    Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Track", style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TrackerKind.entries.forEach { option -> ChoiceChip(option.label, option == kind) { kind = option } }

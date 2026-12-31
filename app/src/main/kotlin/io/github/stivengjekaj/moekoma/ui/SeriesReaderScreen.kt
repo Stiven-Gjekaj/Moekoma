@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +28,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,8 +59,10 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     val library by container.model.library.collectAsState()
     val prefs by container.settings.preferences.collectAsState()
     val book = library.books.firstOrNull { it.id == bookId } ?: return
-    val novel = remember(bookId, book.pageCount) { container.model.novel(book) }
+    var novel by remember { mutableStateOf(container.model.novel(book)) }
     var chapter by remember { mutableIntStateOf(book.page.coerceIn(0, maxOf((novel?.chapters?.size ?: 1) - 1, 0))) }
+    // The number of the chapters that the user opened.
+    var opened by remember { mutableIntStateOf(0) }
     var pages by remember { mutableStateOf<List<Any>?>(null) }
     var start by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(0) }
@@ -67,8 +71,20 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     var attempt by remember { mutableIntStateOf(0) }
     val count = novel?.chapters?.size ?: 0
 
+    // A check for new chapters can put one before the open chapter, which then has a new place. The pages stay.
+    LaunchedEffect(book.pageCount) {
+        val old = novel ?: return@LaunchedEffect
+        if (old.chapters.size == book.pageCount) return@LaunchedEffect
+        val new = container.model.novel(book) ?: return@LaunchedEffect
+        chapter = new.place(chapter, old) ?: return@LaunchedEffect
+        novel = new
+    }
+
+    // The reader of pages takes Back when the pages show.
+    BackHandler(onBack = onClose)
+
     val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(chapter, attempt, passes) {
+    LaunchedEffect(opened, attempt, passes) {
         pages = null
         fault = null
         val item = novel?.chapters?.getOrNull(chapter)
@@ -86,11 +102,14 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
             }
             if (got.isEmpty()) throw IllegalStateException("The chapter has no pages.")
             // The book keeps the place in the chapter as a part from 0 to 1.
-            val place = if (chapter == book.page) book.position else 0.0
+            val now = container.model.library.value.book(bookId) ?: book
+            val place = if (chapter == now.page) now.position else 0.0
             start = (place * (got.size - 1)).roundToInt().coerceIn(0, got.size - 1)
             page = start
             pages = got
         } catch (e: Exception) {
+            // A load that stopped has no fault to show.
+            ensureActive()
             fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
         }
     }
@@ -99,6 +118,9 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
         if (to !in 0 until count) return
         container.model.update(bookId) { it.read(chapter = to, position = 0.0) }
         chapter = to
+        // The pages of the last chapter go at once. If not, they give their place to the new chapter.
+        pages = null
+        opened++
     }
 
     Box(Modifier.fillMaxSize().background(palette.background)) {
@@ -113,7 +135,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
                 }
             }
             shown == null -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
-            else -> key(chapter) {
+            else -> key(opened) {
                 val title = novel?.chapters?.getOrNull(chapter)?.title?.let { "${book.title} · $it" } ?: book.title
                 PageReader(
                     title, shown, start, library.mode(book), prefs,
@@ -141,8 +163,8 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
                 }
             }
         }
-        if (showChapters && novel != null) {
-            ChapterList(novel.chapters.map { it.title }, chapter, onPick = { go(it); showChapters = false }, onClose = { showChapters = false })
+        if (showChapters) {
+            ChapterList(novel?.chapters.orEmpty().map { it.title }, chapter, onPick = { go(it); showChapters = false }, onClose = { showChapters = false })
         }
     }
 }

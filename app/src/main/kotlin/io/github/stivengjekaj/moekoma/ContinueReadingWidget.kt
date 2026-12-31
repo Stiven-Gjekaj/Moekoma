@@ -11,9 +11,11 @@ import android.view.View
 import android.widget.RemoteViews
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookFormat
+import io.github.stivengjekaj.moekoma.core.Library
 import io.github.stivengjekaj.moekoma.data.ChapterChecks
 import io.github.stivengjekaj.moekoma.ui.Words
 import java.io.File
+import java.util.UUID
 
 /** The widget of the books that the user reads now, with their covers, as in Asabunko. A tap on a book opens it in the app. */
 class ContinueReadingWidget : AppWidgetProvider() {
@@ -54,6 +56,10 @@ class ContinueReadingWidget : AppWidgetProvider() {
             }
             manager.updateAppWidget(ids, views)
         }
+
+        /** The part of the library that the widget shows. */
+        fun shown(library: Library): List<Triple<UUID, String, String>> =
+            library.continueReading.take(3).map { Triple(it.id, it.title, placeText(it)) }
 
         /** "Page 3 of 20" or "Chapter 2 of 9". */
         fun placeText(book: Book): String {

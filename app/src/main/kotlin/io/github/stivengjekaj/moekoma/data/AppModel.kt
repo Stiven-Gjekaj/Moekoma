@@ -28,15 +28,21 @@ import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.core.SourceList
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,7 +66,7 @@ class AppModel(
     private val booksFolder = File(root, "Books")
     private val state = MutableStateFlow(Library())
     private val saving = Mutex()
-    private var saveJob: Job? = null
+    @Volatile private var saveJob: Job? = null
 
     val library: StateFlow<Library> = state.asStateFlow()
 
@@ -90,7 +96,7 @@ class AppModel(
             lockedState.value = true
             val copy = runCatching { LibraryStore.keepBroken(libraryFile) }.getOrNull()
             fault.value = "The library file cannot be read. Moekoma does not change it" + (copy?.let { ", and keeps a copy as ${it.name}" } ?: "") +
-                ". Start a new library in Settings."
+                ". Restore a backup, or start a new library in Settings."
         }
     }
 
@@ -101,23 +107,51 @@ class AppModel(
         Backup(library = library, chapters = chapters, writer = writer).encoded()
     }
 
+    private fun plan(backup: Backup) = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+
+    private fun removedBy(plan: Backup.Plan): List<Book> {
+        val kept = plan.library.books.map { it.id }.toSet()
+        return state.value.books.filter { it.id !in kept }
+    }
+
+    /** The books that a restore of the backup removes from the device, with their files. */
+    fun booksRemovedBy(backup: Backup): List<Book> = removedBy(plan(backup))
+
     /**
-     * Puts the backup in the place of the library, and writes the chapters of each online book that comes back. It gives
-     * the plan, with the titles of the books from files that are not on this device. A restore is the way out of a library
-     * file that did not load.
+     * Puts the backup in the place of the library, with the chapters of each online book that comes back. It gives the
+     * plan, with the titles of the books from files that are not on this device. A restore is the way out of a library file
+     * that did not load.
      */
     suspend fun restore(backup: Backup): Backup.Plan = withContext(Dispatchers.IO) {
-        val plan = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+        val plan = plan(backup)
+        val before = state.value
+        val removed = removedBy(plan)
         for ((id, novel) in plan.chapters) {
-            val folder = File(booksFolder, id.toString().uppercase())
-            File(folder, "chapters").mkdirs()
-            if (!File(folder, Novel.FILE_NAME).isFile) novel.save(folder)
+            val old = before.book(id)
+            putChapters(novel, File(booksFolder, id.toString().uppercase()), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
         }
         withContext(Dispatchers.Main) {
             lockedState.value = false
             change { plan.library }
         }
+        // The dialog of the restore named these books.
+        for (book in removed) folder(book).deleteRecursively()
         plan
+    }
+
+    /**
+     * Writes the chapters into the folder of a book, in the place of the chapters that are there. The file of a chapter
+     * stays only when the old chapters have the same chapter at the same path. With [sameSource] false, no file stays,
+     * because two sources can use the same ID for two chapters.
+     */
+    private fun putChapters(novel: Novel, folder: File, sameSource: Boolean) {
+        val files = File(folder, "chapters").apply { mkdirs() }
+        val old = if (sameSource) runCatching { Novel.load(folder) }.getOrNull()?.chapters.orEmpty() else emptyList()
+        val remotes = old.associate { it.path to it.remote }
+        // The chapter of a comic is a folder, with the name of the path and no extension.
+        val kept = novel.chapters.filter { it.remote != null && remotes[it.path] == it.remote }.map { File(it.path).nameWithoutExtension }.toSet()
+        files.listFiles().orEmpty().filter { it.nameWithoutExtension !in kept }.forEach { it.deleteRecursively() }
+        novel.save(folder)
     }
 
     /** Starts an empty library in place of a file that did not load. The copy of the old file stays. */
@@ -143,9 +177,14 @@ class AppModel(
     /** Shares the file of a book with another app, through the menu of Android. */
     fun share(book: Book) {
         scope.launch {
-            val file = withContext(Dispatchers.IO) {
-                val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
-                runCatching { BookExport.file(book.format, book.title, folder(book), directory) }.getOrNull()
+            val file = try {
+                withContext(Dispatchers.IO) {
+                    val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
+                    BookExport.file(book.format, book.title, folder(book), directory, book.author, book.summary, book.mode)
+                }
+            } catch (e: java.io.IOException) {
+                fault.value = "The book was not shared: ${e.message}"
+                return@launch
             }
             if (file == null) {
                 fault.value = "This book has no file to share."
@@ -205,12 +244,13 @@ class AppModel(
     fun importFolder(tree: Uri) {
         importAll(listOf {
             val files = DocumentTreeFiles(context.contentResolver, tree)
-            val name = files.name()
+            val name = runCatching { files.name() }.getOrDefault("Folder")
             name to runCatching { importComic(files, name) }
         })
     }
 
     private fun importAll(jobs: List<suspend () -> Pair<String, Result<Book>>>) = scope.launch {
+        if (refusesBooks()) return@launch
         importState.value = ImportProgress(0, jobs.size)
         val failed = mutableListOf<String>()
         jobs.forEachIndexed { index, job ->
@@ -223,8 +263,20 @@ class AppModel(
         if (failed.isNotEmpty()) fault.value = "Some files were not imported.\n\n" + failed.joinToString("\n")
     }
 
+    /**
+     * True while the library file does not load. No save writes the library then, so a new book would not be there after
+     * the next start. The message waits for the one about the library, so that the user sees both.
+     */
+    private suspend fun refusesBooks(): Boolean {
+        if (!lockedState.value) return false
+        fault.first { it == null }
+        fault.value = "Moekoma did not import the file, because it could not open the library. Restore a backup, or start a new library in Settings."
+        return true
+    }
+
     private fun importDocument(uri: Uri): Pair<String, Result<Book>> {
-        val name = displayName(uri)
+        // A provider can refuse the file of another app, also when the app asks only for the name.
+        val name = runCatching { displayName(uri) }.getOrElse { return "file" to Result.failure(it) }
         val ext = BookImporter.extension(name)
         return name to runCatching {
             if (ext !in BookImporter.supportedExtensions) throw ImportException.Unsupported(ext.ifEmpty { "?" })
@@ -309,17 +361,23 @@ class AppModel(
 
     /**
      * The headers of a request to a source: the user name and the password of its line.
-     * The password goes only to the host of the source. A link to another host gets no password.
+     * The password goes only to the scheme, the host, and the port of the source. A server that moves from HTTP to HTTPS,
+     * each on its usual port, gets it too.
      */
     fun headers(url: String, source: SourceLink?): Map<String, String> {
         val user = source?.username?.ifEmpty { null } ?: return emptyMap()
-        val host = runCatching { java.net.URI(url).host }.getOrNull()
-        if (host == null || host != source.host) return emptyMap()
+        val to = url.toHttpUrlOrNull() ?: return emptyMap()
+        val home = source.url.toHttpUrlOrNull() ?: return emptyMap()
+        val moved = !home.isHttps && to.isHttps && home.port == 80 && to.port == 443
+        if (to.host != home.host || !moved && (to.scheme != home.scheme || to.port != home.port)) return emptyMap()
         return mapOf("Authorization" to Credentials.basic(user, secrets.password(source.id) ?: ""))
     }
 
     /** The bytes of a URL of a source, with its password. */
-    suspend fun fetch(url: String, source: SourceLink?): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun fetch(url: String, source: SourceLink?): ByteArray = request(url, source) { it.bytes() }
+
+    /** Reads the answer of a URL of a source, with its password. */
+    private suspend fun <T> request(url: String, source: SourceLink?, read: (ResponseBody) -> T): T = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url)
             .header("Accept", "application/atom+xml, application/opds+json, application/json;q=0.9, */*;q=0.8")
             .apply { headers(url, source).forEach { (key, value) -> header(key, value) } }
@@ -332,29 +390,35 @@ class AppModel(
                     else "The server answered ${response.code}.",
                 )
             }
-            response.body.bytes()
+            read(response.body)
         }
     }
 
     /** Downloads a book from a source and imports it into the library. */
     suspend fun download(url: String, source: SourceLink?, title: String, fileExtension: String): Boolean {
-        val bytes = try {
-            fetch(url, source)
+        if (refusesBooks()) return false
+        val safe = title.replace('/', '-').replace(':', '-').ifEmpty { "Book" }
+        val name = "$safe.$fileExtension"
+        val file = File(context.cacheDir, "download-${UUID.randomUUID()}.$fileExtension")
+        val result = try {
+            // The answer goes into the file in parts, because a book can be larger than the memory of the app.
+            request(url, source) { body -> file.outputStream().use { body.byteStream().copyTo(it) } }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    importBook(object : ImportSource {
+                        override val fileName = name
+                        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
+                        override fun bytes() = file.readBytes()
+                    })
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             fault.value = "The book was not downloaded: ${e.message}"
             return false
-        }
-        val safe = title.replace('/', '-').replace(':', '-').ifEmpty { "Book" }
-        val name = "$safe.$fileExtension"
-        val file = File(context.cacheDir, "download-${UUID.randomUUID()}.$fileExtension").apply { writeBytes(bytes) }
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                importBook(object : ImportSource {
-                    override val fileName = name
-                    override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-                    override fun bytes() = file.readBytes()
-                })
-            }.also { file.delete() }
+        } finally {
+            file.delete()
         }
         result.onSuccess { book -> change { it.copy(books = it.books + book) } }
             .onFailure { fault.value = "$name: ${describe(it)}" }
@@ -370,7 +434,8 @@ class AppModel(
     private fun importComic(files: ComicFiles, name: String): Book {
         val id = UUID.randomUUID()
         val folder = File(booksFolder, id.toString().uppercase())
-        val comic = ComicImporter.importComic(files, name, folder)
+        // The importer removes the extension of a name. The name of a folder has none, and it can have a dot.
+        val comic = ComicImporter.importComic(files, "$name.", folder)
         ComicImporter.pages(folder).firstOrNull()?.let { runCatching { makeCover(it, File(folder, "cover.jpg")) } }
         return Book(
             id = id, title = comic.title, author = comic.info?.writer, summary = comic.info?.summary,
@@ -387,41 +452,44 @@ class AppModel(
 
     private fun describe(error: Throwable): String = when (error) {
         is ImportException -> error.message ?: "The file cannot be imported."
-        is ArchiveException -> "The archive is damaged or locked with a password."
-        is java.io.IOException -> "The archive is damaged or locked with a password."
+        // A read of an archive gives the fault of libarchive as the cause.
+        is ArchiveException, is java.io.IOException ->
+            if (error is ArchiveException || error.cause is ArchiveException) "The archive is damaged or locked with a password."
+            else "The file cannot be read or saved: ${error.message}"
         else -> error.message ?: error.javaClass.simpleName
     }
 
     // Store
 
     /**
-     * Writes the library a short time after the last change, off the main thread. A page turn changes
-     * the library, so many changes become one write.
+     * Changes the library, and writes it a short time after the last change, off the main thread. A page turn changes
+     * the library, so many changes become one write. Changes can run at the same time, such as the page of the reader
+     * and the end of a download. Then [change] runs again on the newer library, so it must only compute.
      */
     internal fun change(change: (Library) -> Library) {
-        state.value = change(state.value)
-        if (lockedState.value) return
-        saveJob?.cancel()
-        saveJob = scope.launch {
-            delay(SAVE_DELAY)
-            write(state.value)
-        }
+        state.update(change)
+        if (!lockedState.value) save(SAVE_DELAY)
     }
 
     /** Writes the library now, such as when the app goes to the background. */
     fun flush() {
-        val job = saveJob ?: return
-        if (lockedState.value || !job.isActive) return
-        job.cancel()
-        saveJob = null
-        val snapshot = state.value
-        scope.launch { write(snapshot) }
+        if (!lockedState.value && saveJob?.isActive == true) save(0)
     }
 
-    private suspend fun write(snapshot: Library) = withContext(Dispatchers.IO) {
+    @Synchronized
+    private fun save(wait: Long) {
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(wait)
+            write()
+        }
+    }
+
+    /** Writes the newest library. It reads the library in the lock, so an older one does not go over a newer one. */
+    private suspend fun write() = withContext(Dispatchers.IO + NonCancellable) {
         saving.withLock {
             try {
-                LibraryStore.save(snapshot, libraryFile)
+                LibraryStore.save(state.value, libraryFile)
             } catch (e: Exception) {
                 fault.value = "The library was not saved: ${e.message}"
             }

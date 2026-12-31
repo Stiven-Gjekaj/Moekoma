@@ -38,6 +38,8 @@ import io.github.stivengjekaj.moekoma.core.TitleMatch
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -54,7 +56,8 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
     var targetMenu by remember { mutableStateOf(false) }
     // The page of the title in the new source of each chosen book, null when the source does not have it, and the switch of the move.
     var matches by remember { mutableStateOf<Map<UUID, Pair<OnlineDetails?, Boolean>>?>(null) }
-    var finding by remember { mutableStateOf(false) }
+    // The search for the titles that runs now.
+    var search by remember { mutableStateOf<Job?>(null) }
     var moved by remember { mutableStateOf<Int?>(null) }
     // The online books of the library, the read list first.
     val books = library.books.filter { it.origin != null }
@@ -62,25 +65,36 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
     val installed = library.installed.firstOrNull { it.id == target }
     val usable = books.mapNotNull { book -> matches?.get(book.id)?.takeIf { it.second }?.first?.let { book to it } }
 
+    // A match is for one source and for the chosen books, so a change of them also stops the search.
+    fun clearMatches() {
+        search?.cancel()
+        search = null
+        matches = null
+    }
+
     fun find() {
         val source = installed ?: return
-        finding = true
         moved = null
-        scope.launch {
+        search = scope.launch {
             val loaded = runCatching { container.sources.load(source) }.getOrNull()
+            ensureActive()
             if (loaded == null) {
                 container.model.fault.value = "${source.info.name} did not load."
-                finding = false
+                search = null
                 return@launch
             }
             val found = mutableMapOf<UUID, Pair<OnlineDetails?, Boolean>>()
             for (book in books.filter { it.id in chosen }) {
+                ensureActive()
                 val best = runCatching { TitleMatch.best(loaded.search(book.title, 1).items, book.title) }.getOrNull()
                 val details = best?.let { runCatching { loaded.details(it) }.getOrNull() }
+                    // A title with no chapters is no place for a book.
+                    ?.takeIf { it.chapters.isNotEmpty() }
                 found[book.id] = details to (details != null)
             }
+            ensureActive()
             matches = found
-            finding = false
+            search = null
         }
     }
 
@@ -116,7 +130,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = book.id in chosen, role = Role.Checkbox) { on ->
                             chosen = if (on) chosen + book.id else chosen - book.id
-                            matches = null
+                            clearMatches()
                         }.padding(start = 16.dp, end = 8.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -132,15 +146,15 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                     LinkRow(installed?.info?.name ?: "Choose a source") { targetMenu = true }
                     DropdownMenu(expanded = targetMenu, onDismissRequest = { targetMenu = false }) {
                         library.installed.sortedWith { a, b -> NaturalOrder.compare(a.info.name, b.info.name) }.forEach { source ->
-                            DropdownMenuItem(text = { Text(source.info.name) }, onClick = { target = source.id; matches = null; targetMenu = false })
+                            DropdownMenuItem(text = { Text(source.info.name) }, onClick = { target = source.id; clearMatches(); targetMenu = false })
                         }
                     }
                 }
                 Divider()
-                val ready = chosen.isNotEmpty() && installed != null && !finding
-                LinkRow(if (finding) "Searching" else "Find the titles", bold = true, color = if (ready) palette.accent else palette.textSecondary) { if (ready) find() }
+                val ready = chosen.isNotEmpty() && installed != null && search == null
+                LinkRow(if (search != null) "Searching" else "Find the titles", bold = true, color = if (ready) palette.accent else palette.textSecondary) { if (ready) find() }
             }
-            if (finding) CircularProgressIndicator(Modifier.size(28.dp).align(Alignment.CenterHorizontally), color = palette.accent)
+            if (search != null) CircularProgressIndicator(Modifier.size(28.dp).align(Alignment.CenterHorizontally), color = palette.accent)
             matches?.let { found ->
                 Section("Matches", footer = "Each book keeps its place at the chapter with the same number. The downloads of the old source leave the device.") {
                     books.filter { it.id in found }.forEachIndexed { index, book ->
@@ -150,7 +164,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (details != null) {
-                                    Text("${details.series.title} · ${details.chapters.size} chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                    Text("${details.series.title} · " + if (details.chapters.size == 1) "1 chapter" else "${details.chapters.size} chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                                 } else {
                                     Text("Not found in this source", style = MaterialTheme.typography.bodySmall, color = palette.danger)
                                 }

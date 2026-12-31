@@ -85,6 +85,7 @@ import io.github.stivengjekaj.moekoma.VolumeKeys
 import io.github.stivengjekaj.moekoma.core.BookMark
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.NovelSearch
+import io.github.stivengjekaj.moekoma.core.TextDecoding
 import io.github.stivengjekaj.moekoma.data.AppModel
 import io.github.stivengjekaj.moekoma.data.SafeWebViewClient
 import io.github.stivengjekaj.moekoma.data.Settings
@@ -96,6 +97,8 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -119,30 +122,48 @@ fun NovelReaderScreen(
     val palette = LocalPalette.current
     var novel by remember { mutableStateOf<Novel?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    var chapter by rememberSaveable(bookId) { mutableIntStateOf(book.page) }
-    var start by rememberSaveable(bookId) { mutableStateOf(book.position) }
+    // The library has the place of the user, also after Android made the app again.
+    var chapter by remember(bookId) { mutableIntStateOf(book.page) }
+    var start by remember(bookId) { mutableStateOf(ChapterPlace(book.position)) }
     var bars by rememberSaveable { mutableStateOf(true) }
     var showChapters by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    // The number of the chapters that the user opened. A page or an answer of an older one must not count.
+    var opened by remember { mutableIntStateOf(0) }
+    // The number of the chapter whose page loaded and is at its place.
+    var pageReady by remember { mutableIntStateOf(-1) }
     val control = remember { ChapterControl() }
     val scope = rememberCoroutineScope()
     var showSearch by remember { mutableStateOf(false) }
     var searchWords by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf(NovelSearch.Found(emptyList(), 0)) }
-    // Words to show when the chapter opens, from a search or a highlight.
-    var pendingFind by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf(NovelSearch.Found()) }
     var showMarks by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val view = LocalView.current
     val speaker = remember { Speaker(context) }
     // True while the speech goes on into the next chapter.
     var speakNext by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            speaker.shutdown()
+            // The engine of the speech keeps the speaker, and these calls keep the reader.
+            speaker.onSentence = {}
+            speaker.onEnd = {}
+        }
+    }
     // The place that the page reported last, for a bookmark and a highlight.
     var place by remember { mutableStateOf(book.position) }
+    /** Before the page is ready, it has no sentences. Then the speech starts when the page is ready. */
     fun startSpeech() {
-        scope.launch { speaker.start(control.sentences()) }
+        if (pageReady != opened) {
+            speakNext = true
+            return
+        }
+        val asked = opened
+        scope.launch {
+            val sentences = control.sentences()
+            if (asked == opened) speaker.start(sentences)
+        }
     }
     fun toggleSpeech() {
         if (speaker.speaking) {
@@ -153,8 +174,8 @@ fun NovelReaderScreen(
         }
     }
     fun showSavedMarks() {
-        val texts = model.library.value.marks(bookId).filter { it.chapter == chapter && it.kind == BookMark.Kind.Highlight }.map { it.text }
-        scope.launch { control.showMarks(texts) }
+        val marks = model.library.value.marks(bookId).filter { it.chapter == chapter && it.kind == BookMark.Kind.Highlight }
+        scope.launch { control.showMarks(marks.map { ChapterPlace(words = it.text, start = it.start) }) }
     }
 
     BackHandler(onBack = onClose)
@@ -163,15 +184,28 @@ fun NovelReaderScreen(
 
     LaunchedEffect(bookId) {
         novel = withContext(Dispatchers.IO) { model.novel(book) }
-        novel?.let { chapter = chapter.coerceIn(0, maxOf(it.chapters.size - 1, 0)) }
+        novel?.takeIf { it.chapters.isNotEmpty() }?.let { opened ->
+            chapter = chapter.coerceIn(opened.chapters.indices)
+            // To open a book is to read it, as in the reader of comics.
+            model.update(bookId) { it.read(chapter = chapter, position = place) }
+        }
         loaded = true
+    }
+
+    // A check for new chapters can put one before the open chapter, which then has a new place. The page stays.
+    LaunchedEffect(book.pageCount) {
+        val old = novel ?: return@LaunchedEffect
+        if (old.chapters.size == book.pageCount) return@LaunchedEffect
+        val new = withContext(Dispatchers.IO) { model.novel(book) } ?: return@LaunchedEffect
+        chapter = new.place(chapter, old) ?: return@LaunchedEffect
+        novel = new
     }
 
     // A chapter of an online novel downloads when it opens.
     var ready by remember { mutableStateOf<Int?>(null) }
     var fault by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(novel, chapter, attempt) {
+    LaunchedEffect(loaded, opened, attempt) {
         val current = novel ?: return@LaunchedEffect
         val item = current.chapters.getOrNull(chapter) ?: return@LaunchedEffect
         fault = null
@@ -180,13 +214,15 @@ fun NovelReaderScreen(
             try {
                 fetchChapter(chapter)
             } catch (e: Exception) {
+                // A download that stopped has no fault to show.
+                ensureActive()
                 fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
                 return@LaunchedEffect
             }
         }
-        ready = chapter
+        ready = opened
         // The next chapter downloads now, so that it opens with no wait, as in Asabunko. A fault here stays quiet.
-        val next = current.chapters.getOrNull(chapter + 1)
+        val next = novel?.chapters?.getOrNull(chapter + 1)
         if (fetchChapter != null && next?.remote != null && !File(folder, next.path).isFile) {
             try {
                 fetchChapter(chapter + 1)
@@ -197,11 +233,26 @@ fun NovelReaderScreen(
         }
     }
 
-    fun go(index: Int, place: Double = 0.0) {
+    /**
+     * The one way to a place of the book. In the chapter that shows, the page moves and reports its new place, so that
+     * the saved place is always the place that shows. Another chapter opens at the place.
+     */
+    fun go(index: Int, to: ChapterPlace = ChapterPlace(0.0)) {
         val chapters = novel?.chapters ?: return
         if (index !in chapters.indices) return
-        start = place
+        if (index == chapter && pageReady == opened) {
+            scope.launch { control.go(to) }
+            return
+        }
+        // The speech goes on in the chapter that shows.
+        if (speaker.speaking) {
+            speaker.stop()
+            speakNext = true
+        }
+        start = to
+        place = to.part ?: 0.0
         chapter = index
+        opened++
         model.update(bookId) { it.read(chapter = index, position = place) }
     }
 
@@ -225,34 +276,42 @@ fun NovelReaderScreen(
             fault != null -> Column(Modifier.align(Alignment.Center)) {
                 EmptyArt("The chapter did not load", fault!!) { PillButton("Try again", { attempt++ }) }
             }
-            ready != chapter -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
+            ready != opened -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
             else -> ChapterView(
                 folder = folder,
+                online = book.origin != null,
                 path = current.chapters[chapter.coerceIn(current.chapters.indices)].path,
+                page = opened,
                 css = css,
                 start = start,
                 eInk = palette.isEInk,
                 background = palette.background,
-                onPosition = { value ->
+                onPosition = report@{ page, value ->
+                    if (page != opened || page != pageReady) return@report
                     // The end of a chapter gives a light tap of the device, one time.
                     if (value >= 0.995 && place < 0.995) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     place = value
                     model.update(bookId) { it.read(chapter = chapter, position = value) }
                 },
                 onTap = { bars = !bars },
-                onLink = { path -> current.chapters.indexOfFirst { File(folder, it.path).canonicalPath == path }.takeIf { it >= 0 }?.let { go(it) } },
-                onEnd = { forward -> go(chapter + if (forward) 1 else -1, if (forward) 0.0 else 1.0) },
-                onReady = { webView = it },
-                control = control,
-                onLoaded = {
-                    showSavedMarks()
-                    if (speakNext) { speakNext = false; startSpeech() }
-                    scope.launch {
-                        pendingFind?.let { words -> pendingFind = null; control.find(words) }
+                onLink = { path, element ->
+                    // Two chapters can have the same file. Then a link stays in the open one.
+                    val places = current.chapters.indices.filter { File(folder, current.chapters[it].path).canonicalPath == path }
+                    (if (chapter in places) chapter else places.firstOrNull())?.let { index ->
+                        go(index, if (element == null) ChapterPlace(0.0) else ChapterPlace(element = element))
                     }
                 },
-                onHighlight = { words ->
-                    model.change { it.copy(marks = it.marks + BookMark.at(bookId, chapter, place, words, BookMark.Kind.Highlight)) }
+                // The answer of a second quick key can come after the next chapter opened.
+                onEnd = { page, forward -> if (page == opened) go(chapter + if (forward) 1 else -1, ChapterPlace(if (forward) 0.0 else 1.0)) },
+                control = control,
+                onLoaded = loaded@{ page ->
+                    if (page != opened) return@loaded
+                    pageReady = page
+                    showSavedMarks()
+                    if (speakNext) { speakNext = false; startSpeech() }
+                },
+                onHighlight = { made ->
+                    model.change { it.copy(marks = it.marks + BookMark.at(bookId, chapter, made.part ?: place, made.words.orEmpty(), BookMark.Kind.Highlight, made.start)) }
                     showSavedMarks()
                 },
             )
@@ -276,12 +335,17 @@ fun NovelReaderScreen(
         }
     }
     if (showSearch) {
-        // The search reads the chapters that are on the device. The text of a chapter is its HTML with no tags.
-        LaunchedEffect(searchWords) {
+        // The search keeps the texts of the chapters that are on the device while the sheet shows.
+        val search = remember(novel) {
             val chapters = novel?.chapters.orEmpty()
-            found = withContext(Dispatchers.IO) {
-                NovelSearch.search(searchWords, chapters.size) { index -> File(folder, chapters[index].path).takeIf { it.isFile }?.readText() }
+            NovelSearch(chapters.size) { index ->
+                runCatching { File(folder, chapters[index].path).takeIf { it.isFile }?.let { TextDecoding.decode(it.readBytes()) } }.getOrNull()
             }
+        }
+        LaunchedEffect(search, searchWords) {
+            // Each new letter cancels the search of the letters before it.
+            delay(300)
+            found = withContext(Dispatchers.IO) { search.find(searchWords) { ensureActive() } }
         }
         ModalBottomSheet(onDismissRequest = { showSearch = false }, containerColor = palette.surface) {
             Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -290,15 +354,18 @@ fun NovelReaderScreen(
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }, modifier = Modifier.fillMaxWidth(),
                 )
                 if (found.missing > 0) {
-                    Text("${found.missing} chapters are not on the device, so the search does not read them.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    Text(
+                        if (found.missing == 1) "1 chapter is not on the device, so the search does not read it."
+                        else "${found.missing} chapters are not on the device, so the search does not read them.",
+                        style = MaterialTheme.typography.bodySmall, color = palette.textSecondary,
+                    )
                 }
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     items(found.results) { result ->
                         Column(
                             Modifier.fillMaxWidth().clickable {
-                                pendingFind = searchWords.trim()
                                 showSearch = false
-                                if (result.chapter == chapter) scope.launch { pendingFind?.let { words -> pendingFind = null; control.find(words) } } else go(result.chapter)
+                                go(result.chapter, ChapterPlace(words = result.words, start = result.start))
                             }.padding(vertical = 10.dp),
                         ) {
                             Text(novel?.chapters?.getOrNull(result.chapter)?.title ?: "Chapter ${result.chapter + 1}", style = MaterialTheme.typography.titleSmall)
@@ -332,12 +399,7 @@ fun NovelReaderScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 showMarks = false
-                                if (mark.kind == BookMark.Kind.Highlight) pendingFind = mark.text
-                                if (mark.chapter == chapter && mark.kind == BookMark.Kind.Highlight) {
-                                    scope.launch { pendingFind?.let { words -> pendingFind = null; control.find(words) } }
-                                } else {
-                                    go(mark.chapter, mark.position)
-                                }
+                                go(mark.chapter, ChapterPlace(mark.position, mark.text.takeIf { mark.kind == BookMark.Kind.Highlight }, start = mark.start))
                             }.padding(vertical = 8.dp).semantics(mergeDescendants = true) {
                                 contentDescription = tr((if (mark.kind == BookMark.Kind.Highlight) "Highlight: " else "Bookmark: ") + mark.text)
                             },
@@ -368,15 +430,18 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 
 /**
  * One chapter of a novel in a web view. The scripts of the book do not run: each file comes with a
- * Content Security Policy that blocks them. The scripts of the app run with evaluateJavascript:
- * they apply the style, keep the place, and report taps.
+ * Content Security Policy that blocks them. A frame of another site does not have this policy, so no frame loads.
+ * The scripts of the app run with evaluateJavascript:
+ * they apply the style, keep the place, and report taps. [page] is the number of the page, so that a new number loads
+ * the chapter again, and each report names its page. Only a chapter of a source is [online]: its images can be on a
+ * server. A book from a file has all its files, so the page asks no server.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ChapterView(
-    folder: File, path: String, css: String, start: Double, eInk: Boolean, background: Color,
-    onPosition: (Double) -> Unit, onTap: () -> Unit, onLink: (String) -> Unit, onEnd: (forward: Boolean) -> Unit,
-    onReady: (WebView) -> Unit, control: ChapterControl, onLoaded: () -> Unit, onHighlight: (String) -> Unit,
+    folder: File, online: Boolean, path: String, page: Int, css: String, start: ChapterPlace, eInk: Boolean, background: Color,
+    onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (path: String, element: String?) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
+    control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (ChapterPlace) -> Unit,
 ) {
     val highlight by rememberUpdatedState(onHighlight)
     val loaded by rememberUpdatedState(onLoaded)
@@ -388,36 +453,31 @@ private fun ChapterView(
     val currentCss by rememberUpdatedState(css)
     val currentStart by rememberUpdatedState(start)
     val currentEInk by rememberUpdatedState(eInk)
+    val currentPath by rememberUpdatedState(path)
     val root = remember(folder) { folder.canonicalFile }
     var view by remember { mutableStateOf<WebView?>(null) }
-    var place by remember { mutableStateOf(0.0) }
+    // The page that is at its place. A key before that does nothing.
+    val shown = remember { intArrayOf(-1) }
 
     fun style(web: WebView, keepPlace: Boolean) {
-        val target = if (keepPlace) "place" else currentStart.toString()
-        web.evaluateJavascript(
-            """
-            (function () {
-              const max = document.documentElement.scrollHeight - window.innerHeight;
-              const place = max > 0 ? window.scrollY / max : 0;
-              let style = document.getElementById('moekoma-style');
-              if (!style) { style = document.createElement('style'); style.id = 'moekoma-style'; (document.head || document.documentElement).appendChild(style); }
-              style.textContent = ${JSONObject.quote(currentCss + ChapterControl.CSS)};
-              const target = $target;
-              requestAnimationFrame(function () { window.scrollTo(0, target * (document.documentElement.scrollHeight - window.innerHeight)); });
-            })();
-            """.trimIndent(),
-        ) {
+        val go = if (keepPlace) "" else "window.moekoma.go(${currentStart.json()});"
+        web.evaluateJavascript("window.moekoma.applyStyle(${JSONObject.quote(currentCss + ChapterControl.CSS)}); $go") {
             web.alpha = 1f
-            if (!keepPlace) loaded()
+            if (keepPlace) return@evaluateJavascript
+            shown[0] = web.tag as Int
+            loaded(shown[0])
+            // The page reports no place before it is at its place.
+            web.evaluateJavascript(script(shown[0]), null)
         }
     }
 
     /** Moves one screen. At the end of a chapter, it goes to the next chapter. */
     fun screen(web: WebView, forward: Boolean) {
-        if (forward && place >= 0.995) { end(true); return }
-        if (!forward && place <= 0.005) { end(false); return }
-        val behavior = if (currentEInk) "instant" else "smooth"
-        web.evaluateJavascript("window.scrollBy({ top: ${if (forward) "" else "-"}window.innerHeight * 0.9, behavior: '$behavior' });", null)
+        val page = shown[0]
+        if (page != web.tag) return
+        web.evaluateJavascript("window.moekoma.screen($forward, '${if (currentEInk) "instant" else "smooth"}')") { moved ->
+            if (moved == "false") end(page, forward)
+        }
     }
 
     DisposableEffect(Unit) {
@@ -430,7 +490,7 @@ private fun ChapterView(
         modifier = Modifier.fillMaxSize(),
         factory = {
             ChapterWebView(context).apply {
-                this.onHighlight = { words -> highlight(words) }
+                this.onHighlight = { place -> highlight(place) }
                 setBackgroundColor(background.toArgb())
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
@@ -438,7 +498,9 @@ private fun ChapterView(
                 settings.textZoom = 100
                 isVerticalScrollBarEnabled = false
                 addJavascriptInterface(object {
-                    @JavascriptInterface fun position(value: Double) { post { place = value; position(value) } }
+                    @JavascriptInterface fun position(page: Int, value: Double) {
+                        post { position(page, value) }
+                    }
                     @JavascriptInterface fun tap(y: Double) {
                         post {
                             when {
@@ -454,19 +516,23 @@ private fun ChapterView(
                     @SuppressLint("ResourceType")
                     override fun shouldInterceptRequest(web: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val url = request.url
-                        if (url.host != BOOK_HOST) return null
+                        if (url.host != BOOK_HOST) {
+                            val web = url.scheme == "http" || url.scheme == "https"
+                            return if (online || !web) null else WebResourceResponse("text/plain", "utf-8", 403, "Not in the book", emptyMap(), null)
+                        }
                         if (url.path == "/__app/karla.ttf") {
                             return WebResourceResponse("font/ttf", null, context.resources.openRawResource(R.font.karla))
                         }
                         val file = File(root, url.path ?: "").canonicalFile
                         // A link can point out of the folder of the book. The app never serves such a file.
                         if (!file.path.startsWith(root.path + File.separator) || !file.isFile) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
-                        val headers = mapOf("Content-Security-Policy" to "script-src 'none'; object-src 'none'")
+                        val headers = mapOf("Content-Security-Policy" to "script-src 'none'; object-src 'none'; frame-src 'none'")
                         return WebResourceResponse(mime(file.name), null, 200, "OK", headers, file.inputStream())
                     }
 
                     override fun onPageFinished(web: WebView, url: String) {
-                        web.evaluateJavascript(SCRIPT, null)
+                        // The end of an older page can come after the start of the next one.
+                        if (File(root, Uri.parse(url).path ?: "").canonicalPath != File(root, currentPath).canonicalPath) return
                         web.evaluateJavascript(ChapterControl.SCRIPT, null)
                         style(web, keepPlace = false)
                     }
@@ -474,15 +540,9 @@ private fun ChapterView(
                     override fun shouldOverrideUrlLoading(web: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
                         if (url.host == BOOK_HOST) {
-                            val target = File(root, url.path ?: "").canonicalPath
-                            val shown = web.url?.let { Uri.parse(it).path }?.let { File(root, it).canonicalPath }
-                            // A link in the same chapter only moves the page.
-                            if (target == shown && url.fragment != null) {
-                                web.evaluateJavascript("document.getElementById(${JSONObject.quote(url.fragment)})?.scrollIntoView()", null)
-                            } else {
-                                link(target)
-                            }
-                        } else if (url.scheme == "http" || url.scheme == "https") {
+                            link(File(root, url.path ?: "").canonicalPath, url.fragment)
+                        } else if (request.hasGesture() && (url.scheme == "http" || url.scheme == "https")) {
+                            // A page can also go to an address with no tap of the user.
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
                         }
                         return true
@@ -490,26 +550,28 @@ private fun ChapterView(
                 }
                 view = this
                 control.view = this
-                onReady(this)
             }
         },
         update = { web ->
-            val url = "https://$BOOK_HOST/" + path.split('/').joinToString("/") { Uri.encode(it) }
-            if (web.tag != url) {
-                web.tag = url
+            if (web.tag != page) {
+                web.tag = page
                 web.alpha = 0f
                 web.setBackgroundColor(background.toArgb())
-                web.loadUrl(url)
-            } else if (web.getTag(R.id.moekoma_css) != css) {
+                web.loadUrl("https://$BOOK_HOST/" + path.split('/').joinToString("/") { Uri.encode(it) })
+            } else if (web.getTag(R.id.moekoma_css) != css && page == shown[0]) {
                 style(web, keepPlace = true)
             }
             web.setTag(R.id.moekoma_css, css)
         },
+        onRelease = { web ->
+            if (control.view === web) control.view = null
+            web.destroy()
+        },
     )
 }
 
-/** Reports the place on each scroll, and each tap that is not on a link. */
-private val SCRIPT = """
+/** Reports the place on each scroll, and each tap that is not on a link. [page] is the number of the page. */
+private fun script(page: Int) = """
     (function () {
       if (window.moekomaReady) return;
       window.moekomaReady = true;
@@ -517,19 +579,15 @@ private val SCRIPT = """
       if (!viewport) { viewport = document.createElement('meta'); viewport.name = 'viewport'; (document.head || document.documentElement).appendChild(viewport); }
       viewport.content = 'width=device-width, initial-scale=1';
       let timer = null;
-      function place() {
-        const max = document.documentElement.scrollHeight - window.innerHeight;
-        return max > 0 ? Math.min(Math.max(window.scrollY / max, 0), 1) : 1;
-      }
       window.addEventListener('scroll', function () {
         if (timer) return;
-        timer = setTimeout(function () { timer = null; MoekomaReader.position(place()); }, 250);
+        timer = setTimeout(function () { timer = null; MoekomaReader.position($page, window.moekoma.place()); }, 250);
       }, { passive: true });
       document.addEventListener('click', function (event) {
         if (event.target.closest('a')) return;
         MoekomaReader.tap(event.clientY / window.innerHeight);
       });
-      MoekomaReader.position(place());
+      MoekomaReader.position($page, window.moekoma.place());
     })();
 """.trimIndent()
 

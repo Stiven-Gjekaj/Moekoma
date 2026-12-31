@@ -57,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -125,6 +126,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The part of the screen that the user taps, from the left edge to the right edge. */
 enum class TapZone { Left, Middle, Right }
@@ -185,9 +187,6 @@ fun PageReader(
     SystemBars(visible = bars)
     KeepScreenOn(prefs.keepScreenOn)
 
-    LaunchedEffect(page) {
-        if (pages.isNotEmpty()) onPage(page)
-    }
     // On an e-ink screen, a black frame clears the ghost image of the last pages.
     LaunchedEffect(turns) {
         if (eInk && prefs.refreshEvery > 0 && turns > 0 && turns % prefs.refreshEvery == 0) {
@@ -207,12 +206,13 @@ fun PageReader(
     // Two pages show side by side when the screen is wider than it is tall. A page of two pages in one image is alone.
     val configuration = LocalConfiguration.current
     val pairs = mode != ReadingMode.Vertical && layout.spreads && configuration.screenWidthDp > configuration.screenHeightDp
-    var widePages by remember(pages) { mutableStateOf(emptySet<Int>()) }
+    // Null until the reader knows the size of each page. No pair shows before that, because it can be a wrong pair.
+    var widePages by remember(pages) { mutableStateOf<Set<Int>?>(null) }
     LaunchedEffect(pages, pairs) {
-        if (pairs) widePages = withContext(Dispatchers.IO) { pages.indices.filter { isWide(pages[it]) }.toSet() }
+        if (pairs && widePages == null) widePages = withContext(Dispatchers.IO) { pages.indices.filter { isWide(pages[it]) }.toSet() }
     }
     val spreads = remember(pages, pairs, layout.shift, widePages) {
-        if (pairs) Spreads.make(pages.size, { it in widePages }, layout.shift) else pages.indices.map { listOf(it) }
+        if (pairs) widePages?.let { wide -> Spreads.make(pages.size, { it in wide }, layout.shift) }.orEmpty() else pages.indices.map { listOf(it) }
     }
     val spread = Spreads.index(page, spreads)
     val currentSpreads by rememberUpdatedState(spreads)
@@ -227,6 +227,11 @@ fun PageReader(
     }
     // "3 of 20", or "2-3 of 20" for a spread of two pages.
     val shown = spreads.getOrNull(spread) ?: listOf(page)
+    // The last page of the book can be the second page of a pair.
+    val reached = if (spread == spreads.lastIndex) shown.last() else page
+    LaunchedEffect(reached) {
+        if (pages.isNotEmpty()) onPage(reached)
+    }
     val pageLabel = if (shown.size > 1) "${shown.first() + 1}-${shown.last() + 1} of ${pages.size}" else "${page + 1} of ${pages.size}"
 
     // The page holds a reference to tap from its first composition, so tap reads the layout and the mode of now.
@@ -247,6 +252,7 @@ fun PageReader(
                 "This book has no pages.", color = palette.textSecondary,
                 modifier = Modifier.align(Alignment.Center),
             )
+            spreads.isEmpty() -> {}
             mode == ReadingMode.Vertical -> VerticalReader(pages, page, eInk, onPage = { page = it }, onTurn = { turns++ }, onTap = { bars = !bars })
             else -> PagedReader(
                 pages, spreads, mode == ReadingMode.RightToLeft, spread, eInk, layout,
@@ -267,6 +273,7 @@ fun PageReader(
 
 /** True when a page of the device is wider than it is tall, such as two pages in one image. A page of the network counts as one page. */
 private fun isWide(page: Any): Boolean {
+    if (page is PdfPage) return runCatching { page.document.isWide(page.index) }.getOrDefault(false)
     val file = page as? File ?: return false
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, options)
@@ -293,12 +300,17 @@ private fun PagedReader(
 ) {
     val onPage = onSpread
     val pager = rememberPagerState(initialPage = page) { spreads.size }
-    var zoomed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     // The pager follows a page that the slider, a tap, or a key chooses. An e-ink screen jumps with no animation, and
     // a turn that comes while the last turn moves jumps too, so that quick taps do not wait for each other.
     val target by rememberUpdatedState(page)
+    // A zoom belongs to its page, so a page that the user did not zoom takes a swipe.
+    var zoomedAt by remember { mutableStateOf<Int?>(null) }
+    val zoomed by remember { derivedStateOf { zoomedAt == target } }
+    fun onZoom(index: Int, zoom: Boolean) {
+        if (zoom) zoomedAt = index else if (zoomedAt == index) zoomedAt = null
+    }
     val turns = remember { intArrayOf(0) }
     LaunchedEffect(page) {
         if (pager.currentPage == page) return@LaunchedEffect
@@ -373,13 +385,13 @@ private fun PagedReader(
         ) { index ->
             val group = spreads[index]
             if (group.size == 1) {
-                ZoomablePage(pages[group[0]], group[0], layout.fit, layout.crop, onTap = onTap, onZoom = { if (index == pager.currentPage) zoomed = it })
+                ZoomablePage(pages[group[0]], group[0], layout.fit, layout.crop, index == page, onTap = onTap, onZoom = { onZoom(index, it) })
             } else {
                 // In a manga the first page of a pair is at the right.
                 Row(Modifier.fillMaxSize()) {
                     (if (rightToLeft) group.reversed() else group).forEach { at ->
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            ZoomablePage(pages[at], at, layout.fit, layout.crop, onTap = onTap, onZoom = { if (index == pager.currentPage) zoomed = it })
+                            ZoomablePage(pages[at], at, layout.fit, layout.crop, index == page, onTap = onTap, onZoom = { onZoom(index, it) })
                         }
                     }
                 }
@@ -388,9 +400,9 @@ private fun PagedReader(
     }
 }
 
-/** A page that zooms with a pinch and a double tap. While it is zoomed, a drag moves the page and not the pager. */
+/** A page that zooms with a pinch and a double tap. While it is zoomed, a drag moves the page and not the pager. The zoom ends when the page is not [open]. */
 @Composable
-private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, onTap: (TapZone) -> Unit, onZoom: (Boolean) -> Unit) {
+private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, open: Boolean, onTap: (TapZone) -> Unit, onZoom: (Boolean) -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -409,10 +421,15 @@ private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, onT
         if ((s > 1.01f) != wasZoomed) onZoom(s > 1.01f)
     }
 
+    LaunchedEffect(open) { if (!open) set(1f, Offset.Zero) }
+
     Box(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { size = it }
+            .onSizeChanged {
+                size = it
+                offset = clamp(offset, scale)
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { point ->
@@ -477,16 +494,21 @@ private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, onT
                 PageFit.Height -> Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) { image(Modifier.fillMaxHeight(), ContentScale.FillHeight) }
             }
         }
-        // A page of a source can take some seconds. A page of the device loads at once, so it shows no spinner.
-        val remote = file is RemotePage || file is io.github.stivengjekaj.moekoma.data.RemoteImage
-        if (remote && failed) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("The page did not load", style = MaterialTheme.typography.titleMedium)
-                PillButton("Try again", { failed = false; attempt++ })
-            }
-        } else if (remote && !loaded) {
-            CircularProgressIndicator(color = LocalPalette.current.accent, modifier = Modifier.align(Alignment.Center))
+        if (!loaded) RemoteState(file, failed, Modifier.align(Alignment.Center)) { failed = false; attempt++ }
+    }
+}
+
+/** What shows in the place of a page that is not there yet. A page of the device loads at once, so it shows nothing. */
+@Composable
+private fun RemoteState(file: Any, failed: Boolean, modifier: Modifier, onRetry: () -> Unit) {
+    if (file !is RemotePage && file !is io.github.stivengjekaj.moekoma.data.RemoteImage) return
+    if (failed) {
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("The page did not load", style = MaterialTheme.typography.titleMedium)
+            PillButton("Try again", onRetry)
         }
+    } else {
+        CircularProgressIndicator(color = LocalPalette.current.accent, modifier = modifier)
     }
 }
 
@@ -512,7 +534,9 @@ private fun VerticalReader(
     }
 
     LaunchedEffect(list) {
-        snapshotFlow { list.firstVisibleItemIndex }.collect { onPage(it) }
+        // At the end of the list, the last page shows, and a short page does not get to the top of the screen.
+        snapshotFlow { if (list.canScrollForward || list.layoutInfo.visibleItemsInfo.isEmpty()) list.firstVisibleItemIndex else pages.size - 1 }
+            .collect { onPage(it) }
     }
     LaunchedEffect(page) {
         if (list.firstVisibleItemIndex != page) list.scrollToItem(page)
@@ -538,14 +562,24 @@ private fun VerticalReader(
     ) {
         itemsIndexed(pages, key = { index, _ -> index }) { index, file ->
             var loaded by remember { mutableStateOf(false) }
-            AsyncImage(
-                model = pageRequest(file, strip = true),
-                contentDescription = tr("Page ${index + 1}"),
-                contentScale = ContentScale.FillWidth,
-                onState = { loaded = it is AsyncImagePainter.State.Success },
-                // Before the image loads, a page has the shape of a paperback, so that the list does not load each page at once.
-                modifier = Modifier.fillMaxWidth().then(if (loaded) Modifier else Modifier.aspectRatio(2f / 3f)),
-            )
+            var failed by remember { mutableStateOf(false) }
+            var attempt by remember { mutableIntStateOf(0) }
+            Box {
+                key(attempt) {
+                    AsyncImage(
+                        model = pageRequest(file, strip = true),
+                        contentDescription = tr("Page ${index + 1}"),
+                        contentScale = ContentScale.FillWidth,
+                        onState = {
+                            loaded = it is AsyncImagePainter.State.Success
+                            failed = it is AsyncImagePainter.State.Error
+                        },
+                        // Before the image loads, a page has the shape of a paperback, so that the list does not load each page at once.
+                        modifier = Modifier.fillMaxWidth().then(if (loaded) Modifier else Modifier.aspectRatio(2f / 3f)),
+                    )
+                }
+                if (!loaded) RemoteState(file, failed, Modifier.align(Alignment.Center)) { failed = false; attempt++ }
+            }
         }
     }
 }
@@ -596,6 +630,20 @@ fun KeepScreenOn(on: Boolean) {
     DisposableEffect(on) {
         view.keepScreenOn = on
         onDispose { view.keepScreenOn = false }
+    }
+}
+
+/** The icons of the system bars are dark on a light look and light on a dark look. The look of the device can be different. */
+@Composable
+fun SystemBarIcons() {
+    val view = LocalView.current
+    val window = (view.context as? Activity)?.window ?: return
+    val light = !LocalPalette.current.isDark
+    DisposableEffect(light) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = light
+        onDispose { }
     }
 }
 
@@ -694,7 +742,7 @@ private fun Chrome(
                 CompositionLocalProvider(LocalLayoutDirection provides if (mode == ReadingMode.RightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                     Slider(
                         value = page.toFloat(),
-                        onValueChange = { onPage(it.toInt()) },
+                        onValueChange = { onPage(it.roundToInt()) },
                         valueRange = 0f..(count - 1).toFloat(),
                         steps = if (count > 2) count - 2 else 0,
                         colors = SliderDefaults.colors(

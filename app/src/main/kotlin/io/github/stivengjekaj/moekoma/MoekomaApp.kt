@@ -42,7 +42,7 @@ class MoekomaApp : Application(), SingletonImageLoader.Factory {
         ChapterChecks.schedule(this, container.settings.preferences.value.backgroundChecks)
         // The widget shows the books of Continue reading, so it draws again when they or their places change.
         container.scope.launch {
-            container.model.library.map { library -> library.continueReading.take(3).map { Triple(it.id, it.page, it.title) } }
+            container.model.library.map(ContinueReadingWidget::shown)
                 .distinctUntilChanged().collect { ContinueReadingWidget.update(this@MoekomaApp) }
         }
     }

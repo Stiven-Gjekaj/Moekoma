@@ -21,14 +21,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { MoekomaRoot(container) }
         if (savedInstanceState == null) {
-            importShared(intent)
+            container.model.importDocuments(sharedFiles(intent))
             openBook(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        importShared(intent)
+        container.model.importDocuments(sharedFiles(intent))
         openBook(intent)
     }
 
@@ -58,26 +58,26 @@ class MainActivity : ComponentActivity() {
         val prefs = container.settings.preferences.value
         return VolumeKeys.handle(event, prefs.volumeKeys, prefs.volumeReversed)
     }
-
-    /** "Open with Moekoma" and "Share to Moekoma" give the files of another app. */
-    private fun importShared(intent: Intent?) {
-        intent ?: return
-        val uris = when (intent.action) {
-            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
-            Intent.ACTION_SEND -> listOfNotNull(extraStream(intent))
-            Intent.ACTION_SEND_MULTIPLE -> extraStreams(intent)
-            else -> emptyList()
-        }
-        container.model.importDocuments(uris)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun extraStream(intent: Intent): Uri? =
-        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-
-    @Suppress("DEPRECATION")
-    private fun extraStreams(intent: Intent): List<Uri> =
-        (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList()
 }
+
+/**
+ * The files that another app gives with "Open with Moekoma" or "Share to Moekoma". The list of the recent apps gives the
+ * old intent again. The library has those files already.
+ */
+internal fun sharedFiles(intent: Intent?): List<Uri> = when {
+    intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> emptyList()
+    intent.action == Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+    intent.action == Intent.ACTION_SEND -> listOfNotNull(extraStream(intent))
+    intent.action == Intent.ACTION_SEND_MULTIPLE -> extraStreams(intent)
+    else -> emptyList()
+}
+
+@Suppress("DEPRECATION")
+private fun extraStream(intent: Intent): Uri? =
+    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+
+@Suppress("DEPRECATION")
+private fun extraStreams(intent: Intent): List<Uri> =
+    (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList()

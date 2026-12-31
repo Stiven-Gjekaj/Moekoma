@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,12 +54,30 @@ class Folders(private val context: Context, private val model: AppModel, root: F
     val lastResult: StateFlow<ScanResult?> = last.asStateFlow()
     val busy = MutableStateFlow(false)
 
-    private fun load(): FolderState = runCatching { json.decodeFromString(FolderState.serializer(), file.readText()) }.getOrDefault(FolderState())
+    private fun load(): FolderState {
+        if (!file.exists()) return FolderState()
+        return try {
+            json.decodeFromString(FolderState.serializer(), file.readText())
+        } catch (e: Exception) {
+            val copy = File(file.parentFile, "folders.broken.json")
+            if (!file.renameTo(copy)) file.delete()
+            scope.launch {
+                // A message about the library comes first.
+                model.fault.first { it == null }
+                model.fault.value = "The list of the folders that Moekoma watches cannot be read. Add the folders again in Settings."
+            }
+            FolderState()
+        }
+    }
 
-    private fun save(next: FolderState) {
-        state.value = next
+    /** Changes the list, and writes a new file before the old one goes, so that a stop during the write damages no file. */
+    @Synchronized
+    private fun change(change: (FolderState) -> FolderState) {
+        state.value = change(state.value)
         file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(FolderState.serializer(), next))
+        val temporary = File(file.parentFile, file.name + ".new")
+        temporary.writeText(json.encodeToString(FolderState.serializer(), state.value))
+        if (!temporary.renameTo(file)) throw java.io.IOException("The list of the folders was not written.")
     }
 
     /** Adds a folder that the user chose, with the permission to read it after a restart, and scans it. */
@@ -66,7 +85,7 @@ class Folders(private val context: Context, private val model: AppModel, root: F
         runCatching { context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         if (state.value.folders.any { it.uri == tree.toString() }) return
         val name = runCatching { DocumentTreeFiles(context.contentResolver, tree).name() }.getOrDefault("Folder")
-        save(state.value.copy(folders = state.value.folders + WatchedFolder(tree.toString(), name)))
+        change { it.copy(folders = it.folders + WatchedFolder(tree.toString(), name)) }
         schedule()
         scope.launch { scan() }
     }
@@ -74,7 +93,7 @@ class Folders(private val context: Context, private val model: AppModel, root: F
     /** Stops the watch of a folder. Its books stay in the library. */
     fun remove(folder: WatchedFolder) {
         runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(folder.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        save(state.value.copy(folders = state.value.folders - folder))
+        change { it.copy(folders = it.folders - folder) }
         schedule()
     }
 
@@ -89,6 +108,8 @@ class Folders(private val context: Context, private val model: AppModel, root: F
      * worker, shows its result only when it found something, so that it does not hide the result of the user.
      */
     suspend fun scan(report: Boolean = true): ScanResult = scanning.withLock {
+        // The library takes no book now. The files must not count as seen, so that a later scan imports them.
+        if (model.libraryLocked.value) return@withLock ScanResult(0, emptyList(), emptyList())
         busy.value = true
         lastScan = System.currentTimeMillis()
         try {
@@ -111,7 +132,7 @@ class Folders(private val context: Context, private val model: AppModel, root: F
                     val result = model.importFound(item, tree)
                     result.onSuccess { added++ }.onFailure { failed += "${item.node.name}: ${it.message}" }
                     // A file that fails stays seen, so that a scan does not try it each time. The user can import it by hand.
-                    save(state.value.copy(seen = state.value.seen + item.node.id))
+                    change { it.copy(seen = it.seen + item.node.id) }
                 }
             }
             ScanResult(added, failed, missing).also { if (report || added > 0 || failed.isNotEmpty()) last.value = it }
