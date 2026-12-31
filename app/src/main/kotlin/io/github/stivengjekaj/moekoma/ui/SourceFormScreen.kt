@@ -34,7 +34,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +65,7 @@ import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.data.SafeWebViewClient
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -82,10 +85,16 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
     var fault by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(installed.id, id) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(installed.id, id, attempt, passes) {
+        if (form != null) return@LaunchedEffect
+        fault = null
         try {
             val source = container.sources.load(installed)
             form = if (id == ROOT_FORM) source.settingsForm() else source.form(id)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             fault = e.message ?: "The settings did not open."
         }
@@ -126,6 +135,7 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         val shown = form
         LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             fault?.let { text -> item { Text(text, color = palette.danger, style = MaterialTheme.typography.bodyMedium) } }
+            if (shown == null && fault != null) item { PillButton("Try again", { attempt++ }) }
             if (shown == null && fault == null) item { CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(32.dp)) }
             // Two sections of one form can have the same ID, so the key has the count of the earlier ones too.
             if (shown != null) itemsIndexed(shown.sections, key = { index, section -> "${shown.sections.take(index).count { it.id == section.id }}:${section.id}" }) { _, section ->

@@ -1,16 +1,19 @@
 package io.github.stivengjekaj.moekoma.ui
 
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.core.FormInput
 import io.github.stivengjekaj.moekoma.core.SourceForm
+import java.io.IOException
 import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** The form of the settings of a source. */
@@ -44,5 +47,20 @@ class SourceFormScreenTest : ScreenTest() {
         rule.onNode(hasSetTextAction()).run { performClick(); performTextInput("tea"); performImeAction() }
         rest(800)
         assertEquals(listOf("tea"), sent.toList())
+    }
+
+    @Test fun aFormThatDidNotOpenOpensAgain() {
+        var calls = 0
+        val made = install(object : FakeSource("a") {
+            override suspend fun settingsForm(): SourceForm {
+                if (calls++ == 0) throw IOException("the server is off")
+                return SourceForm("root", sections = listOf(SourceForm.Section("s", rows = listOf(SourceForm.Row("tag", "inputRow", "Tag", value = "")))))
+            }
+        })
+        show { SourceFormScreen(container, made, ROOT_FORM, "Settings", {}, {}) }
+        waitFor("the fault") { has("the server is off") }
+        rule.onNodeWithText("Try again").performClick()
+        waitFor("the form") { has("Tag") }
+        assertFalse(has("the server is off"))
     }
 }
