@@ -288,4 +288,19 @@ class LnReaderTest {
         val list = """[{"id":"a","name":"A"},{"id":"b","name":"B","version":"1","url":"https://x.test/b.js"},5]"""
         assertEquals(listOf("b"), LnReaderIndex.parse(list.toByteArray()).map { it.id })
     }
+
+    @Test fun keepsANumberInTheSettingsOfAPlugin() = runBlocking {
+        val code = """
+            exports.default = { id: 's', name: 'S', site: 'https://s.test/', version: '1', async popularNovels() { return []; }, async searchNovels() { return []; },
+              async parseNovel(path) { return { path, name: 'N', chapters: [] }; }, async parseChapter() { return ''; },
+              pluginSettings: { one: { value: 1, label: 'One' }, five: { value: 5, label: 'Five' }, on: { value: true, label: 'On', type: 'Switch' },
+                size: { value: 1, label: 'Size', type: 'Select', options: [{ label: 'Small', value: 0 }, { label: 'Large', value: 1 }] } } };
+        """
+        val source = LnReaderPlugin.load(SourceInfo("s", "S", "English", "1", code = "https://x.test/s.js", novels = true), code, fixedFetcher(emptyMap()))
+        assertEquals(
+            mapOf("one" to OptionValue.Text("1"), "five" to OptionValue.Text("5"), "on" to OptionValue.Toggle(true), "size" to OptionValue.Select("1")),
+            source.settingValues(),
+        )
+        source.close()
+    }
 }

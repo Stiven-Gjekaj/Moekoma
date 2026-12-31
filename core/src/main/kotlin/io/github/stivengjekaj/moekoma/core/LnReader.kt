@@ -221,8 +221,7 @@ class LnReaderPlugin private constructor(
         key to when {
             value is JsonArray -> OptionValue.Multi(strings(value))
             value is JsonPrimitive && value.booleanOrNull != null && !value.isString -> OptionValue.Toggle(value.booleanOrNull!!)
-            value is JsonPrimitive && value.isString -> if (spec["type"].text() == "Select") OptionValue.Select(value.content) else OptionValue.Text(value.content)
-            value is JsonPrimitive && value !is JsonNull -> OptionValue.Text(value.content)
+            value is JsonPrimitive && value !is JsonNull -> if (spec["type"].text() == "Select") OptionValue.Select(value.content) else OptionValue.Text(value.content)
             else -> return@mapNotNull null
         }
     }.toMap()
