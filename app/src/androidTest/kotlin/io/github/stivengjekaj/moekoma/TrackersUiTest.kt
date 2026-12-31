@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookFormat
+import io.github.stivengjekaj.moekoma.core.TrackerHit
 import io.github.stivengjekaj.moekoma.core.TrackerKind
 import io.github.stivengjekaj.moekoma.ui.MoekomaRoot
 import org.json.JSONObject
@@ -72,5 +73,12 @@ class TrackersUiTest {
         assertEquals(101, sent.getInt("id"))
         assertEquals("The last page finishes the comic.", 3, sent.getInt("progress"))
         assertEquals("COMPLETED", sent.getString("status"))
+
+        // The user read more on another device. A new link of the book does not take that away.
+        server("control/tracked?kind=anilist&id=101&progress=50&status=COMPLETED")
+        val link = container.model.library.value.book(book.id)!!.tracking.single()
+        container.trackers.track(book.id, TrackerHit(link.id, link.title, 1), TrackerKind.AniList)
+        compose.waitUntil(10_000) { container.model.library.value.book(book.id)!!.tracking.singleOrNull()?.sent == 50 }
+        assertEquals("AniList keeps the higher number.", 50, JSONObject(server("trackers/state")).getJSONObject("anilist").getInt("progress"))
     }
 }

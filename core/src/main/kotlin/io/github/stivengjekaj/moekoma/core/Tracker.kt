@@ -100,23 +100,67 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         }
     }
 
-    /** Tells the tracker the number of chapters that the user read. */
-    suspend fun setProgress(link: TrackLink, chapters: Int, finished: Boolean) {
+    /**
+     * The entry of a title in the list of the user. [read] is 0 and [status] is null when the title is not in the list.
+     * [total] is the number of chapters of the title, or null while the series goes on.
+     */
+    private class Entry(val read: Int, val status: String?, val total: Int?)
+
+    /** The entry that the site has now. An answer that the app cannot read is a fault, because the app must not take it for an entry with no chapters. */
+    private suspend fun entry(id: Int): Entry {
+        val media: JsonObject
+        val entry: JsonElement
+        val read: String
+        when (kind) {
+            TrackerKind.AniList -> {
+                if (token == null) throw TrackerException.NotSignedIn()
+                val answer = graphQL(
+                    "query (\$id: Int) { Media(id: \$id, type: MANGA) { chapters mediaListEntry { progress status } } }",
+                    buildJsonObject { put("id", id) },
+                )
+                media = (answer["data"] as? JsonObject)?.get("Media") as? JsonObject ?: throw TrackerException.Refused("no entry")
+                entry = media["mediaListEntry"] ?: throw TrackerException.Refused("no entry")
+                read = "progress"
+            }
+            TrackerKind.MyAnimeList -> {
+                media = json(signed(HttpRequest(url("https://api.myanimelist.net/v2/manga/$id", "manga/$id") + "?fields=num_chapters,my_list_status")))
+                if (media["id"].int() == null) throw TrackerException.Refused("no entry")
+                entry = media["my_list_status"] ?: JsonNull
+                read = "num_chapters_read"
+            }
+        }
+        val total = (media["chapters"] ?: media["num_chapters"]).int()?.takeIf { it > 0 }
+        if (entry is JsonNull) return Entry(0, null, total)
+        val values = entry as? JsonObject ?: throw TrackerException.Refused("no entry")
+        return Entry(values[read].int() ?: throw TrackerException.Refused("no entry"), values["status"]?.text(), total)
+    }
+
+    /**
+     * Tells the tracker the number of chapters that the user read, when it is higher than the number of the site. The
+     * app reads the entry of the site first, because the user can read in another place too. The status is "completed"
+     * only when the user read each chapter that the site counts. A title that is complete, or that the user reads
+     * again, keeps its status. The answer is the number that the site has after the call.
+     */
+    suspend fun setProgress(link: TrackLink, chapters: Int): Int {
+        val entry = entry(link.id)
+        if (chapters <= entry.read) return entry.read
+        val complete = entry.total != null && chapters >= entry.total
         when (kind) {
             TrackerKind.AniList -> graphQL(
                 "mutation (\$id: Int, \$progress: Int, \$status: MediaListStatus) { SaveMediaListEntry(mediaId: \$id, progress: \$progress, status: \$status) { id progress } }",
-                buildJsonObject { put("id", link.id); put("progress", chapters); put("status", if (finished) "COMPLETED" else "CURRENT") },
+                buildJsonObject { put("id", link.id); put("progress", chapters); put("status", if (complete) "COMPLETED" else entry.status?.takeIf { it == "COMPLETED" || it == "REPEATING" } ?: "CURRENT") },
             )
             TrackerKind.MyAnimeList -> json(
                 signed(
                     HttpRequest(
                         url("https://api.myanimelist.net/v2/manga/${link.id}/my_list_status", "manga/${link.id}/my_list_status"), "PATCH",
                         mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-                        form(mapOf("num_chapters_read" to chapters.toString(), "status" to if (finished) "completed" else "reading")).toByteArray(),
+                        form(mapOf("num_chapters_read" to chapters.toString(), "status" to if (complete || entry.status == "completed") "completed" else "reading")).toByteArray(),
                     ),
                 ),
             )
         }
+        return chapters
     }
 
     // The requests

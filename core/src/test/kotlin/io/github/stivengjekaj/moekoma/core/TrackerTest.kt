@@ -23,6 +23,35 @@ class TrackerTest {
         }
     }
 
+    /** A site that keeps one entry of the user, as AniList and MyAnimeList do. The entry is null when the list does not have the title. */
+    private class FakeList(private var entry: Pair<Int, String>? = null, private val total: Int? = null) {
+        val fetcher: Fetcher = { request ->
+            val body = request.body?.decodeToString().orEmpty()
+            val answer = if (request.url == "https://graphql.anilist.co") {
+                val variables = Json.parseToJsonElement(body).jsonObject["variables"]!!.jsonObject
+                variables["progress"]?.let { read ->
+                    entry = read.jsonPrimitive.int to variables["status"]!!.jsonPrimitive.content
+                    """{"data":{"SaveMediaListEntry":{"id":1,"progress":$read}}}"""
+                } ?: """{"data":{"Media":{"chapters":$total,"mediaListEntry":${entry?.let { """{"progress":${it.first},"status":"${it.second}"}""" }}}}}"""
+            } else if (request.method == "PATCH") {
+                val values = body.split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+                entry = values.getValue("num_chapters_read").toInt() to values.getValue("status")
+                "{}"
+            } else {
+                val status = entry?.let { ""","my_list_status":{"num_chapters_read":${it.first},"status":"${it.second}"}""" }.orEmpty()
+                """{"id":7,"title":"Sunrise","num_chapters":${total ?: 0}$status}"""
+            }
+            HttpResponse(200, request.url, emptyMap(), answer.toByteArray())
+        }
+
+        /** Sends a number of chapters, and gives the entry of the site after it. */
+        fun send(chapters: Int, kind: TrackerKind): String = runBlocking {
+            val now = Tracker(kind, "1", "t", fetcher).setProgress(TrackLink(kind, 7, "Sunrise"), chapters)
+            assertEquals("The app gets the number that the site has.", entry?.first, now)
+            entry?.let { "${it.first} ${it.second}" } ?: "none"
+        }
+    }
+
     private fun body(request: HttpRequest) = request.body?.decodeToString().orEmpty()
 
     @Test fun findsATitleOnAniListWithNoToken() = runBlocking {
@@ -36,9 +65,12 @@ class TrackerTest {
     }
 
     @Test fun sendsTheProgressToAniListWithTheToken() = runBlocking {
-        val site = FakeSite { 200 to """{"data":{"SaveMediaListEntry":{"id":1,"progress":3}}}""" }
-        Tracker(TrackerKind.AniList, "1", "abc", site.fetcher).setProgress(TrackLink(TrackerKind.AniList, 7, "Sunrise"), 3, finished = false)
-        val request = site.requests.single()
+        val site = FakeSite { request ->
+            200 to if ("SaveMediaListEntry" in body(request)) """{"data":{"SaveMediaListEntry":{"id":1,"progress":3}}}""" else """{"data":{"Media":{"chapters":null,"mediaListEntry":null}}}"""
+        }
+        Tracker(TrackerKind.AniList, "1", "abc", site.fetcher).setProgress(TrackLink(TrackerKind.AniList, 7, "Sunrise"), 3)
+        assertEquals("The app reads the entry, and then changes it.", 2, site.requests.size)
+        val request = site.requests.last()
         assertEquals("Bearer abc", request.headers["Authorization"])
         val variables = Json.parseToJsonElement(body(request)).jsonObject["variables"]!!.jsonObject
         assertEquals(7, variables["id"]!!.jsonPrimitive.int)
@@ -49,7 +81,7 @@ class TrackerTest {
     @Test fun refusesAChangeWithNoToken() {
         val site = FakeSite { 200 to "{}" }
         assertThrows(TrackerException.NotSignedIn::class.java) {
-            runBlocking { Tracker(TrackerKind.AniList, "1", null, site.fetcher).setProgress(TrackLink(TrackerKind.AniList, 7, "S"), 1, false) }
+            runBlocking { Tracker(TrackerKind.AniList, "1", null, site.fetcher).setProgress(TrackLink(TrackerKind.AniList, 7, "S"), 1) }
         }
         assertTrue("No request goes out with no token.", site.requests.isEmpty())
     }
@@ -83,16 +115,53 @@ class TrackerTest {
     @Test fun searchesAndPatchesMyAnimeListAtATestServer() = runBlocking {
         val site = FakeSite { request ->
             if (request.method == "PATCH") 200 to """{"status":"reading","num_chapters_read":4}"""
+            else if (request.url.substringBefore('?').endsWith("/21")) 200 to """{"id":21,"title":"Sunrise","num_chapters":4}"""
             else 200 to """{"data":[{"node":{"id":21,"title":"Sunrise","num_chapters":0}}]}"""
         }
         val tracker = Tracker(TrackerKind.MyAnimeList, "cid", "t", site.fetcher, base = "http://127.0.0.1:9/trackers")
         assertEquals("Zero chapters means that the count is not known.", listOf(TrackerHit(21, "Sunrise", null)), tracker.search("Sunrise"))
-        tracker.setProgress(TrackLink(TrackerKind.MyAnimeList, 21, "Sunrise"), 4, finished = true)
-        val (search, patch) = site.requests
+        tracker.setProgress(TrackLink(TrackerKind.MyAnimeList, 21, "Sunrise"), 4)
+        val (search, read, patch) = site.requests
         assertEquals("/trackers/myanimelist/manga", URI(search.url).path)
         assertEquals("Bearer t", search.headers["Authorization"])
+        assertEquals("/trackers/myanimelist/manga/21", URI(read.url).path)
         assertEquals("/trackers/myanimelist/manga/21/my_list_status", URI(patch.url).path)
         assertEquals("num_chapters_read=4&status=completed", body(patch))
+    }
+
+    @Test fun doesNotTakeTheProgressOfTheSiteDown() {
+        assertEquals("100 COMPLETED", FakeList(100 to "COMPLETED", total = 100).send(5, TrackerKind.AniList))
+        assertEquals("100 completed", FakeList(100 to "completed", total = 100).send(5, TrackerKind.MyAnimeList))
+        assertEquals("100 CURRENT", FakeList(100 to "CURRENT").send(100, TrackerKind.AniList))
+    }
+
+    @Test fun sendsAHigherNumberThanTheSiteHas() {
+        assertEquals("5 CURRENT", FakeList(4 to "PAUSED").send(5, TrackerKind.AniList))
+        assertEquals("5 reading", FakeList(4 to "on_hold").send(5, TrackerKind.MyAnimeList))
+        assertEquals("The title was not in the list.", "5 CURRENT", FakeList().send(5, TrackerKind.AniList))
+        assertEquals("5 reading", FakeList().send(5, TrackerKind.MyAnimeList))
+    }
+
+    @Test fun keepsTheStatusOfATitleThatIsCompleteOrThatTheUserReadsAgain() {
+        assertEquals("5 REPEATING", FakeList(4 to "REPEATING", total = 9).send(5, TrackerKind.AniList))
+        assertEquals("5 COMPLETED", FakeList(4 to "COMPLETED").send(5, TrackerKind.AniList))
+        assertEquals("5 completed", FakeList(4 to "completed").send(5, TrackerKind.MyAnimeList))
+    }
+
+    @Test fun completesATitleOnlyWhenTheSiteCountsNoMoreChapters() {
+        for ((total, status) in listOf(null to ("CURRENT" to "reading"), 12 to ("CURRENT" to "reading"), 10 to ("COMPLETED" to "completed"))) {
+            assertEquals("10 ${status.first}", FakeList(9 to "CURRENT", total).send(10, TrackerKind.AniList))
+            assertEquals("10 ${status.second}", FakeList(9 to "reading", total).send(10, TrackerKind.MyAnimeList))
+        }
+    }
+
+    @Test fun changesNothingWhenItCannotReadTheEntry() {
+        for (kind in TrackerKind.entries) {
+            val site = FakeSite { 200 to """{"data":{"x":1}}""" }
+            val error = assertThrows(TrackerException.Refused::class.java) { runBlocking { Tracker(kind, "1", "t", site.fetcher).setProgress(TrackLink(kind, 7, "S"), 5) } }
+            assertEquals("no entry", error.text)
+            assertEquals(1, site.requests.size)
+        }
     }
 
     @Test fun treatsAnExpiredTokenAsSignedOut() {

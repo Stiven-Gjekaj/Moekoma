@@ -58,7 +58,7 @@ class Trackers(context: Context, private val model: AppModel, private val secret
         signedIn.value = signedIn.value - kind
     }
 
-    /** Sends the progress of a book to each of its trackers. A tracker gets only a number that goes up. A failed call tries again at the next change of the book. */
+    /** Sends the progress of a book to each of its trackers. A tracker gets only a number that is higher than its own. A failed call tries again at the next change of the book. */
     fun sendProgress(id: UUID) {
         val book = model.library.value.book(id) ?: return
         for (link in book.tracking) {
@@ -66,9 +66,9 @@ class Trackers(context: Context, private val model: AppModel, private val secret
             val chapters = Tracker.progress(book.page, book.pageCount, book.finished, link.sent) ?: continue
             scope.launch {
                 try {
-                    tracker(link.kind).setProgress(link, chapters, book.finished)
+                    val now = tracker(link.kind).setProgress(link, chapters)
                     model.update(id) { current ->
-                        current.copy(tracking = current.tracking.map { if (it.kind == link.kind) it.copy(sent = maxOf(it.sent, chapters)) else it })
+                        current.copy(tracking = current.tracking.map { if (it.kind == link.kind) it.copy(sent = maxOf(it.sent, now)) else it })
                     }
                 } catch (e: TrackerException.NotSignedIn) {
                     model.fault.value = "Sign in to ${link.kind.label} again in Settings to send your progress."
