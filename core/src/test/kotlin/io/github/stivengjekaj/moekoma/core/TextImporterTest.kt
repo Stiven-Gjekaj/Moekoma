@@ -198,4 +198,11 @@ class TextImporterTest {
             assertEquals(2, TextImporter.split("Chapter 1\n" + "$line\n".repeat(200) + "Chapter 2\nText.\n").size)
         }
     }
+
+    @Test fun aTableOfContentsDoesNotMakeEmptyChapters() {
+        val parts = TextImporter.split("Contents\nCHAPTER 1\nChapter 2\nPart 2\n\nChapter 1\nText one.\nPart 2\nChapter 2\nText two.\n")
+        // "Part 2" has no text of its own, and the last one stays as a heading.
+        assertEquals(listOf(null, "Chapter 1", "Part 2", "Chapter 2"), parts.map { it.first })
+        assertEquals("Text one.", parts[1].second)
+    }
 }

@@ -78,7 +78,12 @@ object TextImporter {
             val result = chapters.map { it.first to it.second.joinToString("\n") }.toMutableList()
             // The text before the first heading is a chapter only when it has text.
             if (result.first().second.isBlank()) result.removeAt(0)
-            return result
+            // A line of a table of contents looks like a chapter with no text. The real chapter comes later.
+            val later = mutableSetOf<String>()
+            return result.asReversed().filter { (title, words) ->
+                val isNew = title == null || later.add(title.lowercase())
+                isNew || words.isNotBlank()
+            }.asReversed()
         }
         if (normal.length <= PART_LENGTH) return listOf(null to normal)
         val parts = mutableListOf<Pair<String?, String>>()
