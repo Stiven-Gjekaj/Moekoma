@@ -110,7 +110,8 @@ object Xhtml {
 
     /** The paragraphs of plain text. A blank line ends a paragraph. With no blank line, each line is a paragraph. */
     fun paragraphs(text: String): String {
-        val normal = text.replace("\r\n", "\n").replace('\r', '\n')
+        // A blank line at the start or at the end is not between two paragraphs.
+        val normal = text.replace("\r\n", "\n").replace('\r', '\n').trim()
         val blocks = if ("\n\n" in normal) normal.split("\n\n").map { it.replace('\n', ' ') } else normal.split("\n")
         return blocks.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n") { "<p>${escape(it)}</p>" }
     }

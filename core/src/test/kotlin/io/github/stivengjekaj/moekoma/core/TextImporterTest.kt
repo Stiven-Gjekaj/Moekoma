@@ -139,4 +139,12 @@ class TextImporterTest {
         assertEquals(listOf("The book", null), chapters.map { it.title })
         assertTrue(texts[0], "<h2>The book</h2>\n<blockquote><p>A quote</p></blockquote>" in texts[0])
     }
+
+    private fun chapterOf(name: String, text: String): String = File(importFile(name, text.toByteArray()).second, "chapters/0001.xhtml").readText()
+
+    @Test fun keepsEachLineAsAParagraphWhenBlankLinesEndTheChapter() {
+        val page = chapterOf("novel.txt", "Chapter 1\n\nThe sun came up.\nShe read.\nHe slept.\n\n\nChapter 2\n\nNoon.\nLunch.\n")
+        assertTrue(page, "<p>The sun came up.</p>\n<p>She read.</p>\n<p>He slept.</p>" in page)
+        assertEquals("<p>A b</p>\n<p>C</p>", Xhtml.paragraphs("\r\nA\r\nb\r\n\r\nC\r\n"))
+    }
 }
