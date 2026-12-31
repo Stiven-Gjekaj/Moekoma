@@ -426,10 +426,8 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                             TextButton(
                                 contentPadding = PaddingValues(0.dp),
                                 onClick = {
-                                    scope.launch {
-                                        container.downloads.cancel(other.id)
-                                        container.downloads.remove(other)
-                                        runCatching { sources.move(other, installed, details) }
+                                    container.scope.launch {
+                                        runCatching { container.move(other, installed, details) }
                                             .onFailure { container.model.fault.value = "The book did not move: ${it.message}" }
                                     }
                                 },

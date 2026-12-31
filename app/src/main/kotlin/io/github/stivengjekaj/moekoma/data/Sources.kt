@@ -522,7 +522,7 @@ class Sources(
 
     /**
      * Moves a book of the library to another source of the same title. The place of the user goes to the chapter with
-     * the same number in the new source. The chapters of the old source leave the device. The caller removes the
+     * the same number in the new source. The chapters of the old source leave the device. The caller stops the
      * downloads of the book first.
      */
     suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) {

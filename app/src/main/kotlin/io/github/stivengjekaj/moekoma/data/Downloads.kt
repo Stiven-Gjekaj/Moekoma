@@ -236,8 +236,11 @@ class Downloads(private val context: Context, private val model: AppModel, priva
             if (index >= end) return@forEachIndexed
             if (book.format == BookFormat.Novel) File(folder, chapter.path).delete() else ChapterDownload.remove(chapter, folder)
         }
-        stateFlow.update { it.copy(changes = it.changes + 1) }
+        touch()
     }
+
+    /** Tells the screens to read the chapters on the device again. */
+    fun touch() = stateFlow.update { it.copy(changes = it.changes + 1) }
 
     companion object {
         const val WORK = "chapter-downloads"

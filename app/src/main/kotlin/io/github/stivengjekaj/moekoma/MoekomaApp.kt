@@ -5,6 +5,9 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.data.networkFetcher
 import io.github.stivengjekaj.moekoma.data.Trackers
 import io.github.stivengjekaj.moekoma.data.ChapterChecks
@@ -85,6 +88,17 @@ class AppContainer(val app: Application, root: File = File(app.filesDir, "Moekom
             if (book.autoDownload && ChapterChecks.mayDownloadNow(app, settings.preferences.value.wifiOnly)) downloads.downloadChapters(book, first)
         }
     }
+
+    /**
+     * Moves a book to another source. Its downloads stop first, and the chapters of the old source leave the device when
+     * the move works. The caller uses [scope], so that a move goes on when the user leaves the screen.
+     */
+    suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails) {
+        downloads.cancel(book.id)
+        sources.move(book, to, details)
+        downloads.touch()
+    }
+
     val trackers = Trackers(app, model, model.secrets, networkFetcher(http), scope).also { trackers -> model.onPlaceChange = trackers::sendProgress }
     val discover = DiscoverFeed(sources, { model.library.value.installed }, scope)
     val updates = UpdateChecker(http)

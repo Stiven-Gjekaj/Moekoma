@@ -87,12 +87,10 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
     fun move() {
         val source = installed ?: return
         val jobs = usable
-        scope.launch {
+        container.scope.launch {
             var count = 0
             for ((book, details) in jobs) {
-                container.downloads.cancel(book.id)
-                container.downloads.remove(book)
-                runCatching { container.sources.move(book, source, details) }
+                runCatching { container.move(book, source, details) }
                     .onSuccess { count++ }
                     .onFailure { container.model.fault.value = "${book.title} did not move: ${it.message}" }
             }
