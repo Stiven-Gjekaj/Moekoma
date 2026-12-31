@@ -299,74 +299,66 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
 fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, title: String, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
-    var feed by remember { mutableStateOf<OpdsFeed?>(null) }
-    var results by remember { mutableStateOf<OpdsFeed?>(null) }
-    var fault by remember { mutableStateOf<String?>(null) }
-    var loadingMore by remember { mutableStateOf(false) }
+    val catalog = remember { feedPages() }
+    val results = remember { feedPages() }
+    /** True from the search until the user clears the field. */
+    var searched by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    val pages = if (searched) results else catalog
 
-    suspend fun fetch(address: String) = Opds.parse(container.model.fetch(address, source), address)
+    suspend fun fetch(address: String) =
+        Opds.parse(container.model.fetch(address, source), address).let { PageLoader.Page(it, it.next) }
 
-    val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(url, passes) {
-        try {
-            feed = fetch(url)
-            fault = null
-            if (url == source.url) container.model.learn(source.id, SourceKind.Opds, feed?.title)
-        } catch (e: NotAFeedException) {
-            fault = e.message
-        } catch (e: Exception) {
-            fault = e.message ?: "The catalog did not answer. (${e.javaClass.simpleName})"
+    LaunchedEffect(url) {
+        catalog.load(scope) {
+            fetch(url).also { if (url == source.url) container.model.learn(source.id, SourceKind.Opds, it.content.title) }
         }
     }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(passes) { pages.tryAgain() }
 
     fun search() {
-        val search = feed?.search ?: return
-        if (query.isBlank()) return
-        scope.launch {
+        val search = catalog.content?.search ?: return
+        val words = query
+        if (words.isBlank()) return
+        searched = true
+        results.load(scope) {
             val template = when (search) {
                 is OpdsSearch.Template -> search.text
-                is OpdsSearch.Description -> runCatching { Opds.openSearchTemplate(container.model.fetch(search.url, source)) }.getOrNull()
-            } ?: return@launch
-            results = runCatching { fetch(Opds.searchUrl(template, query)) }.getOrNull()
+                is OpdsSearch.Description -> Opds.openSearchTemplate(container.model.fetch(search.url, source))
+            } ?: throw NotAFeedException()
+            fetch(Opds.searchUrl(template, words))
         }
     }
 
-    fun loadMore() {
-        val next = (results ?: feed)?.next ?: return
-        loadingMore = true
-        scope.launch {
-            val page = runCatching { fetch(next) }.getOrNull()
-            loadingMore = false
-            page ?: return@launch
-            if (results != null) results = results!!.copy(publications = results!!.publications + page.publications, next = page.next)
-            else feed = feed!!.copy(publications = feed!!.publications + page.publications, navigation = feed!!.navigation + page.navigation, next = page.next)
-        }
-    }
-
-    SubScreen(if (results == null) feed?.title ?: title else "Results", onBack) {
-        val shown = results ?: feed
-        when {
-            fault != null -> EmptyArt("The catalog did not open", fault!!)
-            shown == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(112.dp),
-                contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                if (feed?.search != null) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        OutlinedTextField(
-                            value = query, onValueChange = { query = it; if (it.isEmpty()) results = null }, singleLine = true,
-                            placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        )
-                    }
+    SubScreen(if (searched) "Results" else catalog.content?.title ?: title, onBack) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(112.dp),
+            contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (catalog.content?.search != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            if (it.isEmpty()) {
+                                searched = false
+                                results.clear()
+                            }
+                        },
+                        singleLine = true,
+                        placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
                 }
+            }
+            pages.content?.let { shown ->
                 if (shown.navigation.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LinkList(shown.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
                 for (group in shown.groups) {
                     if (group.title.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text(group.title, style = MaterialTheme.typography.titleLarge) }
@@ -377,16 +369,17 @@ fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, tit
                 if (shown.navigation.isEmpty() && shown.publications.isEmpty() && shown.groups.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing here", "This page of the catalog is empty.") }
                 }
-                if (shown.next != null) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            PillButton(if (loadingMore) "Loading" else "Load more", ::loadMore, enabled = !loadingMore)
-                        }
-                    }
-                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                PageEnd(pages, if (pages.content == null) "The catalog did not open" else "The source did not answer") { pages.loadMore(scope, ::fetch) }
             }
         }
     }
+}
+
+/** The pages of one feed. A page with no books and no links can have a page after it. */
+private fun feedPages() = PageLoader<OpdsFeed, String> { feed, more ->
+    feed.copy(publications = feed.publications + more.publications, navigation = feed.navigation + more.navigation, next = more.next)
 }
 
 @Composable
