@@ -20,4 +20,10 @@ class SpreadsTest {
         assertEquals(4, Spreads.index(99, spreads))
         assertEquals(0, Spreads.index(-1, spreads))
     }
+
+    @Test fun movesThePairsAfterAWidePageAtTheStart() {
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2, 3), listOf(4, 5)), Spreads.make(6, { it == 1 }, shift = false))
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2), listOf(3, 4), listOf(5)), Spreads.make(6, { it == 1 }, shift = true))
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2, 3), listOf(4)), Spreads.make(5, { it == 0 }, shift = true))
+    }
 }
