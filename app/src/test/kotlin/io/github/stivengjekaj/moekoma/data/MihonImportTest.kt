@@ -39,4 +39,22 @@ class MihonImportTest : ModelTest() {
         main { coroutineScope { List(4) { async(Dispatchers.IO) { container.sources.importPendingMihon() } }.awaitAll() } }
         assertEquals(listOf("Tea"), titles)
     }
+
+    @Test fun aSeriesAndACategoryThatTheUserDeletedDoNotComeBackWhileAnotherSourceWaits() {
+        install(FakeSource("4242"), SourceKind.Mihon)
+        val result = main {
+            container.sources.importMihon(backup(Series(4242, "/tea", "Tea"), Series(7, "/rain", "Rain"), categories = listOf(Category("Later", 0))))
+        }
+        assertEquals(mapOf("7" to 1), result.waiting)
+        assertEquals(listOf("Tea"), titles)
+        assertEquals(listOf("Later"), container.model.library.value.categories.map { it.name })
+        container.model.change { it.copy(books = emptyList(), categories = emptyList()) }
+        main { container.sources.importPendingMihon() }
+        assertEquals(emptyList<String>(), titles)
+        assertEquals(emptyList<String>(), container.model.library.value.categories.map { it.name })
+        // The series that waits comes in with its source.
+        install(FakeSource("7"), SourceKind.Mihon)
+        main { container.sources.importPendingMihon() }
+        assertEquals(listOf("Rain"), titles)
+    }
 }

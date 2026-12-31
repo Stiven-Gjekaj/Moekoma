@@ -125,6 +125,10 @@ class Sources(
     suspend fun importMihon(bytes: ByteArray): MihonImport {
         val content = withContext(Dispatchers.IO) { MihonBackup.parse(bytes) }
         mihonImport.withLock { withContext(Dispatchers.IO) { keepPending(bytes) } }
+        // The categories of the backup that the library does not have yet come in, in their order.
+        val names = model.library.value.categories.map { it.name }.toSet()
+        val newCategories = content.categories.filter { it !in names }.map { BookCategory(name = it) }
+        if (newCategories.isNotEmpty()) model.change { it.copy(categories = it.categories + newCategories) }
         // The repositories of the backup go into the source list, and their sources install.
         val known = model.library.value.sources.map { it.url.trimEnd('/') }.toSet()
         val repositories = content.repositories.map { it.trimEnd('/') }.map { if (it.endsWith(".json")) it else "$it/index.min.json" }.filter { it !in known }
@@ -156,15 +160,12 @@ class Sources(
             pendingMihon.delete()
             return MihonImport(0, emptyMap())
         }
-        // The categories of the backup that the library does not have yet come in, in their order.
-        val names = model.library.value.categories.map { it.name }.toSet()
-        val newCategories = content.categories.filter { it !in names }.map { BookCategory(name = it) }
-        if (newCategories.isNotEmpty()) withContext(Dispatchers.Main) { model.change { it.copy(categories = it.categories + newCategories) } }
+        val ready = installed.filter { kind(it) == SourceKind.Mihon }.associateBy { it.info.id }
         val categories = model.library.value.categories
         var added = 0
         val waiting = linkedMapOf<String, Int>()
         for (entry in content.entries) {
-            val source = installed.firstOrNull { it.info.id == entry.source && kind(it) == SourceKind.Mihon }
+            val source = ready[entry.source]
             if (source == null) {
                 waiting.merge(entry.sourceName, 1, Int::plus)
                 continue
@@ -187,7 +188,9 @@ class Sources(
                 }
             }
         }
+        // Only the series that wait stay in the file, so a series that the user deletes does not come back.
         if (waiting.isEmpty()) pendingMihon.delete()
+        else if (content.entries.any { it.source in ready }) keepPending(MihonBackup.only(bytes) { it !in ready })
         return MihonImport(added, waiting)
     }
 
