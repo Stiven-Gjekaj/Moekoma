@@ -3,7 +3,10 @@ package io.github.stivengjekaj.moekoma.ui
 import android.content.Context
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
@@ -22,8 +25,11 @@ import io.github.stivengjekaj.moekoma.core.Translation
 object Words {
     @Volatile private var japanese: Translation? = null
 
-    /** The table of the language of the screen, or null for English. [MoekomaRoot] sets it. */
-    @Volatile private var active: Translation? = null
+    /**
+     * The table of the language of the screen, or null for English. [MoekomaRoot] sets it. It is a state of Compose, so
+     * that each open screen draws its words again when the language of the device changes.
+     */
+    private var active by mutableStateOf<Translation?>(null)
 
     private fun japanese(context: Context): Translation = japanese ?: synchronized(this) {
         japanese ?: Translation.parse(context.resources.openRawResource(R.raw.ja).bufferedReader().use { it.readText() })

@@ -263,6 +263,8 @@ class ChapterWebView(context: Context) : WebView(context) {
 class Speaker(context: Context) {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var ready = false
+    /** True when the device has no engine that starts. */
+    private var failed = false
     private var waiting: List<String>? = null
     private var sentences: List<String> = emptyList()
     var speaking by mutableStateOf(false)
@@ -276,6 +278,7 @@ class Speaker(context: Context) {
     private val tts = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
         main.post {
             ready = status == android.speech.tts.TextToSpeech.SUCCESS
+            failed = !ready
             waiting?.let { waiting = null; if (ready) start(it) else speaking = false }
         }
     }.apply {
@@ -299,6 +302,7 @@ class Speaker(context: Context) {
         stop()
         sentences = list
         if (list.isEmpty()) { onEnd(); return }
+        if (failed) return
         speaking = true
         // The engine starts after a moment. The first sentences wait for it.
         if (!ready) { waiting = list; return }

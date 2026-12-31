@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.ui
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import io.github.stivengjekaj.moekoma.data.Sources
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -29,6 +30,24 @@ class WordsTest {
             "4 series came into the library.", "These series come in when their source installs: en.tea (3).",
             "The book was not shared: No space", "The book was not downloaded: No network", "The library was not saved: No space",
             "The file cannot be read or saved: No space", "tea.epub cannot be opened.",
+        )
+        assertEquals(emptyList<String>(), texts.filter { tr(it) == it })
+    }
+
+    /** The count, the books, and the titles each have their words, so that no message has two languages. */
+    @Test
+    fun theResultOfACheckIsInOneLanguage() {
+        for (added in 0..2) for (failed in listOf(0, 1, 2, 5)) {
+            val message = Sources.Check(added, List(failed) { "緑茶" }, emptyList()).message()!!
+            assertEquals(message, null, Regex("[A-Za-z]+").find(tr(message))?.value)
+        }
+    }
+
+    @Test
+    fun aSourceThatIsNotReadyTellsItInJapanese() {
+        val texts = listOf(
+            "The code of 緑茶 is not on this device. Save the source list again.", "The server of 緑茶 is not in the source list.",
+            "緑茶 needs a page in a browser. Open it from the banner.",
         )
         assertEquals(emptyList<String>(), texts.filter { tr(it) == it })
     }

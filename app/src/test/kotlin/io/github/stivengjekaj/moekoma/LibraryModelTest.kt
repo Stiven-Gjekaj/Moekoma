@@ -16,8 +16,10 @@ import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.Library
 import io.github.stivengjekaj.moekoma.core.LibraryStore
 import io.github.stivengjekaj.moekoma.core.Novel
+import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.ReadingMode
 import io.github.stivengjekaj.moekoma.core.SourceLink
+import io.github.stivengjekaj.moekoma.data.ChapterChecks
 import java.io.File
 import java.time.Duration
 import java.util.UUID
@@ -96,6 +98,36 @@ class LibraryModelTest : ModelTest() {
         // The books come in after the user starts a new library.
         model.startNewLibrary()
         assertEquals(1, main { container.folders.scan() }.added)
+    }
+
+    @Test fun aCheckEndsWithTheLibraryOnTheDisk() {
+        val source = FakeSource("one")
+        source.onDetails = { OnlineDetails(it, chapters = chapters("c1", "c2", "c3")) }
+        val book = addSeries(install(source), 2)
+        val updates = main {
+            ChapterChecks.run(container.app, container)
+            runCatching { saved().updates }.getOrDefault(emptyList())
+        }
+        assertEquals(listOf(book.id to 2), updates.map { it.book to it.chapter })
+    }
+
+    @Test fun aBookOfAFolderIsOnTheDiskBeforeItsFileCountsAsSeen() {
+        documents().files["root/a.txt"] = "One."
+        restart("folders.json" to """{"folders":[{"uri":"${FakeDocuments.tree("root")}","name":"Books"}]}""")
+        assertEquals(1, main { container.folders.scan() }.added)
+        assertEquals(1, container.folders.folders.value.seen.size)
+        // Android can stop the app now, before the wait of the usual save ends.
+        assertEquals(1, runCatching { saved().books.size }.getOrDefault(0))
+    }
+
+    @Test fun aRestoreIsOnTheDiskBeforeTheFilesOfTheOldBooksGo() {
+        val gone = Book(title = "Gone", fileName = "g.cbz", pageCount = 1)
+        model.change { Library(books = listOf(gone)) }
+        settle("the old library in the file") { runCatching { saved().books.size }.getOrDefault(0) == 1 }
+        model.folder(gone).mkdirs()
+        main { model.restore(Backup(library = Library())) }
+        assertEquals(emptyList<String>(), folders())
+        assertEquals(emptyList<Book>(), saved().books)
     }
 
     @Test fun aFileThatDoesNotOpenIsNotADamagedArchive() {

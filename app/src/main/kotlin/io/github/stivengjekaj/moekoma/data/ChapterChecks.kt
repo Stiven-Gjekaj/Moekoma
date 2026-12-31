@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.MainActivity
 import io.github.stivengjekaj.moekoma.MoekomaApp
 import io.github.stivengjekaj.moekoma.R
@@ -72,6 +73,14 @@ object ChapterChecks {
         }
     }
 
+    /** Checks the read list, and tells each book with new chapters. */
+    suspend fun run(context: Context, container: AppContainer) {
+        val check = container.sources.refreshAll(listedOnly = true)
+        // Android can stop the app after the work, so the check waits until the library is on the disk.
+        container.model.flush()?.join()
+        notify(context, check.found)
+    }
+
     /** False when the user allows the downloads of new chapters only on Wi-Fi and the network of the device costs money. */
     fun mayDownloadNow(context: Context, wifiOnly: Boolean): Boolean =
         !wifiOnly || context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
@@ -80,11 +89,7 @@ object ChapterChecks {
 /** The check of the read list in the background. Each book with new chapters gets a notification. */
 class ChapterCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val container = (applicationContext as MoekomaApp).container
-        val check = container.sources.refreshAll(listedOnly = true)
-        // Android can stop the app after the work, so the library writes at once.
-        container.model.flush()
-        ChapterChecks.notify(applicationContext, check.found)
+        ChapterChecks.run(applicationContext, (applicationContext as MoekomaApp).container)
         return Result.success()
     }
 }
