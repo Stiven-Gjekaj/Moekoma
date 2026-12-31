@@ -49,6 +49,24 @@ class TextDecodingTest {
         }
     }
 
+    @Test fun readsTheEncodingThatAFileNames() {
+        for (meta in listOf("<meta charset=\"windows-1251\">", "<meta http-equiv='Content-Type' content='text/html; charset=windows-1251'>")) {
+            // Two Russian words in an English text are too few to find the encoding with no help.
+            val html = "<html><head>$meta<title>Белые ночи</title></head><body>A long text in English comes here.</body></html>"
+            assertEquals("Белые ночи", importFile("p.html", data(html, "windows-1251")).first.title)
+        }
+        // XML does not know the entity, so the parser reads the document again.
+        val xml = "<?xml version=\"1.0\" encoding=\"windows-1251\"?><p>Глава&nbsp;первая, a long text in English comes here</p>"
+        assertTrue(XmlElement.parse(data(xml, "windows-1251"))!!.text.startsWith("Глава"))
+    }
+
+    @Test fun aWrongNameOfTheEncodingDoesNotChangeUnicode() {
+        val html = "<meta charset=\"utf-16\"><title>Белые ночи</title>"
+        assertEquals(html, TextDecoding.decodeMarkup(html.toByteArray()))
+        val marked = "<meta charset=\"windows-1251\"><title>Белые ночи</title>"
+        assertEquals(marked, TextDecoding.decodeMarkup(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + marked.toByteArray(Charsets.UTF_16LE)))
+    }
+
     @Test fun oneWrongByteKeepsAnAsianText() {
         for (name in listOf("shift_jis", "gb18030", "euc-kr", "big5", "euc-jp")) {
             val words = when (name) {

@@ -19,7 +19,7 @@ object TextImporter {
     fun importHtml(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
         folder.mkdirs()
         File(folder, "chapter.html").writeBytes(data)
-        val html = TextDecoding.decode(data)
+        val html = TextDecoding.decodeMarkup(data)
         val found = Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE).find(html)
             ?.value?.replace(Regex("<[^>]+>"), "")?.nonEmpty()
         val novel = Novel(title = found ?: ComicImporter.title(fileName), chapters = listOf(Novel.Chapter(path = "chapter.html")))

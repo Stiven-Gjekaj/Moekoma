@@ -122,6 +122,20 @@ object TextDecoding {
         return String(data, detect(data))
     }
 
+    /** Reads XML or HTML. The encoding that the start of the file names comes before a guess. */
+    fun decodeMarkup(data: ByteArray): String {
+        val start = String(data, 0, minOf(data.size, 1024), Charsets.ISO_8859_1)
+        val name = markupEncoding.find(start)?.groupValues?.get(1)?.lowercase() ?: return decode(data)
+        // As in a browser, the old names of these encodings mean the larger encodings that hold them.
+        val larger = mapOf("gb2312" to "GB18030", "gbk" to "GB18030", "iso-8859-1" to "windows-1252")
+        val charset = runCatching { Charset.forName(larger[name] ?: name) }.getOrNull()
+        // The name is readable as one byte for each letter, so the text is not UTF-16.
+        if (charset == null || charset.name().startsWith("UTF-")) return decode(data)
+        return String(data, charset)
+    }
+
+    private val markupEncoding = Regex("""(?:<\?xml[^>]*?encoding|<meta[^>]*?charset)\s*=\s*["']?([A-Za-z0-9_.:-]+)""", RegexOption.IGNORE_CASE)
+
     /** Finds the encoding of a text that is not Unicode, from a part of it that has bytes above 0x7F. */
     private fun detect(data: ByteArray): Charset {
         val start = maxOf(data.indexOfFirst { it < 0 } - 1024, 0)

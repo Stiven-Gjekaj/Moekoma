@@ -58,7 +58,7 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
          */
         fun parse(data: ByteArray): XmlElement? {
             build(InputSource(data.inputStream()))?.let { return it }
-            var text = TextDecoding.decode(data)
+            var text = TextDecoding.decodeMarkup(data)
             for ((entity, value) in htmlEntities) text = text.replace(entity, value)
             return build(InputSource(StringReader(text)))
         }
