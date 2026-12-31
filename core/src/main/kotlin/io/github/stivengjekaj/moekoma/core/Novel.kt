@@ -103,6 +103,19 @@ data class Novel(
         File(folder, FILE_NAME).writeText(json.encodeToString(serializer(), this))
     }
 
+    /**
+     * The place in the list of the source of the chapter at [place] in the book. The two are not the same number,
+     * because the book keeps the chapters that the source removed. For such a chapter, it is the next chapter that the
+     * source has, or the last one before it.
+     */
+    fun index(place: Int, online: List<OnlineChapter>): Int? {
+        if (place !in chapters.indices) return null
+        val indices = mutableMapOf<String, Int>()
+        online.forEachIndexed { index, chapter -> indices.putIfAbsent(chapter.id, index) }
+        fun index(chapter: Chapter) = chapter.remote?.let { indices[it] }
+        return chapters.drop(place).firstNotNullOfOrNull(::index) ?: chapters.take(place).asReversed().firstNotNullOfOrNull(::index)
+    }
+
     companion object {
         const val FILE_NAME = "novel.json"
         private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; explicitNulls = false }

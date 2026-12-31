@@ -8,7 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.stivengjekaj.moekoma.data.Downloads
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import io.github.stivengjekaj.moekoma.ui.MoekomaRoot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -38,7 +38,7 @@ class StorageUiTest {
             val installed = container.model.library.value.installed.first { it.info.id == "en.test" }
             val source = container.sources.load(installed)
             val book = container.sources.add(source.details(source.popular(1).items.single()), installed, listed = true)
-            container.downloads.enqueue(listOf(Downloads.Job(book.id, 0)))
+            container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 0)))
             container.downloads.run { _, _, _ -> }
             book
         }

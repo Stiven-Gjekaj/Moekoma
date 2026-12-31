@@ -65,7 +65,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
     val installed = library.installed.firstOrNull { it.id == target }
     val usable = books.mapNotNull { book -> matches?.get(book.id)?.takeIf { it.second }?.first?.let { book to it } }
 
-    // A match is for one source and for the chosen books, so a change of them also stops the search.
+    /** A match is for one source and for the chosen books, so a change of them also stops the search. */
     fun clearMatches() {
         search?.cancel()
         search = null
@@ -90,6 +90,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                 val details = best?.let { runCatching { loaded.details(it) }.getOrNull() }
                     // A title with no chapters is no place for a book.
                     ?.takeIf { it.chapters.isNotEmpty() }
+                ensureActive()
                 found[book.id] = details to (details != null)
             }
             ensureActive()
@@ -101,12 +102,10 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
     fun move() {
         val source = installed ?: return
         val jobs = usable
-        scope.launch {
+        container.scope.launch {
             var count = 0
             for ((book, details) in jobs) {
-                container.downloads.cancel(book.id)
-                container.downloads.remove(book)
-                runCatching { container.sources.move(book, source, details) }
+                runCatching { container.move(book, source, details) }
                     .onSuccess { count++ }
                     .onFailure { container.model.fault.value = "${book.title} did not move: ${it.message}" }
             }

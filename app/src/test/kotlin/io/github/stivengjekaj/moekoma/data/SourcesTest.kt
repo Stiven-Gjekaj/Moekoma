@@ -1,0 +1,274 @@
+package io.github.stivengjekaj.moekoma.data
+
+import io.github.stivengjekaj.moekoma.FakeSource
+import io.github.stivengjekaj.moekoma.ModelTest
+import io.github.stivengjekaj.moekoma.chapters
+import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.OnlineDetails
+import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import io.github.stivengjekaj.moekoma.core.SourceKind
+import io.github.stivengjekaj.moekoma.core.SourceLink
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import okhttp3.Response
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A plugin of a version, whose list has the name of the version and the saved word of the user. A load writes a setting. */
+private fun plugin(version: String) = """
+const { storage } = require('@libs/storage');
+storage.set('loaded', '$version');
+exports.default = {
+  id: 'quiet', name: 'Quiet', site: 'https://quiet.test/', version: '$version',
+  popularNovels: async () => [{ name: '$version ' + storage.get('word'), path: 'a' }],
+  searchNovels: async () => [], parseNovel: async () => ({}), parseChapter: async () => '',
+};
+"""
+
+/** The sources of the lists, and the books that come from them. */
+class SourcesTest : ModelTest() {
+    private val moved = OnlineDetails(OnlineSeries("n", "Tea"), chapters = chapters("new1", "new2", "new3"))
+
+    @Test fun aCheckThatEndsAfterAMoveAddsNoChapterOfTheOldSource() {
+        val old = FakeSource("old")
+        val book = addSeries(install(old), 2)
+        val target = install(FakeSource("new"))
+        val asked = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        old.onDetails = { asked.complete(Unit); answer.await(); OnlineDetails(it, chapters = chapters("c1", "c2", "c3")) }
+        val check = container.scope.async { container.sources.refresh(book) }
+        until("the question") { asked.isCompleted }
+        main { container.sources.move(book, target, moved) }
+        answer.complete(Unit)
+        until("the end of the check") { check.isCompleted }
+        val now = container.model.library.value.book(book.id)!!
+        assertEquals("new", now.origin!!.source)
+        assertEquals(listOf("new1", "new2", "new3"), container.model.novel(now)!!.chapters.map { it.remote })
+    }
+
+    @Test fun aChapterThatComesAfterAMoveLeavesNoFile() {
+        val old = FakeSource("old", novels = true)
+        val book = addSeries(install(old), 2)
+        val target = install(FakeSource("new", novels = true))
+        val asked = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        old.onContent = { asked.complete(Unit); answer.await(); ChapterContent.Html("<p>old</p>") }
+        val open = container.scope.async { runCatching { container.sources.chapterFile(book, 0) } }
+        until("the question") { asked.isCompleted }
+        main { container.sources.move(book, target, moved) }
+        answer.complete(Unit)
+        until("the end of the download") { open.isCompleted }
+        assertEquals(emptySet<Int>(), container.downloads.downloaded(container.model.library.value.book(book.id)!!))
+    }
+
+    @Test fun aLineThatTheUserRemovesDuringTheInstallInstallsNoSource() {
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        lateinit var base: String
+        base = serve(
+            "/list/plugins.min.json" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"1.0.0","url":"$base/code.js","iconUrl":""}]""".toByteArray() },
+            "/code.js" to { _ -> asked.countDown(); answer.await(); "code".toByteArray() },
+        )
+        container.sources.save("$base/list/plugins.min.json")
+        until("the download of the code") { asked.count == 0L }
+        container.sources.save("")
+        answer.countDown()
+        until("the end of the setup") { container.sources.setup.value == null }
+        pause(500)
+        assertEquals(emptyList<String>(), container.model.library.value.installed.map { it.info.id })
+        assertEquals(emptyList<String>(), File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toList())
+    }
+
+    @Test fun theCodeAndTheSettingsOfARemovedLineLeaveTheDevice() {
+        val made = install(FakeSource("quiet"))
+        val code = SourceCode(container.model.root)
+        code.file(made).apply { parentFile!!.mkdirs(); writeText("code") }
+        code.settings(made).writeText("{}")
+        container.sources.save("")
+        assertEquals(emptyList<String>(), File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toList())
+    }
+
+    @Test fun theCodeOfASourceDownloadsWithThePasswordOfItsList() {
+        val base = serve("/code.js" to { exchange -> checkNotNull(exchange.requestHeaders.getFirst("Authorization")); "code".toByteArray() })
+        val link = SourceLink(url = "$base/list/plugins.min.json", kind = SourceKind.LnReader, username = "reader")
+        container.model.change { it.copy(sources = listOf(link)) }
+        val info = FakeSource("quiet").info.copy(code = "$base/code.js")
+        main { container.sources.install(info, link) }
+        assertEquals("code", SourceCode(container.model.root).file(InstalledSource(link.id, info)).readText())
+    }
+
+    @Test fun aChapterWithNoTextLeavesNoFileAndDownloadsTheNextTime() {
+        val source = FakeSource("n", novels = true)
+        val book = addSeries(install(source), 1)
+        for (empty in listOf("", "<div> &nbsp;</div>")) {
+            source.onContent = { ChapterContent.Html(empty) }
+            assertEquals("The chapter has no text.", main { runCatching { container.sources.chapterFile(book, 0) } }.exceptionOrNull()?.message)
+        }
+        source.onContent = { ChapterContent.Html("<p>Dawn</p>") }
+        assertTrue("Dawn" in main { container.sources.chapterFile(book, 0) }.readText())
+    }
+
+    @Test fun aChapterWithOnlyAnImageOpens() {
+        val source = FakeSource("n", novels = true)
+        val book = addSeries(install(source), 1)
+        source.onContent = { ChapterContent.Html("<img src=\"https://a.test/1.jpg\">") }
+        assertTrue(main { container.sources.chapterFile(book, 0) }.isFile)
+    }
+
+    @Test fun aSourceThatTheUserRemovesWhileItLoadsLeavesTheMemory() {
+        val made = install(FakeSource("a"), SourceKind.Suwayomi)
+        LoadedSources.remove(made.id)
+        // Nothing loads before the source is gone, because the load asks for the library of the app.
+        val load = container.scope.async { runCatching { container.sources.load(made) } }
+        container.sources.uninstall(made)
+        until("the end of the load") { load.isCompleted }
+        assertNull(LoadedSources.get(made.id))
+    }
+
+    @Test fun aCallerThatLeavesDoesNotEndTheLoadOfTheOthers() {
+        val made = install(FakeSource("a"), SourceKind.Suwayomi)
+        LoadedSources.remove(made.id)
+        val left = container.scope.async { container.sources.load(made) }
+        left.cancel()
+        until("the source") { LoadedSources.get(made.id) != null }
+    }
+
+    @Test fun aCallerThatLeavesDoesNotStopTheAddOfABook() {
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val source = object : FakeSource("a") {
+            override suspend fun image(image: RemoteImage): Response { asked.countDown(); answer.await(); throw IOException("no cover") }
+        }
+        val made = install(source)
+        val details = OnlineDetails(OnlineSeries("s", "Tea", cover = "http://127.0.0.1:9/cover"), chapters = chapters("c1"))
+        val first = container.scope.async { container.sources.add(details, made, false) }
+        until("the first add") { asked.count == 0L }
+        val second = container.scope.async { runCatching { container.sources.add(details, made, true) } }
+        pause(100)
+        first.cancel()
+        answer.countDown()
+        until("the end of the second add") { second.isCompleted }
+        val books = container.model.library.value.books
+        assertEquals(listOf(true), books.map { it.listed })
+    }
+
+    /** A list with one plugin, whose version and code the test changes. */
+    private inner class Server(@Volatile var version: String, @Volatile var code: String) {
+        @Volatile var onCode: () -> Unit = {}
+        private lateinit var base: String
+        val source get() = container.model.library.value.installed.single()
+        val files = SourceCode(container.model.root)
+        val names get() = File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toSet()
+
+        init {
+            base = serve(
+                "/list/plugins.min.json" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"$version","url":"$base/code.js","iconUrl":""}]""".toByteArray() },
+                "/code.js" to { _ -> onCode(); code.toByteArray() },
+            )
+        }
+
+        fun save() {
+            container.sources.save("$base/list/plugins.min.json")
+        }
+
+        /** Installs the first version, with a word of the user in its settings. */
+        fun start() {
+            save()
+            until("the first version") { container.model.library.value.installed.size == 1 && container.sources.setup.value == null }
+            files.settings(source).writeText("""{"word":"tea"}""")
+        }
+
+        fun title() = main { container.sources.load(source).popular(1) }.items.single().title
+    }
+
+    @Test fun anInstalledSourceGetsTheNewVersionOfItsListAndKeepsItsSettings() {
+        val server = Server("1", plugin("1")).apply { start() }
+        val old = server.source
+        assertEquals("1 tea", server.title())
+        server.version = "2"
+        server.code = plugin("2")
+        server.save()
+        until("the new version") { server.source.info.version == "2" }
+        assertEquals("2 tea", server.title())
+        assertEquals("A screen from before the update uses the new version.", "2 tea", main { container.sources.load(old).popular(1) }.items.single().title)
+        assertEquals(setOf("quiet.code", "quiet.settings.json"), server.names)
+    }
+
+    @Test fun aNewVersionThatDoesNotLoadLeavesTheOldOneInUse() {
+        val server = Server("1", plugin("1")).apply { start() }
+        val settings = server.files.settings(server.source).readText()
+        var asked = 0
+        server.onCode = { asked++ }
+        server.version = "2"
+        server.code = plugin("2") + "throw new Error('broken');"
+        server.save()
+        until("the download") { asked == 1 && container.sources.setup.value == null }
+        pause(300)
+        assertEquals("1", server.source.info.version)
+        assertEquals(settings, server.files.settings(server.source).readText())
+        assertEquals("1 tea", server.title())
+        assertEquals(setOf("quiet.code", "quiet.settings.json"), server.names)
+    }
+
+    @Test fun aSourceThatTheUserRemovesDuringItsUpdateDoesNotComeBack() {
+        val server = Server("1", plugin("1")).apply { start() }
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        server.onCode = { asked.countDown(); answer.await() }
+        server.version = "2"
+        server.code = plugin("2")
+        server.save()
+        until("the download of the new version") { asked.count == 0L }
+        container.sources.uninstall(server.source)
+        answer.countDown()
+        until("the end of the setup") { container.sources.setup.value == null }
+        pause(300)
+        assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
+        assertEquals(emptySet<String>(), server.names)
+    }
+
+    @Test fun anApkThatDoesNotLoadLeavesTheOldApkInUse() {
+        val base = serve("/tea-v2.apk" to { _ -> "no APK".toByteArray() }, "/tea.apk" to { _ -> "no APK".toByteArray() })
+        val link = SourceLink(url = "$base/repo.json", kind = SourceKind.Mihon)
+        container.model.change { it.copy(sources = listOf(link)) }
+        val folder = File(container.app.filesDir, "Mihon").apply { mkdirs() }
+        // The first new version has a URL of its own. The second one has the URL of the old version.
+        for ((old, new) in listOf("tea-v1.apk" to "tea-v2.apk", "tea.apk" to "tea.apk")) {
+            val made = InstalledSource(link.id, FakeSource("9").info.copy(code = "$base/$old"))
+            container.model.change { it.copy(installed = listOf(made)) }
+            val file = File(folder, old).apply { writeText("the old APK") }
+            container.sources.useKey(link, "key")
+            val fault = main { runCatching { container.sources.update(listOf(made.info.copy(version = "2", code = "$base/$new")), link) } }.exceptionOrNull()
+            assertEquals("The file is not an APK.", fault?.message)
+            assertEquals(listOf(made), container.model.library.value.installed)
+            assertEquals("the old APK", file.readText())
+            assertEquals(listOf(old), folder.list()!!.toList())
+            file.delete()
+        }
+    }
+
+    @Test fun theInstalledSourcesGetTheirNewVersionsOneTimeADayAndNothingElseChanges() {
+        val server = Server("1", plugin("1")).apply { start() }
+        server.version = "2"
+        server.code = plugin("2")
+        container.sources.updateSoon(now = 100_000_000_000)
+        until("the new version") { server.source.info.version == "2" && container.sources.setup.value == null }
+        server.version = "3"
+        server.code = plugin("3")
+        container.sources.updateSoon(now = 100_000_000_000 + 23 * 3_600_000)
+        pause(500)
+        assertEquals("2", server.source.info.version)
+        container.sources.updateSoon(now = 100_000_000_000 + 25 * 3_600_000)
+        until("the third version") { server.source.info.version == "3" && container.sources.setup.value == null }
+        // A source that the user removed stays away.
+        container.sources.uninstall(server.source)
+        container.sources.updateSoon(now = 100_000_000_000 + 50 * 3_600_000)
+        pause(500)
+        assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
+    }
+}

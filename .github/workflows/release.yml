@@ -17,6 +17,14 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      # The app offers an update when the tag is higher than its own version. A wrong tag offers the same APK again.
+      - name: Check the tag
+        run: |
+          version=$(sed -n 's/.*versionName *= *"\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag is $GITHUB_REF_NAME, but the version of the app is $version." >&2
+            exit 1
+          fi
       - name: Write the release key
         run: echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release.jks"
       - name: Build the signed APK
@@ -25,7 +33,7 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
-          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease
+          ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk Moekoma.apk
       # The app updates itself only from an APK with the same signature. A release with no signature must fail here.
       - name: Check the signature
@@ -36,6 +44,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Moekoma.apk \
+          # A tag such as v2.2.0-rc1 is a test release. It must not become the latest release.
+          case "$GITHUB_REF_NAME" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          gh release create "$GITHUB_REF_NAME" Moekoma.apk --prerelease="$prerelease" \
             --title "Moekoma $GITHUB_REF_NAME" \
             --notes "See CHANGELOG.md. The newest APK is always at https://github.com/${{ github.repository }}/releases/latest/download/Moekoma.apk"

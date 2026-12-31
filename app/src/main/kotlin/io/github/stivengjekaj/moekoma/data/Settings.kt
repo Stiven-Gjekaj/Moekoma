@@ -66,6 +66,11 @@ class Settings(context: Context) {
     private val state = MutableStateFlow(read())
     val preferences: StateFlow<Preferences> = state.asStateFlow()
 
+    /** The time of the last look for new versions of the installed sources, in milliseconds. */
+    var sourcesUpdated: Long
+        get() = prefs.getLong("sourcesUpdated", 0)
+        set(value) = prefs.edit().putLong("sourcesUpdated", value).apply()
+
     private fun read() = Preferences(
         appearance = prefs.getString("appearance", null)?.let { name -> Appearance.entries.firstOrNull { it.name == name } } ?: Appearance.System,
         refreshEvery = prefs.getInt("refreshEvery", 0),

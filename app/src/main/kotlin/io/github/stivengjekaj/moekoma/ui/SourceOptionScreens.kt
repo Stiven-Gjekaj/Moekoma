@@ -23,10 +23,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,11 +40,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.NumberText
 import io.github.stivengjekaj.moekoma.core.OptionValue
 import io.github.stivengjekaj.moekoma.core.SourceOption
+import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** One filter or setting of a source, in the form of its kind. */
 @Composable
@@ -114,23 +120,30 @@ fun OptionEditor(option: SourceOption, value: OptionValue, onChange: (OptionValu
                 Text(option.title, style = MaterialTheme.typography.titleSmall)
                 val range = value as? OptionValue.Range ?: OptionValue.Range(null, null)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    listOf("From" to range.from, "To" to range.to).forEachIndexed { index, (label, number) ->
-                        OutlinedTextField(
-                            value = number?.let { if (kind.decimal) it.toString() else it.toLong().toString() }.orEmpty(),
-                            onValueChange = { text ->
-                                val parsed = text.toDoubleOrNull()
-                                onChange(if (index == 0) range.copy(from = parsed) else range.copy(to = parsed))
-                            },
-                            singleLine = true, label = { Text(label) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    NumberField("From", range.from, kind.decimal, Modifier.weight(1f)) { onChange(range.copy(from = it)) }
+                    NumberField("To", range.to, kind.decimal, Modifier.weight(1f)) { onChange(range.copy(to = it)) }
                 }
             }
         }
     }
+}
+
+/** A field for a number. It keeps the text of the user, such as "1." on the way to "1.5", until the number changes. */
+@Composable
+private fun NumberField(label: String, number: Double?, decimal: Boolean, modifier: Modifier, onChange: (Double?) -> Unit) {
+    val palette = LocalPalette.current
+    var typed by remember { mutableStateOf("") }
+    OutlinedTextField(
+        value = if (NumberText.parse(typed, decimal) == number) typed else number?.let(NumberText::format).orEmpty(),
+        onValueChange = { text ->
+            typed = text
+            onChange(NumberText.parse(text, decimal))
+        },
+        singleLine = true, label = { Text(label) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -160,7 +173,8 @@ fun FilterSheet(options: List<SourceOption>, applied: Map<String, OptionValue>, 
             PillButton("Apply", { onApply(values.filter { (id, value) -> options.firstOrNull { it.id == id }?.initial != value }) })
         }
         LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(options, key = { it.id }) { option ->
+            // Two filters of one source can have the same ID, so the ID is not a key.
+            items(options) { option ->
                 OptionEditor(option, values[option.id] ?: option.initial) { values = values + (option.id to it) }
             }
         }
@@ -171,30 +185,51 @@ fun FilterSheet(options: List<SourceOption>, applied: Map<String, OptionValue>, 
 @Composable
 fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
     var options by remember { mutableStateOf<List<SourceOption>?>(null) }
     var values by remember { mutableStateOf<Map<String, OptionValue>>(emptyMap()) }
+    val saving = remember { Mutex() }
     var asForm by remember { mutableStateOf(false) }
-    LaunchedEffect(installed.id) {
-        val source = runCatching { container.sources.load(installed) }.getOrNull()
-        asForm = runCatching { source?.hasSettingsForm() == true }.getOrDefault(false)
-        options = source?.settingOptions().orEmpty()
-        values = source?.settingValues().orEmpty()
+    var fault by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(installed.id, attempt, passes) {
+        if (options != null) return@LaunchedEffect
+        fault = null
+        try {
+            val source = container.sources.load(installed)
+            asForm = source.hasSettingsForm()
+            if (asForm) return@LaunchedEffect
+            val found = source.settingOptions()
+            values = source.settingValues()
+            options = found
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
+        }
     }
     // A source with a settings form shows the form, with its groups, pages, and sign-ins.
     if (asForm) return SourceFormScreen(container, installed, ROOT_FORM, "${installed.info.name} settings", open, onBack)
     SubScreen("${installed.info.name} settings", onBack) {
         val list = options
-        if (list == null) {
+        val text = fault
+        if (text != null) {
+            EmptyArt("The source did not answer", text) { PillButton("Try again", { attempt++ }) }
+        } else if (list == null) {
             CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(32.dp))
         } else if (list.isEmpty()) {
             EmptyArt("No settings", "This source has no settings.")
         } else {
             LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                items(list, key = { it.id }) { option ->
+                items(list) { option ->
                     OptionEditor(option, values[option.id] ?: option.initial) { value ->
                         values = values + (option.id to value)
-                        scope.launch { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
+                        // The change goes to the source also when the user leaves the screen. A save waits for the
+                        // save before it, so that the source keeps the last value.
+                        container.scope.launch {
+                            saving.withLock { runCatching { container.sources.load(installed).setSetting(option.id, value) } }
+                            container.sources.settingsChanged(installed)
+                        }
                     }
                 }
                 item {

@@ -69,6 +69,12 @@ object MihonBackup {
     @Serializable
     private class Repository(@ProtoNumber(1) val baseUrl: String = "", @ProtoNumber(2) val name: String = "")
 
+    /** The backup with only the series of the sources that [waits] gives true for, such as for a later import. */
+    fun only(bytes: ByteArray, waits: (String) -> Boolean): ByteArray {
+        val file = decode(bytes)
+        return ProtoBuf.encodeToByteArray(File.serializer(), File(file.manga.filter { waits(it.source.toString()) }, file.categories, file.sources, file.repositories))
+    }
+
     /** One series of the backup, with its chapters from the oldest to the newest. */
     data class Entry(
         /** The ID of the Mihon source, as text, which is the ID of an installed Mihon source. */
@@ -94,11 +100,13 @@ object MihonBackup {
 
     class NotABackupException : Exception("The file is not a backup of Mihon.")
 
+    private fun decode(bytes: ByteArray): File = runCatching {
+        val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
+        ProtoBuf.decodeFromByteArray(File.serializer(), data)
+    }.getOrElse { throw NotABackupException() }
+
     fun parse(bytes: ByteArray): Content {
-        val file = runCatching {
-            val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
-            ProtoBuf.decodeFromByteArray(File.serializer(), data)
-        }.getOrElse { throw NotABackupException() }
+        val file = decode(bytes)
         if (file.manga.isEmpty() && file.categories.isEmpty() && file.sources.isEmpty()) throw NotABackupException()
         val names = file.sources.associate { it.sourceId to it.name }
         val categories = file.categories.associate { it.order to it.name }
@@ -115,7 +123,7 @@ object MihonBackup {
                 chapters = chapters.map { chapter ->
                     OnlineChapter(
                         id = chapter.url, title = chapter.name.trim().ifEmpty { "Chapter" },
-                        number = chapter.chapterNumber.takeIf { it >= 0f }?.toDouble(),
+                        number = chapter.chapterNumber.takeIf { it >= 0f }?.toString()?.toDouble(),
                         date = chapter.dateUpload.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() },
                         group = chapter.scanlator?.trim()?.ifEmpty { null },
                     )

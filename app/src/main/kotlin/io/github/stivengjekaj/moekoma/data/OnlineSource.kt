@@ -18,10 +18,16 @@ import io.github.stivengjekaj.moekoma.core.SourceOption
 import io.github.stivengjekaj.moekoma.core.SourceForm
 import io.github.stivengjekaj.moekoma.core.SourceFormException
 import io.github.stivengjekaj.moekoma.core.SourceInfo
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import okhttp3.Response
 import okio.FileSystem
@@ -84,6 +90,45 @@ interface OnlineSource {
      * nothing to free.
      */
     fun closer(): AutoCloseable? = null
+}
+
+/** The day of a time in milliseconds in the time zone of the device, such as "2026-05-04". */
+internal fun dayOf(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+
+/**
+ * Runs the code of a source with the name [name]. An `Error` of the source, such as a missing class or a stack that is
+ * full, becomes a fault, because the app catches only faults. The cancellation of the caller goes through. A
+ * cancellation that the source makes, such as the end of its own time limit, becomes a fault too.
+ */
+internal suspend fun <T> runSource(name: String, block: suspend () -> T): T = try {
+    block()
+} catch (e: CancellationException) {
+    currentCoroutineContext().ensureActive()
+    throw IOException("$name did not answer.", e)
+} catch (e: Error) {
+    throw IOException("$name failed: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}", e)
+}
+
+/** A source of any kind, whose errors are faults. Each screen and each worker gets its sources in this form. */
+internal class SafeSource(private val source: OnlineSource) : OnlineSource by source {
+    private suspend fun <T> run(block: suspend () -> T): T = runSource(info.name, block)
+
+    override suspend fun popular(page: Int) = run { source.popular(page) }
+    override suspend fun latest(page: Int) = run { source.latest(page) }
+    override suspend fun search(query: String, page: Int) = run { source.search(query, page) }
+    override suspend fun details(series: OnlineSeries) = run { source.details(series) }
+    override suspend fun content(chapter: OnlineChapter, series: OnlineSeries) = run { source.content(chapter, series) }
+    override suspend fun image(image: RemoteImage) = run { source.image(image) }
+    override suspend fun filterOptions() = run { source.filterOptions() }
+    override suspend fun browse(page: Int, query: String, filters: Map<String, OptionValue>) = run { source.browse(page, query, filters) }
+    override suspend fun settingOptions() = run { source.settingOptions() }
+    override suspend fun settingValues() = run { source.settingValues() }
+    override suspend fun setSetting(id: String, value: OptionValue) = run { source.setSetting(id, value) }
+    override suspend fun hasSettingsForm() = run { source.hasSettingsForm() }
+    override suspend fun settingsForm() = run { source.settingsForm() }
+    override suspend fun form(id: String) = run { source.form(id) }
+    override suspend fun formAction(form: String, row: String, input: FormInput) = run { source.formAction(form, row, input) }
+    override suspend fun submitForm(id: String) = run { source.submitForm(id) }
 }
 
 /**

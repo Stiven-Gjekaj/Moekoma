@@ -5,6 +5,10 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.github.stivengjekaj.moekoma.core.Book
+import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.OnlineDetails
+import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.data.networkFetcher
 import io.github.stivengjekaj.moekoma.data.Trackers
 import io.github.stivengjekaj.moekoma.data.ChapterChecks
@@ -22,6 +26,8 @@ import io.github.stivengjekaj.moekoma.data.Settings
 import io.github.stivengjekaj.moekoma.data.Sources
 import io.github.stivengjekaj.moekoma.update.UpdateChecker
 import io.github.stivengjekaj.moekoma.update.UpdateInstaller
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -80,6 +86,7 @@ class AppContainer(val app: Application, root: File = File(app.filesDir, "Moekom
     val settings = Settings(app).also { settings -> model.privateReading = { settings.preferences.value.privateReading } }
     val sources = Sources(app, model, settings, http, scope)
     val downloads = Downloads(app, model, sources, root).also { downloads ->
+        sources.onChaptersMoved = downloads::moveChapters
         // A book with "Download new chapters" downloads them after each check. With no Wi-Fi, they wait for a later check.
         sources.downloadWaitingChapters = {
             if (ChapterChecks.mayDownloadNow(app, settings.preferences.value.wifiOnly)) {
@@ -91,6 +98,33 @@ class AppContainer(val app: Application, root: File = File(app.filesDir, "Moekom
             }
         }
     }
+
+    /**
+     * Moves a book to another source. Its downloads stop first, and the chapters of the old source leave the device when
+     * the move works. The caller uses [scope], so that a move goes on when the user leaves the screen.
+     */
+    suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails) {
+        downloads.cancel(book.id)
+        sources.move(book, to, details)
+        downloads.touch()
+    }
+
+    /** The URLs of the books of a catalog that download now. */
+    val catalogDownloads = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Downloads a book of a catalog. The download goes on when the user leaves the screen. */
+    fun downloadPublication(url: String, source: SourceLink, title: String, fileExtension: String, done: (Boolean) -> Unit) {
+        if (url in catalogDownloads.value) return
+        catalogDownloads.update { it + url }
+        scope.launch {
+            try {
+                done(model.download(url, source, title, fileExtension))
+            } finally {
+                catalogDownloads.update { it - url }
+            }
+        }
+    }
+
     val trackers = Trackers(app, model, model.secrets, networkFetcher(http), scope).also { trackers -> model.onPlaceChange = trackers::sendProgress }
     val discover = DiscoverFeed(sources, { model.library.value.installed }, scope)
     val updates = UpdateChecker(http)

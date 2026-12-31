@@ -70,7 +70,10 @@ class UpdateInstaller(private val context: Context, http: OkHttpClient, private 
                 val apk = download()
                 state.value = UpdateState.Installing
                 installingSince = System.currentTimeMillis()
-                withContext(Dispatchers.IO) { commit(apk) }
+                withContext(Dispatchers.IO) {
+                    // The installer has its own copy of the APK.
+                    try { commit(apk) } finally { apk.delete() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -146,7 +149,8 @@ class UpdateReceiver : BroadcastReceiver() {
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PackageInstaller.STATUS_SUCCESS -> installer?.finished(null)
+            // The user can cancel the update. That is no fault, and the next tap starts again.
+            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> installer?.finished(null)
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                 installer?.finished(message)

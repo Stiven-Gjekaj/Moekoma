@@ -42,9 +42,6 @@ import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import android.graphics.Bitmap as AndroidBitmap
@@ -114,6 +111,8 @@ class KotatsuHost(private val context: Context, private val http: OkHttpClient) 
         } catch (e: LinkageError) {
             throw IOException("The plugin did not start: ${e.message}. Moekoma runs plugins for Tsuki 1.0.5.")
         } catch (e: ReflectiveOperationException) {
+            // A server can send a page with the status 200. The next load downloads the file again.
+            remove(file)
             throw IOException("The file is not a plugin of the Kotatsu parsers.")
         }
     }
@@ -122,7 +121,12 @@ class KotatsuHost(private val context: Context, private val http: OkHttpClient) 
     fun uninstall(info: SourceInfo, others: List<SourceInfo>) {
         if (others.any { it.code == info.code }) return
         synchronized(plugins) { plugins.remove(info.code) }
-        jarFile(info.code).apply { setWritable(true); delete() }
+        remove(jarFile(info.code))
+    }
+
+    private fun remove(jar: File) {
+        jar.setWritable(true)
+        jar.delete()
     }
 
     suspend fun load(installed: InstalledSource): OnlineSource = withContext(Dispatchers.IO) {
@@ -306,8 +310,8 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
             chapters = manga.chapters.orEmpty().map { chapter ->
                 OnlineChapter(
                     id = chapter.url, title = chapter.title?.ifEmpty { null } ?: chapter.name,
-                    number = chapter.number.takeIf { it > 0f }?.toDouble(),
-                    date = chapter.uploadDate.takeIf { it > 0 }?.let { dateFormat.format(Date(it)) },
+                    number = chapter.number.takeIf { it > 0f }?.toString()?.toDouble(),
+                    date = chapter.uploadDate.takeIf { it > 0 }?.let { dayOf(it) },
                     group = chapter.branch ?: chapter.scanlator,
                 )
             },
@@ -340,16 +344,5 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
         response
     }
 
-    /** Runs the code of the parser. An error of the plugin becomes a fault of this source. */
-    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: LinkageError) {
-            throw IOException("${info.name} failed: ${e.message ?: e.javaClass.simpleName}")
-        }
-    }
-
-    private companion object {
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-    }
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 }

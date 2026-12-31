@@ -74,6 +74,9 @@ class SearchModel(private val container: AppContainer, private val scope: Corout
         private set
     var answered by mutableIntStateOf(0)
         private set
+    /** The number of sources that did not answer. */
+    var failed by mutableIntStateOf(0)
+        private set
     private var job: Job? = null
 
     /** Searches all installed sources. The results come as each source answers. */
@@ -89,18 +92,25 @@ class SearchModel(private val container: AppContainer, private val scope: Corout
         val sources = container.model.library.value.installed
         asked = sources.size
         answered = 0
+        failed = 0
         searching = true
         RecentSearches.add(container.app, next)
         val results = SearchResults(next)
         job = scope.launch {
             container.sources.search(next, sources) { id, items ->
                 if (query != next) return@search
-                results.add(items, id, novels = sources.any { it.id == id && it.info.novels })
+                if (items != null) results.add(items, id, novels = sources.any { it.id == id && it.info.novels }) else failed++
                 groups = results.sorted
                 answered++
             }
             searching = false
         }
+    }
+
+    /** Searches again for the words of the last search, also when the text of the field changed. */
+    fun repeatSearch() {
+        text = query
+        search()
     }
 
     fun clear() {
@@ -219,8 +229,14 @@ fun SearchScreen(container: AppContainer, model: SearchModel, openTitle: (TitleR
             }
             else -> {
                 item(span = { GridItemSpan(maxLineSpan) }) { Chips(listOf("All", "Comics", "Novels"), kind, { kind = it }) }
+                if (model.failed > 0 && !model.searching) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${model.failed} of ${model.asked} sources did not answer.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                        PillButton("Try again", { model.repeatSearch() })
+                    }
+                }
                 if (shown.isEmpty() && !model.searching) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing found", "No source found \"${model.query}\".") }
+                    if (model.failed < model.asked) item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing found", "No source found \"${model.query}\".") }
                 } else if (shown.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(

@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -34,7 +34,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,11 +59,13 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.FormInput
 import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.NumberText
 import io.github.stivengjekaj.moekoma.core.SourceForm
 import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.data.SafeWebViewClient
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -81,10 +85,16 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
     var fault by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(installed.id, id) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(installed.id, id, attempt, passes) {
+        if (form != null) return@LaunchedEffect
+        fault = null
         try {
             val source = container.sources.load(installed)
             form = if (id == ROOT_FORM) source.settingsForm() else source.form(id)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             fault = e.message ?: "The settings did not open."
         }
@@ -96,6 +106,7 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         scope.launch {
             try {
                 form = container.sources.load(installed).formAction(current.id, row.id, input)
+                container.sources.settingsChanged(installed)
                 fault = null
             } catch (e: Exception) {
                 fault = e.message ?: "The setting did not change."
@@ -111,6 +122,7 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         scope.launch {
             try {
                 container.sources.load(installed).submitForm(current.id)
+                container.sources.settingsChanged(installed)
                 onBack()
             } catch (e: Exception) {
                 fault = e.message ?: "The settings were not saved."
@@ -125,8 +137,10 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         val shown = form
         LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             fault?.let { text -> item { Text(text, color = palette.danger, style = MaterialTheme.typography.bodyMedium) } }
+            if (shown == null && fault != null) item { PillButton("Try again", { attempt++ }) }
             if (shown == null && fault == null) item { CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(32.dp)) }
-            if (shown != null) items(shown.sections, key = { it.id }) { section ->
+            // Two sections of one form can have the same ID, so the key has the count of the earlier ones too.
+            if (shown != null) itemsIndexed(shown.sections, key = { index, section -> "${shown.sections.take(index).count { it.id == section.id }}:${section.id}" }) { _, section ->
                 Section(section.header, section.footer) {
                     section.rows.forEachIndexed { index, row ->
                         if (index > 0) Divider()
@@ -211,11 +225,17 @@ private fun LabelRow(row: SourceForm.Row, onClick: (() -> Unit)?) {
 private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Unit) {
     var text by remember(row.id, row.value) { mutableStateOf(row.value ?: "") }
     var focused by remember { mutableStateOf(false) }
+    // The text that went to the source from this edit. Done sends the text, and the field then loses the focus, which commits again.
+    var sent by remember(row.id, row.value) { mutableStateOf<String?>(null) }
     fun commit() {
-        if (text == (row.value ?: "")) return
+        if (text == (row.value ?: "") || text == sent) return
+        sent = text
         send(text)
         // A field with no value adds an entry to a list, so it is empty again for the next entry.
-        if (row.value == null) text = ""
+        if (row.value == null) {
+            text = ""
+            sent = null
+        }
     }
     OutlinedTextField(
         value = text, onValueChange = { text = it }, enabled = enabled, singleLine = true,
@@ -225,6 +245,7 @@ private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Un
         keyboardActions = KeyboardActions(onDone = { commit() }),
         modifier = Modifier.fillMaxWidth().padding(12.dp).onFocusChanged { state ->
             if (focused && !state.isFocused) commit()
+            if (!focused && state.isFocused) sent = null
             focused = state.isFocused
         },
     )
@@ -234,7 +255,7 @@ private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Un
 private fun StepperRow(row: SourceForm.Row, enabled: Boolean, change: (Double) -> Unit) {
     val value = row.number ?: 0.0
     val step = row.step ?: 1.0
-    val text = if (value == Math.rint(value)) value.toLong().toString() else value.toString()
+    val text = NumberText.format(value)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         IconButton(onClick = { change(value - step) }, enabled = enabled && value - step >= (row.minimum ?: Double.NEGATIVE_INFINITY)) {
@@ -325,7 +346,11 @@ private fun removeCookies(url: String) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun SignInPage(login: SourceForm.Login, onClose: () -> Unit, done: (FormInput) -> Unit) {
-    val url = login.url ?: return onClose()
+    val url = login.url
+    if (url == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     val scheme = login.callbackScheme ?: "aidoku"
     var view by remember { mutableStateOf<WebView?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {

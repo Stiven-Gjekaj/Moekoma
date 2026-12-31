@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,6 +13,7 @@ import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.ui.theme.Appearance
 import io.github.stivengjekaj.moekoma.ui.theme.MoekomaTheme
 import org.junit.Rule
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** One screen of the app on the JVM. The screen is high, so that the lists show their rows with no scroll. */
@@ -24,7 +26,11 @@ abstract class ScreenTest : ModelTest() {
     protected fun has(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     protected fun waitFor(what: String, millis: Long = 10_000, condition: () -> Boolean) = try {
-        rule.waitUntil(millis, condition)
+        rule.waitUntil(millis) {
+            // The app posts to the main thread also when nothing on the screen changes.
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
     } catch (e: ComposeTimeoutException) {
         throw AssertionError("It did not come: $what. The screen has ${texts()}")
     }

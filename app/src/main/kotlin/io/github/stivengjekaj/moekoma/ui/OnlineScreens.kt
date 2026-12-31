@@ -1,11 +1,15 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.os.Build
 import android.content.pm.PackageManager
 import android.Manifest
+import io.github.stivengjekaj.moekoma.core.DownloadQueue
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.github.stivengjekaj.moekoma.data.Downloads
@@ -220,12 +224,30 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     // keep the processor from the chosen source.
     val gate = remember { Semaphore(4) }
 
+    suspend fun merge(details: OnlineDetails, book: Book) {
+        try {
+            sources.merge(details, book)
+        } catch (e: IOException) {
+            // The chapters of the book on the device cannot be read. The page still shows the ones of the source.
+        }
+    }
+
     suspend fun ask(asked: List<SearchHit>) = coroutineScope {
         asked.map { hit ->
             async {
-                val source = installedOf(hit) ?: return@async
+                val source = installedOf(hit)
+                if (source == null) {
+                    faults[hit.source] = "The source of this series is not installed. Add its list again in Settings, Sources."
+                    return@async
+                }
                 try {
-                    answers[hit.source] = gate.withPermit { sources.load(source).details(hit.series) }
+                    val details = gate.withPermit { sources.load(source).details(hit.series) }
+                    answers[hit.source] = details
+                    // The book of the title gets the new chapters of the same answer.
+                    bookOf(hit)?.let { merge(details, it) }
+                } catch (e: CancellationException) {
+                    // The page went away, or it asks again after a browser check. The cancel is no fault of the source.
+                    throw e
                 } catch (e: Exception) {
                     faults[hit.source] = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
                 }
@@ -255,7 +277,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                 .sortedByDescending { (it.list to it.info.id) in used }.take(24)
             val extra = mutableListOf<SearchHit>()
             sources.search(chosen.series.title, others, limit = 4) { id, items ->
-                items.firstOrNull { TitleMatch.key(it.title) == key }?.let { extra += SearchHit(id, it) }
+                items?.firstOrNull { TitleMatch.key(it.title) == key }?.let { extra += SearchHit(id, it) }
             }
             if (extra.isNotEmpty()) {
                 hits = hits + extra
@@ -263,9 +285,6 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
             }
         }
     }
-    // A book of the chosen source gets its new chapters.
-    LaunchedEffect(chosen) { book?.let { runCatching { sources.refresh(it) } } }
-
     suspend fun add(details: OnlineDetails, listed: Boolean): Book? {
         val source = installed ?: return null
         adding = true
@@ -279,20 +298,39 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
         }
     }
 
-    /** The place of a chapter of the source in the book, which has all of them in order. */
-    fun position(book: Book, details: OnlineDetails, index: Int): Int =
-        container.model.novel(book)?.chapters?.indexOfFirst { it.remote == details.chapters[index].id }?.takeIf { it >= 0 } ?: index
+    // The place of each chapter of the source in the book. A row finds its place with no search.
+    val places = remember(book?.id, book?.pageCount, book?.origin) {
+        val made = mutableMapOf<String, Int>()
+        book?.let { container.model.novel(it) }?.chapters?.forEachIndexed { index, chapter -> chapter.remote?.let { made.putIfAbsent(it, index) } }
+        made
+    }
+
+    /** The place in the list of the source of the chapter that the user reads. */
+    val current = remember(places, book?.page, book?.lastRead == null, details) {
+        if (book?.lastRead == null || details == null) null else container.model.novel(book)?.index(book.page, details.chapters)
+    }
+
+    /** The place of a chapter of the source in the book, or null when the book does not have the chapter. */
+    fun position(book: Book, details: OnlineDetails, index: Int): Int? =
+        container.model.novel(book)?.chapters?.indexOfFirst { it.remote == details.chapters[index].id }?.takeIf { it >= 0 }
+
+    /** The place of a chapter in the book. A book that does not have the chapter yet gets the chapters of the page first. */
+    suspend fun place(book: Book, details: OnlineDetails, index: Int): Int? {
+        position(book, details, index)?.let { return it }
+        merge(details, book)
+        return position(book, details, index) ?: null.also { container.model.fault.value = "The chapters of this book cannot be read. Import the book again." }
+    }
 
     fun open(index: Int, details: OnlineDetails) = scope.launch {
         val added = add(details, listed = book?.listed ?: false) ?: return@launch
-        val at = position(added, details, index)
+        val at = place(added, details, index) ?: return@launch
         container.model.update(added.id) { it.read(chapter = at, position = 0.0) }
         onRead(added.id)
     }
 
     fun markRead(upTo: Int, details: OnlineDetails) = scope.launch {
         val added = add(details, listed = book?.listed ?: false) ?: return@launch
-        val at = position(added, details, upTo)
+        val at = place(added, details, upTo) ?: return@launch
         container.model.update(added.id) { if (at + 1 < it.pageCount) it.read(chapter = at + 1, position = 0.0) else it.read(chapter = at, position = 1.0) }
     }
 
@@ -381,7 +419,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                         )
                     }
                 }
-                if (bookOfOtherSource != null && installed != null) {
+                if (bookOfOtherSource != null && installed != null && details.chapters.isNotEmpty()) {
                     val (other, name) = bookOfOtherSource
                     item {
                         Card {
@@ -389,10 +427,8 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                             TextButton(
                                 contentPadding = PaddingValues(0.dp),
                                 onClick = {
-                                    scope.launch {
-                                        container.downloads.cancel(other.id)
-                                        container.downloads.remove(other)
-                                        runCatching { sources.move(other, installed, details) }
+                                    container.scope.launch {
+                                        runCatching { container.move(other, installed, details) }
                                             .onFailure { container.model.fault.value = "The book did not move: ${it.message}" }
                                     }
                                 },
@@ -435,20 +471,27 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                             }
                         }
                     }
-                    val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || position(book, details, index) < book.page) }
-                    val isCurrent = { index: Int -> book != null && book.lastRead != null && book.page == index }
+                    val isRead = { index: Int -> book != null && book.lastRead != null && (book.finished || places[details.chapters[index].id].let { it != null && it < book.page }) }
+                    val isCurrent = { index: Int -> book != null && book.lastRead != null && book.page == places[details.chapters[index].id] }
+                    /** The mark of the download of a chapter. */
+                    val mark: @Composable (Int) -> Unit = { index ->
+                        val at = places[details.chapters[index].id]
+                        if (book != null && at != null) DownloadMark(downloadState, book.id, at, at in downloaded)
+                    }
+                    // The reason why a chapter did not download.
+                    val faultOf = { index: Int -> book?.let { places[details.chapters[index].id]?.let { at -> downloadState.failed[DownloadQueue.Job(it.id, at)] } } }
                     if (shownVolumes != null) {
                         val order = if (newestFirst) shownVolumes.reversed() else shownVolumes
                         items(order, key = { "v:" + it.name }) { volume ->
-                            VolumeCard(volume, newestFirst, details, isRead, isCurrent, onOpen = { open(it, details) }, onMarkRead = { markRead(it, details) }) {
+                            VolumeCard(volume, newestFirst, details, isRead, isCurrent, faultOf, mark, onOpen = { open(it, details) }, onMarkRead = { markRead(it, details) }) {
                                 // The first chapter of the volume that the user did not read, or its first chapter.
-                                val start = if (book?.lastRead != null) volume.chapters.firstOrNull { it >= book.page } ?: volume.chapters[0] else volume.chapters[0]
+                                val start = if (book?.lastRead != null) volume.chapters.firstOrNull { (places[details.chapters[it].id] ?: -1) >= book.page } ?: volume.chapters[0] else volume.chapters[0]
                                 open(start, details)
                             }
                         }
                     } else {
                         if (ranges.isEmpty()) return@LazyColumn
-                        val defaultRange = if (book?.lastRead != null) ranges.indexOfFirst { book.page in it }.coerceAtLeast(0) else if (newestFirst) ranges.size - 1 else 0
+                        val defaultRange = if (book?.lastRead != null) ranges.indexOfFirst { current != null && current in it }.coerceAtLeast(0) else if (newestFirst) ranges.size - 1 else 0
                         val selected = (range ?: defaultRange).coerceIn(0, ranges.size - 1)
                         if (ranges.size > 1) item {
                             val order = if (newestFirst) ranges.indices.reversed().toList() else ranges.indices.toList()
@@ -457,10 +500,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                         val shown = ranges[selected].toList().let { if (newestFirst) it.reversed() else it }
                         items(shown, key = { "c:$it" }) { index ->
                             Card(padding = PaddingValues(0.dp)) {
-                                ChapterRow(details, index, isRead(index), isCurrent(index), { open(index, details) }, { markRead(index, details) }) {
-                                    val at = book?.let { position(it, details, index) } ?: return@ChapterRow
-                                    DownloadMark(downloadState, book.id, at, at in downloaded)
-                                }
+                                ChapterRow(details, index, isRead(index), isCurrent(index), faultOf(index), { open(index, details) }, { markRead(index, details) }) { mark(index) }
                             }
                         }
                     }
@@ -511,10 +551,10 @@ private fun DownloadsMenu(
 @Composable
 private fun DownloadMark(state: Downloads.State, book: UUID, chapter: Int, onDevice: Boolean) {
     val palette = LocalPalette.current
-    val job = Downloads.Job(book, chapter)
+    val job = DownloadQueue.Job(book, chapter)
     val modifier = Modifier.padding(start = 8.dp).size(20.dp)
     when {
-        state.queue.firstOrNull() == job -> {
+        state.queue.active == job -> {
             val progress = state.progress
             if (progress != null && progress.second > 0) {
                 CircularProgressIndicator({ progress.first.toFloat() / progress.second }, modifier.semantics { contentDescription = tr("Downloading") }, color = palette.accent, strokeWidth = 2.dp)
@@ -523,7 +563,7 @@ private fun DownloadMark(state: Downloads.State, book: UUID, chapter: Int, onDev
             }
         }
         job in state.failed -> Icon(Icons.Outlined.ErrorOutline, contentDescription = tr("Download failed"), tint = palette.danger, modifier = modifier)
-        job in state.queue -> Icon(Icons.Outlined.Schedule, contentDescription = tr("Waiting to download"), tint = palette.textSecondary, modifier = modifier)
+        job in state.queue.waiting -> Icon(Icons.Outlined.Schedule, contentDescription = tr("Waiting to download"), tint = palette.textSecondary, modifier = modifier)
         onDevice -> Icon(Icons.Filled.CheckCircle, contentDescription = tr("Downloaded"), tint = palette.accent, modifier = modifier)
     }
 }
@@ -546,7 +586,7 @@ private fun Summary(text: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChapterRow(
-    details: OnlineDetails, index: Int, read: Boolean, current: Boolean, onOpen: () -> Unit, onMarkRead: () -> Unit, mark: @Composable () -> Unit = {},
+    details: OnlineDetails, index: Int, read: Boolean, current: Boolean, fault: String?, onOpen: () -> Unit, onMarkRead: () -> Unit, mark: @Composable () -> Unit,
 ) {
     val palette = LocalPalette.current
     val chapter = details.chapters[index]
@@ -561,6 +601,7 @@ private fun ChapterRow(
                 Text(chapter.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (current) FontWeight.Bold else null)
                 val facts = listOfNotNull(chapter.date, chapter.group).joinToString(" · ")
                 if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                if (fault != null) Text(fault, style = MaterialTheme.typography.bodySmall, color = palette.danger)
             }
             mark()
             if (current) Icon(Icons.Filled.Bookmark, contentDescription = tr("You read here"), tint = palette.accent)
@@ -574,7 +615,7 @@ private fun ChapterRow(
 @Composable
 private fun VolumeCard(
     volume: ChapterGroups.Volume, newestFirst: Boolean, details: OnlineDetails, isRead: (Int) -> Boolean, isCurrent: (Int) -> Boolean,
-    onOpen: (Int) -> Unit, onMarkRead: (Int) -> Unit, onReadVolume: () -> Unit,
+    faultOf: (Int) -> String?, mark: @Composable (Int) -> Unit, onOpen: (Int) -> Unit, onMarkRead: (Int) -> Unit, onReadVolume: () -> Unit,
 ) {
     val palette = LocalPalette.current
     var open by rememberSaveable(volume.name) { mutableStateOf(false) }
@@ -589,10 +630,25 @@ private fun VolumeCard(
         if (open) {
             (if (newestFirst) volume.chapters.reversed() else volume.chapters).forEach { index ->
                 Divider()
-                ChapterRow(details, index, isRead(index), isCurrent(index), { onOpen(index) }, { onMarkRead(index) })
+                ChapterRow(details, index, isRead(index), isCurrent(index), faultOf(index), { onOpen(index) }, { onMarkRead(index) }) { mark(index) }
             }
         }
     }
+}
+
+/** The list of one source on the screen. The route of the screen keeps it, so Back from a title shows the same list. */
+class SourceListState {
+    var latest by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var searching by mutableStateOf("")
+    /** The values of the filters that the user applied. Empty means the list of the source with no filters. */
+    var applied by mutableStateOf<Map<String, OptionValue>>(emptyMap())
+    var canLatest by mutableStateOf(false)
+    val scroll = LazyGridState()
+    // Many sites give one title two times, on one page or on two pages.
+    val pages = PageLoader<List<OnlineSeries>, Int> { list, more -> (list + more).distinctBy { it.id }.takeIf { it.size > list.size } }
+    /** The list, the search, the filters, and the count of the changes of the settings of [pages]. */
+    var loaded: Any? = null
 }
 
 /** One installed source: its popular and latest lists, its search, its filters, and its settings. */
@@ -600,22 +656,14 @@ private fun VolumeCard(
 @Composable
 fun OnlineSourceScreen(
     container: AppContainer, installed: InstalledSource, openTitle: (TitleRoute) -> Unit, openSettings: () -> Unit, onBack: () -> Unit,
+    state: SourceListState = remember { SourceListState() },
 ) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var latest by rememberSaveable { mutableStateOf(false) }
-    var canLatest by remember { mutableStateOf(false) }
-    var items by remember { mutableStateOf<List<OnlineSeries>>(emptyList()) }
-    var page by remember { mutableStateOf(1) }
-    var hasMore by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var fault by remember { mutableStateOf<String?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf("") }
-    var generation by remember { mutableStateOf(0) }
+    val scope = container.scope
+    val pages = state.pages
+    val searching = state.searching
+    val applied = state.applied
     var filters by remember { mutableStateOf<List<SourceOption>>(emptyList()) }
-    /** The values of the filters that the user applied. Empty means the list of the source with no filters. */
-    var applied by remember { mutableStateOf<Map<String, OptionValue>>(emptyMap()) }
     var showFilters by remember { mutableStateOf(false) }
     var hasSettings by remember { mutableStateOf(false) }
     LaunchedEffect(installed.id) {
@@ -624,38 +672,28 @@ fun OnlineSourceScreen(
         hasSettings = runCatching { source.hasSettingsForm() || source.settingOptions().isNotEmpty() }.getOrDefault(false)
     }
 
-    fun loadPage(number: Int) {
-        // A new search or list makes the answer of an older load old, so it must not go into the list.
-        val mine = ++generation
-        loading = true
-        if (number == 1) items = emptyList()
-        scope.launch {
-            try {
-                val source = container.sources.load(installed)
-                canLatest = source.canShowLatest
-                val result = when {
-                    applied.isNotEmpty() -> source.browse(number, searching, applied)
-                    searching.isNotEmpty() -> source.search(searching, number)
-                    latest && source.canShowLatest -> source.latest(number)
-                    else -> source.popular(number)
-                }
-                if (mine != generation) return@launch
-                val known = items.map { it.id }.toSet()
-                items = items + result.items.filter { it.id !in known }
-                hasMore = result.hasMore && !result.items.all { it.id in known }
-                page = number
-                fault = null
-            } catch (e: Exception) {
-                if (mine == generation) fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
-            } finally {
-                if (mine == generation) loading = false
-            }
+    suspend fun answer(number: Int): PageLoader.Page<List<OnlineSeries>, Int> {
+        val source = container.sources.load(installed)
+        state.canLatest = source.canShowLatest
+        val result = when {
+            applied.isNotEmpty() -> source.browse(number, searching, applied)
+            searching.isNotEmpty() -> source.search(searching, number)
+            state.latest && source.canShowLatest -> source.latest(number)
+            else -> source.popular(number)
         }
+        return PageLoader.Page(result.items.distinctBy { it.id }, (number + 1).takeIf { result.hasMore && result.items.isNotEmpty() })
     }
-    LaunchedEffect(latest, searching, applied) { loadPage(1) }
-    // A passed browser check loads a list with a fault again.
+    // A change of a setting can change the list of the source.
+    val changes = container.sources.settingChanges.collectAsState().value[installed.id] ?: 0
+    LaunchedEffect(state.latest, searching, applied, changes) {
+        val list = listOf(state.latest, searching, applied, changes)
+        if (state.loaded == list) return@LaunchedEffect
+        state.loaded = list
+        pages.load(scope) { answer(1) }
+    }
+    // A passed browser check asks again for the page that failed.
     val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(passes) { if (fault != null) loadPage(1) }
+    LaunchedEffect(passes) { pages.tryAgain() }
 
     SubScreen(installed.info.name, onBack, actions = {
         if (filters.isNotEmpty()) IconButton(onClick = { showFilters = true }) {
@@ -665,44 +703,37 @@ fun OnlineSourceScreen(
     }) {
         if (showFilters) {
             ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = palette.surface) {
-                FilterSheet(filters, applied) { values -> applied = values; showFilters = false }
+                FilterSheet(filters, applied) { values -> state.applied = values; showFilters = false }
             }
         }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(108.dp),
+            columns = GridCells.Adaptive(108.dp), state = state.scroll,
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedTextField(
-                    value = query, onValueChange = { query = it; if (it.isEmpty() && searching.isNotEmpty()) searching = "" }, singleLine = true,
+                    value = state.query, onValueChange = { state.query = it; if (it.isEmpty()) state.searching = "" }, singleLine = true,
                     placeholder = { Text("Search ${installed.info.name}") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { searching = query.trim() }),
+                    keyboardActions = KeyboardActions(onSearch = { state.searching = state.query.trim() }),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            if (searching.isEmpty() && applied.isEmpty() && canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
-                Chips(listOf("Popular", "Latest"), if (latest) 1 else 0, { latest = it == 1 })
+            if (searching.isEmpty() && applied.isEmpty() && state.canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
+                Chips(listOf("Popular", "Latest"), if (state.latest) 1 else 0, { state.latest = it == 1 })
             }
-            fault?.let { text ->
-                item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("The source did not answer", text) { PillButton("Try again", { loadPage(1) }) } }
-            }
-            if (fault == null && items.isEmpty() && !loading) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (pages.content?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyArt("Nothing here", if (searching.isEmpty()) "The source gave no books." else "No results for \"$searching\".")
             }
-            items(items, key = { it.id }) { series ->
+            items(pages.content.orEmpty(), key = { it.id }) { series ->
                 TitleTile(series.title, null, series.cover?.let { RemoteImage.cover(installed.id, it) }) {
                     openTitle(TitleRoute(listOf(SearchHit(installed.id, series)), findOthers = true))
                 }
             }
-            if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) }
-            } else if (hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PillButton("Load more", { loadPage(page + 1) }) }
-            }
+            item(span = { GridItemSpan(maxLineSpan) }) { PageEnd(pages, "The source did not answer") { pages.loadMore(scope, ::answer) } }
         }
     }
 }
@@ -713,20 +744,16 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
     val palette = LocalPalette.current
     val library by container.model.library.collectAsState()
     val prefs by container.settings.preferences.collectAsState()
-    val scope = rememberCoroutineScope()
-    var sources by remember { mutableStateOf<List<SourceInfo>?>(null) }
-    var fault by remember { mutableStateOf<String?>(null) }
+    // The list has one page.
+    val list = remember { PageLoader<List<SourceInfo>, Unit> { _, _ -> null } }
     var filter by rememberSaveable { mutableStateOf("") }
     val working = remember { mutableStateMapOf<String, Boolean>() }
 
-    LaunchedEffect(link.id) {
-        try {
-            sources = container.sources.sources(link)
-        } catch (e: Exception) {
-            fault = e.message ?: "The list did not load. (${e.javaClass.simpleName})"
-        }
-    }
-    val shown = sources.orEmpty().filter { info ->
+    LaunchedEffect(link.id) { list.load(container.scope) { PageLoader.Page(container.sources.sources(link), null) } }
+    // A passed browser check loads the list again.
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(passes) { list.tryAgain() }
+    val shown = list.content.orEmpty().filter { info ->
         (prefs.adult || !info.adult) && (filter.isBlank() || info.name.contains(filter, true) || info.language.contains(filter, true))
     }
     val languages = shown.map { it.language }.distinct().sortedWith(compareBy({ it != "en" }, { it }))
@@ -741,39 +768,41 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            when {
-                fault != null -> item { EmptyArt("The list did not load", fault!!) }
-                sources == null -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) } }
-            }
+            if (list.content == null) item { PageEnd(list, "The list did not load") {} }
             for (language in languages) {
                 item(key = "l:$language") {
                     Text(language.ifEmpty { "Other" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
                 }
                 items(shown.filter { it.language == language }, key = { "s:" + it.id }) { info ->
-                    val isInstalled = library.installed.any { it.list == link.id && it.info.id == info.id }
+                    val installed = library.installed.firstOrNull { it.list == link.id && it.info.id == info.id }
+                    val isOld = installed != null && installed.info.version != info.version
                     Card(padding = PaddingValues(0.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp)) {
                             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                                 Text(info.name, style = MaterialTheme.typography.titleSmall)
-                                Text(listOfNotNull("Version ${info.version}".takeIf { info.version.isNotEmpty() }, "18+".takeIf { info.adult }).joinToString(" · "),
+                                Text(listOfNotNull((installed?.info ?: info).version.takeIf { it.isNotEmpty() }?.let { "Version $it" }, "18+".takeIf { info.adult }).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                if (isOld) Text("Version ${info.version} is available", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                             }
-                            when {
-                                working[info.id] == true -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(12.dp).size(24.dp))
-                                isInstalled -> TextButton(onClick = {
-                                    library.installed.firstOrNull { it.list == link.id && it.info.id == info.id }?.let(container.sources::uninstall)
-                                }) { Text("Remove", color = palette.danger) }
-                                else -> TextButton(onClick = {
-                                    working[info.id] = true
-                                    scope.launch {
-                                        try {
-                                            container.sources.install(info, link)
-                                        } catch (e: Exception) {
-                                            container.model.fault.value = "${info.name} did not install: ${e.message}"
-                                        }
-                                        working.remove(info.id)
+                            fun work(fault: String, body: suspend () -> Unit) {
+                                working[info.id] = true
+                                // The work goes on when the user leaves the screen.
+                                container.scope.launch {
+                                    try {
+                                        body()
+                                    } catch (e: Exception) {
+                                        container.model.fault.value = "${info.name} $fault: ${e.message}"
                                     }
-                                }) { Text("Install", color = palette.accent) }
+                                    working.remove(info.id)
+                                }
+                            }
+                            if (working[info.id] == true) {
+                                CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(12.dp).size(24.dp))
+                            } else if (installed == null) {
+                                TextButton(onClick = { work("did not install") { container.sources.install(info, link) } }) { Text("Install", color = palette.accent) }
+                            } else {
+                                if (isOld) TextButton(onClick = { work("did not update") { container.sources.update(listOf(info), link) } }) { Text("Update", color = palette.accent) }
+                                TextButton(onClick = { container.sources.uninstall(installed) }) { Text("Remove", color = palette.danger) }
                             }
                         }
                     }

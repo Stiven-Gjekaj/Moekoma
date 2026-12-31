@@ -37,7 +37,7 @@ class MihonBackupTest {
         val manga = Message().number(1, 4_242L).text(2, "/manga/tea").text(3, "Morning Tea").text(4, "Mina").text(5, "Mina")
             .text(6, "A shop at dawn.").text(7, "Slice of life").text(9, "https://a.test/c.jpg").number(13, 1_800_000_000_000)
             // The newest chapter comes first, with the lowest source order.
-            .message(16, chapter("/c/3", "Ch. 3", 3f, 0, read = false))
+            .message(16, chapter("/c/3", "Ch. 3.1", 3.1f, 0, read = false))
             .message(16, chapter("/c/2", "Ch. 2", 2f, 1, read = true))
             .message(16, chapter("/c/1", "Ch. 1", 1f, 2, read = true))
             .number(17, 1).number(100, 1)
@@ -114,5 +114,15 @@ class MihonBackupTest {
         val entry = MihonBackup.parse(Message().message(1, manga).bytes).entries.single()
         assertEquals(setOf(0), entry.read)
         assertEquals(1, MihonBackup.book(entry, UUID.randomUUID(), "x", emptyList()).first.page)
+    }
+
+    @Test fun aChapterNumberHasTheDigitsOfTheBackup() {
+        assertEquals(listOf(1.0, 2.0, 3.1), MihonBackup.parse(backup()).entries.single().chapters.map { it.number })
+    }
+
+    @Test fun theBackupOfTheSeriesThatWaitHasTheirFactsAndNoOtherSeries() {
+        val all = MihonBackup.parse(backup())
+        assertEquals(all, MihonBackup.parse(MihonBackup.only(backup()) { it == "4242" }))
+        assertEquals(all.copy(entries = emptyList()), MihonBackup.parse(MihonBackup.only(backup()) { it == "1" }))
     }
 }

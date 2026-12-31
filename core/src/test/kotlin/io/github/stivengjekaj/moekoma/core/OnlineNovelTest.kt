@@ -49,4 +49,14 @@ class OnlineNovelTest {
         val file = Novel("x", chapters = listOf(Novel.Chapter("One", "a.xhtml"), Novel.Chapter("Two", "a.xhtml")))
         assertEquals("Two chapters of a file can have one path.", 1, file.place(1, file))
     }
+
+    @Test fun findsThePlaceOfAChapterInTheListOfTheSource() {
+        val (novel, _) = Novel("Dawn", chapters = emptyList()).merge(online("a", "b", "c", "d"))
+        assertEquals(2, novel.index(1, online("new", "a", "b", "c", "d")))
+        // The source removed "b" and "c", so the next chapter that it has is "d".
+        assertEquals(1, novel.index(1, online("a", "d")))
+        assertEquals(0, novel.index(3, online("a")))
+        assertEquals(null, novel.index(1, emptyList()))
+        assertEquals(null, novel.index(9, online("a")))
+    }
 }

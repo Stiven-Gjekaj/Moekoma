@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
-import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -31,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.protobuf.ProtoBuf
+import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -39,9 +39,6 @@ import uy.kohesive.injekt.api.addSingleton
 import uy.kohesive.injekt.api.addSingletonFactory
 import java.io.File
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MihonException(message: String) : Exception(message)
 
@@ -65,30 +62,49 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
         setUpInjekt(context.applicationContext as Application)
     }
 
-    /** The file of the APK of a source. Two sources of one extension have the same file. */
+    /**
+     * The file of the APK of a source. Two sources of one extension have the same file. The name starts with the hash of
+     * the URL, because two repositories can have an APK with the same name.
+     */
     private fun apkFile(info: SourceInfo): File {
-        val name = info.code.substringBefore('?').substringAfterLast('/').ifEmpty { "extension.apk" }
-        return File(folder, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        val name = info.code.substringBefore('?').substringAfterLast('/').ifEmpty { "extension.apk" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val hash = MessageDigest.getInstance("SHA-256").digest(info.code.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        return File(folder, "$hash-$name")
+    }
+
+    /** The file of an installed APK. Moekoma 2.1.0 and older gave it the name of the URL only, and such a file stays in use. */
+    private fun installedFile(info: SourceInfo): File {
+        val file = apkFile(info)
+        if (file.isFile) return file
+        return File(folder, file.name.substringAfter('-')).takeIf { it.isFile } ?: file
     }
 
     /**
      * Downloads the APK of a source, when the device does not have it, and checks it. The APK must be a Mihon
-     * extension for a version of the library that the app runs, and the key of the repository must sign it.
+     * extension for a version of the library that the app runs, and the key of the repository must sign it. The [headers]
+     * have the password of the repository, when it has one. With [replacing], a new version has the URL of the old one:
+     * then the APK downloads again, and it takes the place of the old APK only when it loads and has these sources.
      */
-    suspend fun install(info: SourceInfo, signingKey: String) = withContext(Dispatchers.IO) {
+    suspend fun install(info: SourceInfo, signingKey: String, headers: Map<String, String> = emptyMap(), replacing: List<SourceInfo> = emptyList()) = withContext(Dispatchers.IO) {
         val target = apkFile(info)
-        if (target.isFile) return@withContext
+        // Another line of the source list can have the same APK and a different key.
+        if (target.isFile && replacing.isEmpty()) return@withContext check(target, signingKey)
         folder.mkdirs()
         val part = File(folder, target.name + ".part")
-        http.newCall(Request.Builder().url(info.code).build()).execute().use { response ->
+        http.newCall(Request.Builder().url(info.code).headers(headers.toHeaders()).build()).execute().use { response ->
             if (!response.isSuccessful) throw MihonException("The APK did not download (HTTP ${response.code}).")
             part.outputStream().use { response.body.byteStream().copyTo(it) }
         }
         try {
             check(part, signingKey)
+            if (replacing.isNotEmpty()) {
+                val ids = loadApk(part).map { it.id.toString() }
+                replacing.firstOrNull { it.id !in ids }?.let { throw MihonException("The extension does not have the source ${it.name}.") }
+            }
             // Android 14 and later load code only from a file that the app cannot write.
             if (!part.renameTo(target)) throw MihonException("The APK was not saved.")
             target.setReadOnly()
+            synchronized(loaded) { loaded.remove(target.path) }
         } finally {
             part.delete()
         }
@@ -96,8 +112,8 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
 
     /** Removes the APK of a source when no other installed source uses it. */
     fun uninstall(info: SourceInfo, others: List<SourceInfo>) {
-        val file = apkFile(info)
-        if (others.any { apkFile(it) == file }) return
+        val file = installedFile(info)
+        if (others.any { installedFile(it) == file }) return
         synchronized(loaded) { loaded.remove(file.path) }
         file.setWritable(true)
         file.delete()
@@ -149,7 +165,7 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
 
     /** Loads the source of an installation. The classes of one APK load one time. */
     suspend fun load(installed: InstalledSource): OnlineSource = withContext(Dispatchers.IO) {
-        val file = apkFile(installed.info)
+        val file = installedFile(installed.info)
         if (!file.isFile) throw MihonException("The extension of ${installed.info.name} is not on this device. Save the source list again.")
         val sources = synchronized(loaded) { loaded[file.path] } ?: loadApk(file).also { synchronized(loaded) { loaded[file.path] = it } }
         val source = sources.firstOrNull { it.id.toString() == installed.info.id } as? CatalogueSource
@@ -236,7 +252,7 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
 
     override suspend fun popular(page: Int) = io { source.getPopularManga(page).page() }
     override suspend fun latest(page: Int) = io { source.getLatestUpdates(page).page() }
-    override suspend fun search(query: String, page: Int) = io { source.getSearchManga(page, query, FilterList()).page() }
+    override suspend fun search(query: String, page: Int) = io { source.getSearchManga(page, query, source.getFilterList()).page() }
 
     override suspend fun details(series: OnlineSeries): OnlineDetails = io {
         val manga = manga(series)
@@ -246,8 +262,8 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
         val chapters = update.chapters.asReversed().map { chapter ->
             OnlineChapter(
                 id = id(chapter.url, chapter.memo), title = chapter.name.trim().ifEmpty { "Chapter" },
-                number = chapter.chapter_number.takeIf { it >= 0f }?.toDouble(),
-                date = chapter.date_upload.takeIf { it > 0 }?.let { dateFormat.format(Date(it)) },
+                number = chapter.chapter_number.takeIf { it >= 0f }?.toString()?.toDouble(),
+                date = chapter.date_upload.takeIf { it > 0 }?.let { dayOf(it) },
                 group = chapter.scanlator?.trim()?.ifEmpty { null },
             )
         }
@@ -301,18 +317,9 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
         }
     }
 
-    /** Runs the code of the extension. An error of the extension, such as a missing class, becomes a fault of this source. */
-    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: LinkageError) {
-            throw MihonException("${info.name} failed: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}")
-        }
-    }
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     companion object {
-        private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-
         fun id(url: String, memo: JsonObject): String = if (memo.isEmpty()) url else url + "\n" + memo.toString()
 
         fun split(id: String): Pair<String, JsonObject?> {

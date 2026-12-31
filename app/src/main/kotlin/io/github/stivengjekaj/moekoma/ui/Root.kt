@@ -37,6 +37,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -231,7 +232,9 @@ private fun TitleStack(
     container: AppContainer, stack: List<TitleRoute>, setStack: (List<TitleRoute>) -> Unit, read: (UUID) -> Unit, root: @Composable () -> Unit,
 ) {
     val top = stack.lastOrNull()
-    if (top == null) root() else androidx.compose.runtime.key(stack.size, top) {
+    // The list under a title keeps its place.
+    val places = rememberSaveableStateHolder()
+    if (top == null) places.SaveableStateProvider("root", root) else androidx.compose.runtime.key(stack.size, top) {
         OnlineSeriesScreen(container, top, read) { setStack(stack.dropLast(1)) }
     }
 }

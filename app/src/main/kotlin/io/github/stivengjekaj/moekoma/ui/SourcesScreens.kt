@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -48,9 +49,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,7 @@ import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,7 +102,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 sealed interface SettingsRoute {
     data object Sources : SettingsRoute
     data object EditSources : SettingsRoute
-    data class Feed(val source: SourceLink, val url: String, val title: String) : SettingsRoute
+    data class Feed(val source: SourceLink, val url: String, val title: String) : SettingsRoute {
+        val state = FeedState()
+    }
     data class Publication(val source: SourceLink, val publication: OpdsPublication) : SettingsRoute
     data class Detect(val source: SourceLink) : SettingsRoute
     data class SourceList(val link: SourceLink) : SettingsRoute
@@ -108,7 +112,9 @@ sealed interface SettingsRoute {
     data class SourceSettings(val source: InstalledSource) : SettingsRoute
     /** A form of the settings of a source, such as a page of the settings of an Aidoku source. */
     data class SourceForm(val source: InstalledSource, val form: String, val title: String) : SettingsRoute
-    data class Source(val source: InstalledSource) : SettingsRoute
+    data class Source(val source: InstalledSource) : SettingsRoute {
+        val state = SourceListState()
+    }
     data class Title(val route: TitleRoute) : SettingsRoute
     data object Storage : SettingsRoute
     data object MoveBooks : SettingsRoute
@@ -150,7 +156,7 @@ fun SourcesHomeScreen(container: AppContainer, open: (SettingsRoute) -> Unit, on
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Section(
                 null,
-                footer = "Paste the URLs of your catalogs and source lists. Moekoma installs the English sources of each list, and Search and Discover ask them. Moekoma runs Mihon extensions, Kotatsu parsers, LNReader plugins, Aidoku sources, Paperback extensions, and the sources of a Suwayomi server, and reads OPDS catalogs.",
+                footer = "Paste the URLs of your catalogs and source lists. Moekoma installs the English sources of each list, and the sources for all languages. Search and Discover ask them. Moekoma runs Mihon extensions, Kotatsu parsers, LNReader plugins, Aidoku sources, Paperback extensions, and the sources of a Suwayomi server, and reads OPDS catalogs.",
             ) {
                 LinkRow(if (library.sources.isEmpty()) "Add sources" else "Edit the source list", bold = true, color = palette.accent) { open(SettingsRoute.EditSources) }
             }
@@ -269,20 +275,30 @@ fun EditSourcesScreen(container: AppContainer, onBack: () -> Unit) {
     }
 }
 
-/** Reads a source with no known kind and finds its kind from what it gives. */
+/** Reads a source with no known kind, finds its kind from what it gives, and opens the catalog or the list. */
 @Composable
 fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     var fault by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(source.id) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(source.id, attempt, passes) {
+        fault = null
         try {
-            val kind = SourceKind.detect(container.model.fetch(source.url, source))
+            val kind = container.sources.detect(source)
             if (kind == null) {
                 fault = "The URL does not give an OPDS catalog or a source list that Moekoma knows."
             } else {
                 container.model.learn(source.id, kind, null)
-                if (kind == SourceKind.Opds) open(SettingsRoute.Feed(source.copy(kind = kind), source.url, source.host ?: "Catalog"))
-                else fault = "This is a list of ${kind.label}. Moekoma reads it in a next version."
+                val found = source.copy(kind = kind)
+                if (kind == SourceKind.Opds) {
+                    open(SettingsRoute.Feed(found, source.url, source.host ?: "Catalog"))
+                } else {
+                    container.sources.setUpList(found)
+                    open(SettingsRoute.SourceList(found))
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
         }
@@ -290,83 +306,85 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
     SubScreen(source.name ?: source.host ?: "Source", onBack) {
         val text = fault
         if (text == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = LocalPalette.current.accent) }
-        else EmptyArt("This source did not open", text)
+        else EmptyArt("This source did not open", text) { PillButton("Try again", { attempt++ }) }
     }
+}
+
+/** A feed of a catalog on the screen. The route of the screen keeps it, so Back from a book shows the same feed. */
+class FeedState {
+    val catalog = feedPages()
+    val results = feedPages()
+    /** True from the search until the user clears the field. */
+    var searched by mutableStateOf(false)
+    var query by mutableStateOf("")
+    val scroll = LazyGridState()
 }
 
 /** One page of an OPDS catalog. */
 @Composable
-fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, title: String, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
+fun OpdsFeedScreen(
+    container: AppContainer, source: SourceLink, url: String, title: String, open: (SettingsRoute) -> Unit, onBack: () -> Unit,
+    state: FeedState = remember { FeedState() },
+) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var feed by remember { mutableStateOf<OpdsFeed?>(null) }
-    var results by remember { mutableStateOf<OpdsFeed?>(null) }
-    var fault by remember { mutableStateOf<String?>(null) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    val scope = container.scope
+    val catalog = state.catalog
+    val results = state.results
+    val pages = if (state.searched) results else catalog
 
-    suspend fun fetch(address: String) = Opds.parse(container.model.fetch(address, source), address)
+    suspend fun fetch(address: String) =
+        Opds.parse(container.model.fetch(address, source), address).let { PageLoader.Page(it, it.next) }
 
-    val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(url, passes) {
-        try {
-            feed = fetch(url)
-            fault = null
-            if (url == source.url) container.model.learn(source.id, SourceKind.Opds, feed?.title)
-        } catch (e: NotAFeedException) {
-            fault = e.message
-        } catch (e: Exception) {
-            fault = e.message ?: "The catalog did not answer. (${e.javaClass.simpleName})"
+    LaunchedEffect(url) {
+        if (catalog.content == null && catalog.fault == null && !catalog.loading) catalog.load(scope) {
+            fetch(url).also { if (url == source.url) container.model.learn(source.id, SourceKind.Opds, it.content.title) }
         }
     }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(passes) { pages.tryAgain() }
 
     fun search() {
-        val search = feed?.search ?: return
-        if (query.isBlank()) return
-        scope.launch {
+        val search = catalog.content?.search ?: return
+        val words = state.query
+        if (words.isBlank()) return
+        state.searched = true
+        results.load(scope) {
             val template = when (search) {
                 is OpdsSearch.Template -> search.text
-                is OpdsSearch.Description -> runCatching { Opds.openSearchTemplate(container.model.fetch(search.url, source)) }.getOrNull()
-            } ?: return@launch
-            results = runCatching { fetch(Opds.searchUrl(template, query)) }.getOrNull()
+                is OpdsSearch.Description -> Opds.openSearchTemplate(container.model.fetch(search.url, source))
+            } ?: throw NotAFeedException()
+            fetch(Opds.searchUrl(template, words))
         }
     }
 
-    fun loadMore() {
-        val next = (results ?: feed)?.next ?: return
-        loadingMore = true
-        scope.launch {
-            val page = runCatching { fetch(next) }.getOrNull()
-            loadingMore = false
-            page ?: return@launch
-            if (results != null) results = results!!.copy(publications = results!!.publications + page.publications, next = page.next)
-            else feed = feed!!.copy(publications = feed!!.publications + page.publications, navigation = feed!!.navigation + page.navigation, next = page.next)
-        }
-    }
-
-    SubScreen(if (results == null) feed?.title ?: title else "Results", onBack) {
-        val shown = results ?: feed
-        when {
-            fault != null -> EmptyArt("The catalog did not open", fault!!)
-            shown == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(112.dp),
-                contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                if (feed?.search != null) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        OutlinedTextField(
-                            value = query, onValueChange = { query = it; if (it.isEmpty()) results = null }, singleLine = true,
-                            placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        )
-                    }
+    SubScreen(if (state.searched) "Results" else catalog.content?.title ?: title, onBack) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(112.dp), state = state.scroll,
+            contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (catalog.content?.search != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = {
+                            state.query = it
+                            if (it.isEmpty()) {
+                                state.searched = false
+                                results.clear()
+                            }
+                        },
+                        singleLine = true,
+                        placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
                 }
+            }
+            pages.content?.let { shown ->
                 if (shown.navigation.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LinkList(shown.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
                 for (group in shown.groups) {
                     if (group.title.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text(group.title, style = MaterialTheme.typography.titleLarge) }
@@ -377,16 +395,17 @@ fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, tit
                 if (shown.navigation.isEmpty() && shown.publications.isEmpty() && shown.groups.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing here", "This page of the catalog is empty.") }
                 }
-                if (shown.next != null) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            PillButton(if (loadingMore) "Loading" else "Load more", ::loadMore, enabled = !loadingMore)
-                        }
-                    }
-                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                PageEnd(pages, if (pages.content == null) "The catalog did not open" else "The source did not answer") { pages.loadMore(scope, ::fetch) }
             }
         }
     }
+}
+
+/** The pages of one feed. A page with no books and no links can have a page after it. */
+private fun feedPages() = PageLoader<OpdsFeed, String> { feed, more ->
+    feed.copy(publications = feed.publications + more.publications, navigation = feed.navigation + more.navigation, next = more.next)
 }
 
 @Composable
@@ -440,8 +459,7 @@ private fun PublicationTile(container: AppContainer, source: SourceLink, book: O
 @Composable
 fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPublication, onRead: (RemoteBook) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var downloading by remember { mutableStateOf(false) }
+    val active by container.catalogDownloads.collectAsState()
     var downloaded by remember { mutableStateOf(false) }
 
     val stream = book.stream
@@ -478,15 +496,10 @@ fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPub
                     )
                 })
                 book.download?.let { (url, ext) ->
+                    val downloading = url in active
                     PillButton(
                         if (downloaded) "In the library" else if (downloading) "Downloading" else "Download",
-                        {
-                            downloading = true
-                            scope.launch {
-                                downloaded = container.model.download(url, source, book.title, ext)
-                                downloading = false
-                            }
-                        },
+                        { container.downloadPublication(url, source, book.title, ext) { downloaded = it } },
                         enabled = !downloading && !downloaded,
                     )
                 }

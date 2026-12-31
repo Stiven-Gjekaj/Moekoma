@@ -49,7 +49,8 @@ object PdfImporter {
             }
             val meta = PdfMetadata.read(data)
             return Info(meta.title ?: ComicImporter.title(fileName), meta.author, count)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // An error, such as a file that does not fit in the memory, leaves no folder too.
             folder.deleteRecursively()
             throw e
         }

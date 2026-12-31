@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.data
 
 import android.content.Context
+import android.os.SystemClock
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import io.github.stivengjekaj.moekoma.core.BrowserCheck
@@ -24,17 +25,22 @@ object BrowserChecks {
     /** The number of checks that the user passed. A screen with a fault loads again when it changes. */
     val passes: StateFlow<Int> = passesState.asStateFlow()
 
-    /** The hosts that the user passed in this session, so that a late answer of the same host does not ask again. */
-    private val passed = mutableSetOf<String>()
+    /** The time when the user passed the check of each host. */
+    private val passed = mutableMapOf<String, Long>()
+
+    /** A late answer of a host does not ask again in this time. After it, the check of the site can be out of date. */
+    private const val LATE_ANSWER = 60_000L
 
     @Synchronized fun report(url: String) {
         val host = host(url) ?: return
-        if (host in passed || host(pendingState.value) == host) return
+        val last = passed[host]
+        if (last != null && SystemClock.elapsedRealtime() - last < LATE_ANSWER) return
+        if (host(pendingState.value) == host) return
         pendingState.value = url
     }
 
     @Synchronized fun markPassed(host: String) {
-        passed += host
+        passed[host] = SystemClock.elapsedRealtime()
         passesState.value++
         if (host(pendingState.value) == host) pendingState.value = null
     }

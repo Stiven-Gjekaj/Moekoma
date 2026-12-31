@@ -211,6 +211,16 @@ class PaperbackTest {
         assertEquals("A\u200DB", cleanTitle("\uFEFF A\u200DB "))
     }
 
+    @Test fun aRepositoryCanBeAFolder() {
+        val index = "https://inkdex.test/repo/0.9/versioning.json"
+        assertEquals(index, PaperbackIndex.address("https://inkdex.test/repo/0.9"))
+        assertEquals(index, PaperbackIndex.address("https://inkdex.test/repo/0.9/"))
+        assertEquals(index, PaperbackIndex.address(index))
+        assertEquals("$index?key=1", PaperbackIndex.address("https://inkdex.test/repo/0.9?key=1"))
+        val json = """{"sources":[{"id":"One","name":"One","capabilities":65}]}"""
+        assertEquals(listOf("https://inkdex.test/repo/0.9/One/index.js"), PaperbackIndex.parse(json.toByteArray(), "https://inkdex.test/repo/0.9").map { it.code })
+    }
+
     @Test fun readsTheRepositoryAndSkipsTheTrackers() {
         val json = """{"buildTime":"x","builtWith":{"toolchain":"1","types":"1"},"repository":{"name":"Inkdex","description":""},"sources":[{"id":"Toonily","name":"Toonily","description":"","version":"1.0.1","icon":"icon.png","language":"en","contentRating":"ADULT","badges":[],"capabilities":[1,16,4,32,64],"developers":[]},{"id":"AniList","name":"AniList","description":"","version":"1","icon":"icon.png","language":"en","contentRating":"SAFE","badges":[],"capabilities":[4,2,32,64,8],"developers":[]}]}"""
         val list = PaperbackIndex.parse(json.toByteArray(), "https://inkdex.test/0.9/stable/versioning.json")

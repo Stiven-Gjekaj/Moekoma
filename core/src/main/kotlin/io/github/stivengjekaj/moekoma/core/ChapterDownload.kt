@@ -58,6 +58,7 @@ object ChapterDownload {
     suspend fun download(
         count: Int, chapter: Novel.Chapter, book: File, fetch: suspend (Int) -> Page, progress: (Int, Int) -> Unit = { _, _ -> },
     ) {
+        if (count == 0) throw java.io.IOException("The chapter has no pages.")
         val folder = folder(chapter, book)
         val staging = staging(chapter, book)
         staging.deleteRecursively()
