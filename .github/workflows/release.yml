@@ -33,7 +33,7 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
-          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease
+          ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk Moekoma.apk
       # The app updates itself only from an APK with the same signature. A release with no signature must fail here.
       - name: Check the signature
