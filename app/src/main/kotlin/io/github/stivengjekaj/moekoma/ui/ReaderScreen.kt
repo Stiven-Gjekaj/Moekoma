@@ -512,7 +512,9 @@ private fun VerticalReader(
     }
 
     LaunchedEffect(list) {
-        snapshotFlow { list.firstVisibleItemIndex }.collect { onPage(it) }
+        // At the end of the list, the last page shows, and a short page does not get to the top of the screen.
+        snapshotFlow { if (list.canScrollForward || list.layoutInfo.visibleItemsInfo.isEmpty()) list.firstVisibleItemIndex else pages.size - 1 }
+            .collect { onPage(it) }
     }
     LaunchedEffect(page) {
         if (list.firstVisibleItemIndex != page) list.scrollToItem(page)
