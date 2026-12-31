@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,6 +90,7 @@ import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -273,20 +275,30 @@ fun EditSourcesScreen(container: AppContainer, onBack: () -> Unit) {
     }
 }
 
-/** Reads a source with no known kind and finds its kind from what it gives. */
+/** Reads a source with no known kind, finds its kind from what it gives, and opens the catalog or the list. */
 @Composable
 fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     var fault by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(source.id) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val passes by BrowserChecks.passes.collectAsState()
+    LaunchedEffect(source.id, attempt, passes) {
+        fault = null
         try {
             val kind = SourceKind.detect(container.model.fetch(source.url, source))
             if (kind == null) {
                 fault = "The URL does not give an OPDS catalog or a source list that Moekoma knows."
             } else {
                 container.model.learn(source.id, kind, null)
-                if (kind == SourceKind.Opds) open(SettingsRoute.Feed(source.copy(kind = kind), source.url, source.host ?: "Catalog"))
-                else fault = "This is a list of ${kind.label}. Moekoma reads it in a next version."
+                val found = source.copy(kind = kind)
+                if (kind == SourceKind.Opds) {
+                    open(SettingsRoute.Feed(found, source.url, source.host ?: "Catalog"))
+                } else {
+                    container.sources.setUpList(found)
+                    open(SettingsRoute.SourceList(found))
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
         }
@@ -294,7 +306,7 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
     SubScreen(source.name ?: source.host ?: "Source", onBack) {
         val text = fault
         if (text == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = LocalPalette.current.accent) }
-        else EmptyArt("This source did not open", text)
+        else EmptyArt("This source did not open", text) { PillButton("Try again", { attempt++ }) }
     }
 }
 

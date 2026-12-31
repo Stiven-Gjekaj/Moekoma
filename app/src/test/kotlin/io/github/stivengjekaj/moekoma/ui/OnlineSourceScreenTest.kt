@@ -138,4 +138,18 @@ class OnlineSourceScreenTest : ScreenTest() {
         rule.onNodeWithText("Try again").performClick()
         waitFor("the source") { has("Quiet") }
     }
+
+    @Test fun aListWithNoKnownKindInstallsItsSourcesAndOpens() {
+        lateinit var base: String
+        base = serve(
+            "/plugins" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"1.0.0","url":"$base/c.js","iconUrl":""}]""".toByteArray() },
+            "/c.js" to { _ -> "module.exports = {}".toByteArray() },
+        )
+        val link = SourceLink(id = list, url = "$base/plugins")
+        container.model.change { it.copy(sources = listOf(link)) }
+        var opened: SettingsRoute? = null
+        show { DetectScreen(container, link, { opened = it }, {}) }
+        until("the list") { opened == SettingsRoute.SourceList(link.copy(kind = SourceKind.LnReader)) }
+        until("the source") { container.model.library.value.installed.any { it.info.id == "quiet" } }
+    }
 }

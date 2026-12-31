@@ -113,6 +113,15 @@ class Sources(
         return links
     }
 
+    /** Brings one list up to date, such as a line whose kind the app just found. A setup that runs does this line too. */
+    fun setUpList(link: SourceLink) {
+        if (setUpJob?.isActive == true) return
+        setUpJob = scope.launch {
+            setUp(listOf(link))
+            runCatching { importPendingMihon() }
+        }
+    }
+
     /** The result of the import of a Mihon backup: the series that came in, and the sources that the others wait for. */
     data class MihonImport(val added: Int, val waiting: Map<String, Int>)
 
