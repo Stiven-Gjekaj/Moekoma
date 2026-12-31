@@ -101,4 +101,10 @@ class MihonBackupTest {
     @Test fun aChapterNumberHasTheDigitsOfTheBackup() {
         assertEquals(listOf(1.0, 2.0, 3.1), MihonBackup.parse(backup()).entries.single().chapters.map { it.number })
     }
+
+    @Test fun theBackupOfTheSeriesThatWaitHasTheirFactsAndNoOtherSeries() {
+        val all = MihonBackup.parse(backup())
+        assertEquals(all, MihonBackup.parse(MihonBackup.only(backup()) { it == "4242" }))
+        assertEquals(all.copy(entries = emptyList()), MihonBackup.parse(MihonBackup.only(backup()) { it == "1" }))
+    }
 }
