@@ -436,6 +436,7 @@
  "The library was not saved: %@": "ライブラリを保存できませんでした：%@",
  "The list did not load": "リストを読み込めませんでした",
  "The list did not load. (%@)": "リストを読み込めませんでした。(%@)",
+ "The list of the folders that Moekoma watches cannot be read. Add the folders again in Settings.": "Moekoma が監視するフォルダの一覧を読めません。設定でフォルダをもう一度追加してください。",
  "The new library is empty. The copy of the old file stays.": "新しいライブラリは空です。古いファイルのコピーは残ります。",
  "The page did not load": "ページを読み込めませんでした",
  "The page of the web view did not load.": "Web ビューのページを読み込めませんでした。",

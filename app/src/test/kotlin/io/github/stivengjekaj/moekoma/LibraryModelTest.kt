@@ -177,6 +177,14 @@ class LibraryModelTest : ModelTest() {
         assertEquals("Dr. Stone", model.library.value.books.single().title)
     }
 
+    @Test fun aDamagedListOfFoldersGivesAMessageAndACopy() {
+        val broken = """{"folders":[{"uri":"content://a","name":"Comics"}],"seen":["a"""
+        restart("folders.json" to broken)
+        settle("a message") { model.fault.value != null }
+        assertTrue(model.fault.value!!, "folders" in model.fault.value!!)
+        assertEquals(listOf(broken), root.listFiles()!!.filter { it.name.startsWith("folders.broken") }.map { it.readText() })
+    }
+
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
 }
 
