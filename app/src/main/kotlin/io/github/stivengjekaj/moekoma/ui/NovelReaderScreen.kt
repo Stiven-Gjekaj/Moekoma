@@ -426,7 +426,8 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
 
 /**
  * One chapter of a novel in a web view. The scripts of the book do not run: each file comes with a
- * Content Security Policy that blocks them. The scripts of the app run with evaluateJavascript:
+ * Content Security Policy that blocks them. A frame of another site does not have this policy, so no frame loads.
+ * The scripts of the app run with evaluateJavascript:
  * they apply the style, keep the place, and report taps. [page] is the number of the page, so that a new number loads
  * the chapter again, and each report names its page.
  */
@@ -517,7 +518,7 @@ private fun ChapterView(
                         val file = File(root, url.path ?: "").canonicalFile
                         // A link can point out of the folder of the book. The app never serves such a file.
                         if (!file.path.startsWith(root.path + File.separator) || !file.isFile) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
-                        val headers = mapOf("Content-Security-Policy" to "script-src 'none'; object-src 'none'")
+                        val headers = mapOf("Content-Security-Policy" to "script-src 'none'; object-src 'none'; frame-src 'none'")
                         return WebResourceResponse(mime(file.name), null, 200, "OK", headers, file.inputStream())
                     }
 

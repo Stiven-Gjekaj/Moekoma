@@ -360,4 +360,16 @@ class NovelReaderUiTest {
         compose.onNodeWithContentDescription("Next chapter").performClick()
         compose.waitUntil(5_000) { now(book).page == 2 }
     }
+
+    @Test fun aFrameOfAnotherSiteDoesNotLoad() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        server(asked) { address ->
+            val book = novel("<html><body><p>Text</p><iframe src=\"$address/frame\"></iframe></body></html>", long("Two"))
+            container.model.update(book.id) { it.copy(origin = BookOrigin(UUID.randomUUID(), "source", "series")) }
+            show(book)
+            waitPage()
+            settle(2000)
+        }
+        assertEquals("[]", asked.toString())
+    }
 }
