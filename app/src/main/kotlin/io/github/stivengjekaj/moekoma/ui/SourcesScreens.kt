@@ -76,6 +76,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import io.github.stivengjekaj.moekoma.AppContainer
+import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.NotAFeedException
 import io.github.stivengjekaj.moekoma.core.Opds
@@ -460,7 +461,8 @@ private fun PublicationTile(container: AppContainer, source: SourceLink, book: O
 fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPublication, onRead: (RemoteBook) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val active by container.catalogDownloads.collectAsState()
-    var downloaded by remember { mutableStateOf(false) }
+    val library by container.model.library.collectAsState()
+    val entry = BookOrigin(list = source.id, source = "", series = book.id)
 
     val stream = book.stream
     SubScreen("", onBack) {
@@ -496,10 +498,11 @@ fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPub
                     )
                 })
                 book.download?.let { (url, ext) ->
-                    val downloading = url in active
+                    val downloading = entry in active
+                    val downloaded = library.hasBook(entry)
                     PillButton(
                         if (downloaded) "In the library" else if (downloading) "Downloading" else "Download",
-                        { container.downloadPublication(url, source, book.title, ext) { downloaded = it } },
+                        { container.downloadPublication(entry, url, source, book.title, ext) },
                         enabled = !downloading && !downloaded,
                     )
                 }
