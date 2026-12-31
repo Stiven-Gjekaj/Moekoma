@@ -1,8 +1,10 @@
 package io.github.stivengjekaj.moekoma.data
 
+import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.chapters
+import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.LibraryStore
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
@@ -23,6 +25,7 @@ import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
 import java.util.Date
 import java.util.Enumeration
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
@@ -67,6 +70,55 @@ class SourcesTest : ModelTest() {
         val now = container.model.library.value.book(book.id)!!
         assertEquals("new", now.origin!!.source)
         assertEquals(listOf("new1", "new2", "new3"), container.model.novel(now)!!.chapters.map { it.remote })
+    }
+
+    /** The app as it starts after a stop at this time. */
+    private fun stopHere(): AppContainer {
+        val copy = File(temp.root, UUID.randomUUID().toString())
+        container.model.root.copyRecursively(copy)
+        return AppContainer(container.app, copy)
+    }
+
+    /** A novel of three chapters that the user reads at c2. Its source has the chapter c0 before the others now. */
+    private fun readingTheSecondOfThree(): Pair<FakeSource, Book> {
+        val source = FakeSource("one")
+        val book = addSeries(install(source), 3)
+        source.onDetails = { OnlineDetails(it, chapters = chapters("c0", "c1", "c2", "c3")) }
+        main { container.model.update(book.id) { it.read(chapter = 1, position = 0.5) }; container.model.flush()?.join() }
+        return source to container.model.library.value.book(book.id)!!
+    }
+
+    private fun AppContainer.open(id: UUID) = model.library.value.book(id)!!.let { model.novel(it)!!.chapters[it.page].remote }
+
+    @Test fun aStopWhileNewChaptersComeKeepsThePlaceOfTheUser() {
+        val (_, book) = readingTheSecondOfThree()
+        var stopped: AppContainer? = null
+        container.sources.onChaptersMoved = { _, _ -> stopped = stopHere() }
+        assertEquals(1, main { container.sources.refresh(book) })
+        assertEquals("c2", stopped!!.open(book.id))
+        // The next check finds the chapter again.
+        container = stopped!!
+        assertEquals(1, main { container.sources.refresh(book) })
+        assertEquals("c2", container.open(book.id))
+        assertEquals(listOf(book.id to 0), container.model.library.value.updates.map { it.book to it.chapter })
+    }
+
+    @Test fun aStopAfterNewChaptersCameKeepsThePlaceOfTheUser() {
+        val (_, book) = readingTheSecondOfThree()
+        val stopped = main { container.sources.refresh(book); stopHere() }
+        assertEquals("c2", stopped.open(book.id))
+        assertEquals(listOf(book.id to 0), stopped.model.library.value.updates.map { it.book to it.chapter })
+    }
+
+    @Test fun aStopAfterAMoveKeepsTheBookAtItsNewSource() {
+        val (_, book) = readingTheSecondOfThree()
+        val other = install(FakeSource("two"))
+        val stopped = main {
+            container.sources.move(book, other, OnlineDetails(OnlineSeries("t", "Tea"), chapters = chapters("d1", "d2", "d3")))
+            stopHere()
+        }
+        assertEquals("two", stopped.model.library.value.book(book.id)!!.origin!!.source)
+        assertEquals("d2", stopped.open(book.id))
     }
 
     @Test fun aMoveWaitsForTheEndOfACheckOfTheSameBook() {
