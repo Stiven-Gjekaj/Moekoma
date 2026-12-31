@@ -225,7 +225,11 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     suspend fun ask(asked: List<SearchHit>) = coroutineScope {
         asked.map { hit ->
             async {
-                val source = installedOf(hit) ?: return@async
+                val source = installedOf(hit)
+                if (source == null) {
+                    faults[hit.source] = "The source of this series is not installed. Add its list again in Settings, Sources."
+                    return@async
+                }
                 try {
                     answers[hit.source] = gate.withPermit { sources.load(source).details(hit.series) }
                 } catch (e: CancellationException) {

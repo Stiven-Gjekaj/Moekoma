@@ -42,4 +42,9 @@ class OnlineSeriesScreenTest : ScreenTest() {
         assertTrue(has("2 chapters"))
         assertFalse(has("The source did not answer"))
     }
+
+    @Test fun aTitleOfASourceThatIsNotInstalledSaysSo() {
+        show { OnlineSeriesScreen(container, route("gone"), {}, {}) }
+        waitFor("the fault") { has("is not installed") }
+    }
 }
