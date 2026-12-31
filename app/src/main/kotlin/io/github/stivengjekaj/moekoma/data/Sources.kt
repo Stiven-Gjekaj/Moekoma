@@ -30,7 +30,6 @@ import io.github.stivengjekaj.moekoma.core.SuwayomiSource
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.core.SourceSecrets
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
