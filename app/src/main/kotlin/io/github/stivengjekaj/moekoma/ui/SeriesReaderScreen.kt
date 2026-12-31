@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,9 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     var showChapters by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val count = novel?.chapters?.size ?: 0
+
+    // The reader of pages takes Back when the pages show.
+    BackHandler(onBack = onClose)
 
     val passes by BrowserChecks.passes.collectAsState()
     LaunchedEffect(chapter, attempt, passes) {
