@@ -106,4 +106,13 @@ class MihonBackupTest {
         val cut = backup().let { it.copyOf(it.size / 2) }
         assertThrows(MihonBackup.NotABackupException::class.java) { MihonBackup.parse(cut) }
     }
+
+    @Test fun countsAChapterThatComesTwoTimesOneTime() {
+        val manga = Message().number(1, 7).text(2, "/m").text(3, "Double")
+            .message(16, chapter("/c/1", "Ch. 1", 1f, 3, read = false)).message(16, chapter("/c/1", "Ch. 1", 1f, 2, read = true))
+            .message(16, chapter("/c/2", "Ch. 2", 2f, 1, read = false)).message(16, chapter("/c/3", "Ch. 3", 3f, 0, read = false))
+        val entry = MihonBackup.parse(Message().message(1, manga).bytes).entries.single()
+        assertEquals(setOf(0), entry.read)
+        assertEquals(1, MihonBackup.book(entry, UUID.randomUUID(), "x", emptyList()).first.page)
+    }
 }
