@@ -12,11 +12,8 @@ import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.InstalledSource
 import io.github.stivengjekaj.moekoma.core.LnReaderIndex
 import io.github.stivengjekaj.moekoma.core.LnReaderPlugin
-import io.github.stivengjekaj.moekoma.core.MihonBackup
 import io.github.stivengjekaj.moekoma.core.MihonRepo
-import io.github.stivengjekaj.moekoma.core.BookCategory
 import io.github.stivengjekaj.moekoma.core.KotatsuPlugin
-import io.github.stivengjekaj.moekoma.core.SourceList
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.Xhtml
 import io.github.stivengjekaj.moekoma.core.MihonStore
@@ -113,6 +110,14 @@ class Sources(
 
     private val installed get() = model.library.value.installed
 
+    private val mihonImports = MihonImports(model, this, scope)
+
+    /** Imports a backup of Mihon. A series of a source that is not installed comes in when its source installs. */
+    suspend fun importMihon(bytes: ByteArray): MihonImport = mihonImports.import(bytes)
+
+    /** Imports the series of the waiting Mihon backup whose sources are installed now. */
+    suspend fun importPendingMihon(): MihonImport = mihonImports.importPending()
+
     /**
      * Replaces the source list and brings each list up to date. The sources of a line that the user removed go too.
      * A save stops the save before it and waits for its end, so a source does not install two times.
@@ -169,83 +174,6 @@ class Sources(
                 settings.sourcesUpdated = now
             }
         }
-    }
-
-    /** The result of the import of a Mihon backup: the series that came in, and the sources that the others wait for. */
-    data class MihonImport(val added: Int, val waiting: Map<String, Int>)
-
-    private val pendingMihon = File(model.root, "mihon-pending.tachibk")
-
-    /**
-     * Imports a backup of Mihon: its categories, its series with the chapters that the user read, and its repositories of
-     * extensions, which go into the source list. A series of a source that is not installed waits in a file, and comes in
-     * when its source installs.
-     */
-    suspend fun importMihon(bytes: ByteArray): MihonImport {
-        val content = withContext(Dispatchers.IO) { MihonBackup.parse(bytes) }
-        mihonImport.withLock { withContext(Dispatchers.IO) { keepPending(bytes) } }
-        // The categories of the backup that the library does not have yet come in, in their order.
-        val names = model.library.value.categories.map { it.name }.toSet()
-        val newCategories = content.categories.filter { it !in names }.map { BookCategory(name = it) }
-        if (newCategories.isNotEmpty()) model.change { it.copy(categories = it.categories + newCategories) }
-        // The repositories of the backup go into the source list, and their sources install.
-        val known = model.library.value.sources.map { it.url.trimEnd('/') }.toSet()
-        val repositories = content.repositories.map { it.trimEnd('/') }.map { if (it.endsWith(".json")) it else "$it/index.min.json" }.filter { it !in known }
-        if (repositories.isNotEmpty()) {
-            val text = (SourceList.format(model.library.value.sources).lines() + repositories).filter { it.isNotBlank() }.joinToString("\n")
-            save(text)
-        }
-        return importPendingMihon()
-    }
-
-    /** One import runs at a time. The import of a backup and the end of the setup both ask for one. */
-    private val mihonImport = Mutex()
-
-    private fun keepPending(bytes: ByteArray) {
-        // A new library has no folder yet.
-        pendingMihon.parentFile?.mkdirs()
-        val part = File(pendingMihon.path + ".part")
-        part.writeBytes(bytes)
-        if (!part.renameTo(pendingMihon)) throw IOException("The backup was not saved.")
-    }
-
-    /** Imports the series of the waiting Mihon backup whose sources are installed now. */
-    suspend fun importPendingMihon(): MihonImport = mihonImport.withLock { withContext(Dispatchers.IO) { importPending() } }
-
-    private suspend fun importPending(): MihonImport {
-        if (!pendingMihon.isFile) return MihonImport(0, emptyMap())
-        val bytes = pendingMihon.readBytes()
-        val content = runCatching { MihonBackup.parse(bytes) }.getOrElse {
-            pendingMihon.delete()
-            return MihonImport(0, emptyMap())
-        }
-        val ready = installed.filter { kind(it) == SourceKind.Mihon }.associateBy { it.info.id }
-        val categories = model.library.value.categories
-        var added = 0
-        val waiting = linkedMapOf<String, Int>()
-        for (entry in content.entries) {
-            val source = ready[entry.source]
-            if (source == null) {
-                waiting.merge(entry.sourceName, 1, Int::plus)
-                continue
-            }
-            if (model.library.value.book(originOf(source, entry.url)) != null) continue
-            val (book, novel) = MihonBackup.book(entry, source.list, source.info.name, categories)
-            val folder = model.folder(book)
-            File(folder, "chapters").mkdirs()
-            novel.save(folder)
-            withContext(Dispatchers.Main) { model.addBook(book) }
-            added++
-            entry.cover?.let { url ->
-                scope.launch(Dispatchers.IO) {
-                    runCatching { saveCover(load(source), RemoteImage.cover(source.id, url), folder) }
-                }
-            }
-        }
-        // Only the series that wait stay in the file, so a series that the user deletes does not come back.
-        if (waiting.isEmpty()) pendingMihon.delete()
-        else if (content.entries.any { it.source in ready }) keepPending(MihonBackup.only(bytes) { it !in ready })
-        return MihonImport(added, waiting)
     }
 
     /**
@@ -670,7 +598,7 @@ class Sources(
     }
 
     /** Downloads a cover of a source, and keeps it in the size of a cover in the folder of a book. */
-    private suspend fun saveCover(source: OnlineSource, image: RemoteImage, folder: File) {
+    internal suspend fun saveCover(source: OnlineSource, image: RemoteImage, folder: File) {
         val original = File(folder, "cover-original")
         source.image(image).use { response -> original.outputStream().use { response.body.byteStream().copyTo(it) } }
         AppModel.makeCover(original, File(folder, "cover.jpg"))
