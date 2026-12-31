@@ -6,9 +6,11 @@ import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import java.io.IOException
 import java.util.Collections
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -147,5 +149,21 @@ class DownloadsTest : ModelTest() {
         // The numbers between them can stay out, because the notification shows only the newest one.
         assertEquals(listOf(1, 7), told.take(2))
         assertEquals(told.sorted(), told)
+    }
+
+    @Test fun theFileHasTheNewestQueueWhenChangesComeAtTheSameTime() {
+        val rounds = List(50) { List(8) { UUID.randomUUID() } }
+        val stays = UUID.randomUUID()
+        container.downloads.enqueue((rounds.flatten() + stays).map { DownloadQueue.Job(it, 0) })
+        rounds.forEachIndexed { number, books ->
+            val start = CountDownLatch(1)
+            val threads = books.map { book -> thread { start.await(); container.downloads.cancel(book) } }
+            start.countDown()
+            threads.forEach { it.join() }
+            val left = (rounds.drop(number + 1).flatten() + stays).map { DownloadQueue.Job(it, 0) }
+            assertEquals(left, container.downloads.state.value.queue.jobs)
+            // The next start of the app reads the file.
+            assertEquals(left, Downloads(container.app, container.model, container.sources, container.model.root).state.value.queue.jobs)
+        }
     }
 }
