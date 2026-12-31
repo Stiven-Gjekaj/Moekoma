@@ -78,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -422,45 +423,27 @@ private fun BookMenu(book: Book, model: AppModel, downloads: Downloads, onRead: 
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val library by model.library.collectAsState()
+    @Composable
+    fun Item(title: String, icon: ImageVector, action: () -> Unit) =
+        DropdownMenuItem(text = { Text(title) }, leadingIcon = { Icon(icon, null) }, onClick = { open = false; action() })
+
     Box(Modifier.combinedClickable(onClickLabel = "Read", onLongClickLabel = "Open the menu", onLongClick = { open = true }) { onRead(book) }) {
         content()
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Read") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) }, onClick = { open = false; onRead(book) })
-            if (book.finished || book.lastRead != null) {
-                DropdownMenuItem(text = { Text("Mark as unread") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Undo, null) }, onClick = {
-                    open = false; model.update(book.id) { it.markUnread() }
-                })
-            }
-            if (!book.finished) {
-                DropdownMenuItem(text = { Text("Mark as read") }, leadingIcon = { Icon(Icons.Outlined.Check, null) }, onClick = {
-                    open = false; model.update(book.id) { it.markRead() }
-                })
-            }
-            if (!book.listed) {
-                DropdownMenuItem(text = { Text("Add to the read list") }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) }, onClick = {
-                    open = false; model.update(book.id) { it.copy(listed = true) }
-                })
-            }
+            Item("Read", Icons.AutoMirrored.Outlined.MenuBook) { onRead(book) }
+            if (book.finished || book.lastRead != null) Item("Mark as unread", Icons.AutoMirrored.Outlined.Undo) { model.update(book.id) { it.markUnread() } }
+            if (!book.finished) Item("Mark as read", Icons.Outlined.Check) { model.update(book.id) { it.markRead() } }
+            if (!book.listed) Item("Add to the read list", Icons.Outlined.BookmarkAdd) { model.update(book.id) { it.copy(listed = true) } }
             if (book.origin != null) {
-                DropdownMenuItem(text = { Text("Download all chapters") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = {
-                    open = false; downloads.downloadChapters(book)
-                })
+                Item("Download all chapters", Icons.Outlined.Download) { downloads.downloadChapters(book) }
                 // The menu asks the disk only while it is open.
-                if (downloads.hasDownloads(book)) {
-                    DropdownMenuItem(text = { Text("Remove downloads") }, leadingIcon = { Icon(Icons.Outlined.FolderDelete, null) }, onClick = {
-                        open = false; downloads.cancel(book.id); downloads.remove(book)
-                    })
-                }
+                if (downloads.hasDownloads(book)) Item("Remove downloads", Icons.Outlined.FolderDelete) { downloads.cancel(book.id); downloads.remove(book) }
             }
-            if (book.listed && library.categories.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("Categories") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, null) }, onClick = { open = false; choosing = true })
-            }
-            if (book.origin == null && model.canShare(book)) {
-                DropdownMenuItem(text = { Text("Share the file") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { open = false; model.share(book) })
-            }
+            if (book.listed && library.categories.isNotEmpty()) Item("Categories", Icons.AutoMirrored.Outlined.Label) { choosing = true }
+            if (book.origin == null && model.canShare(book)) Item("Share the file", Icons.Outlined.Share) { model.share(book) }
             // A tracker counts chapters, and a comic file or a PDF has pages.
-            if (book.format != BookFormat.Comic && book.format != BookFormat.Pdf) DropdownMenuItem(text = { Text("Track") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) }, onClick = { open = false; onTrack(book) })
-            DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { open = false; onDelete(book) })
+            if (book.format != BookFormat.Comic && book.format != BookFormat.Pdf) Item("Track", Icons.AutoMirrored.Outlined.TrendingUp) { onTrack(book) }
+            Item("Delete", Icons.Outlined.Delete) { onDelete(book) }
         }
     }
     if (choosing) {
