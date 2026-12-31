@@ -213,11 +213,17 @@ private fun LabelRow(row: SourceForm.Row, onClick: (() -> Unit)?) {
 private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Unit) {
     var text by remember(row.id, row.value) { mutableStateOf(row.value ?: "") }
     var focused by remember { mutableStateOf(false) }
+    // The text that went to the source from this edit. Done sends the text, and the field then loses the focus, which commits again.
+    var sent by remember(row.id, row.value) { mutableStateOf<String?>(null) }
     fun commit() {
-        if (text == (row.value ?: "")) return
+        if (text == (row.value ?: "") || text == sent) return
+        sent = text
         send(text)
         // A field with no value adds an entry to a list, so it is empty again for the next entry.
-        if (row.value == null) text = ""
+        if (row.value == null) {
+            text = ""
+            sent = null
+        }
     }
     OutlinedTextField(
         value = text, onValueChange = { text = it }, enabled = enabled, singleLine = true,
@@ -227,6 +233,7 @@ private fun InputRow(row: SourceForm.Row, enabled: Boolean, send: (String) -> Un
         keyboardActions = KeyboardActions(onDone = { commit() }),
         modifier = Modifier.fillMaxWidth().padding(12.dp).onFocusChanged { state ->
             if (focused && !state.isFocused) commit()
+            if (!focused && state.isFocused) sent = null
             focused = state.isFocused
         },
     )
