@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,7 @@ import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -49,14 +51,26 @@ class MoveBooksScreenTest : ScreenTest() {
         val new = FakeSource("new", novels = true)
         install(new)
         new.onPopular = { OnlinePage((1..3).map { OnlineSeries("n$it", "Tea $it") }, false) }
-        val many = (1..40_000).map { OnlineChapter("n$it", "Chapter $it", it.toDouble()) }
-        new.onDetails = { OnlineDetails(it, chapters = many) }
+        val asked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val chapters = listOf(OnlineChapter("n1", "Chapter 1", 1.0))
+        // The first move, which reads the chapters away from the main thread, takes a long time.
+        val slow = object : List<OnlineChapter> by chapters {
+            override fun iterator(): Iterator<OnlineChapter> {
+                if (Looper.myLooper() != Looper.getMainLooper()) { asked.countDown(); go.await() }
+                return chapters.iterator()
+            }
+        }
+        new.onDetails = { OnlineDetails(it, chapters = slow) }
         var visible by mutableStateOf(true)
         show { if (visible) MoveBooksScreen(container) { } }
         findTitles(3, "new")
         waitFor("the matches") { rule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(button).performClick()
-        rule.runOnIdle { visible = false }
+        waitFor("the first move") { asked.count == 0L }
+        visible = false
+        waitFor("the end of the screen") { texts().isEmpty() }
+        go.countDown()
         until("the moves") { books.all { now(it).origin!!.source == "new" } }
         assertEquals(null, container.model.fault.value)
     }

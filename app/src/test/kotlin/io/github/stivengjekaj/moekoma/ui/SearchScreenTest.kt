@@ -5,7 +5,9 @@ import androidx.compose.ui.test.performClick
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -34,7 +36,7 @@ class SearchScreenTest : ScreenTest() {
         val source = FakeSource("a")
         install(source)
         var calls = 0
-        source.onSearch = { _, _ -> if (calls++ == 0) awaitCancellation() else tea }
+        source.onSearch = { _, _ -> if (calls++ == 0) withContext(Dispatchers.IO) { awaitCancellation() } else tea }
         val model = SearchModel(container, container.scope)
         model.text = "tea"
         model.search()

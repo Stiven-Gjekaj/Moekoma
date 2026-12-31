@@ -122,8 +122,8 @@ class OnlineSourceScreenTest : ScreenTest() {
         waitFor("the source") { has("Quiet") }
         rule.onNodeWithText("Install").performClick()
         waitFor("the request") { asked.count == 0L }
-        rule.runOnIdle { visible = false }
-        pause(300)
+        visible = false
+        waitFor("the end of the screen") { texts().isEmpty() }
         go.countDown()
         until("the source in the library") { container.model.library.value.installed.any { it.info.id == "quiet" } }
         assertEquals(null, container.model.fault.value)
