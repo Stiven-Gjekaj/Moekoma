@@ -107,14 +107,25 @@ class AppModel(
         Backup(library = library, chapters = chapters, writer = writer).encoded()
     }
 
+    private fun plan(backup: Backup) = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+
+    private fun removedBy(plan: Backup.Plan): List<Book> {
+        val kept = plan.library.books.map { it.id }.toSet()
+        return state.value.books.filter { it.id !in kept }
+    }
+
+    /** The books that a restore of the backup removes from the device, with their files. */
+    fun booksRemovedBy(backup: Backup): List<Book> = removedBy(plan(backup))
+
     /**
      * Puts the backup in the place of the library, with the chapters of each online book that comes back. It gives the
      * plan, with the titles of the books from files that are not on this device. A restore is the way out of a library file
      * that did not load.
      */
     suspend fun restore(backup: Backup): Backup.Plan = withContext(Dispatchers.IO) {
-        val plan = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+        val plan = plan(backup)
         val before = state.value
+        val removed = removedBy(plan)
         for ((id, novel) in plan.chapters) {
             val old = before.book(id)
             putChapters(novel, File(booksFolder, id.toString().uppercase()), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
@@ -123,6 +134,8 @@ class AppModel(
             lockedState.value = false
             change { plan.library }
         }
+        // The dialog of the restore named these books.
+        for (book in removed) folder(book).deleteRecursively()
         plan
     }
 

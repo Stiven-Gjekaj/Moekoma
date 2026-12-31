@@ -158,6 +158,17 @@ class LibraryModelTest : ModelTest() {
         assertEquals(listOf("00001.html"), File(model.folder(old), "chapters").list().orEmpty().toList())
     }
 
+    @Test fun aRestoreRemovesTheFilesOfTheBooksThatItRemoves() {
+        val kept = Book(title = "Kept", fileName = "k.cbz", pageCount = 1)
+        val gone = Book(title = "Gone", fileName = "g.cbz", pageCount = 1)
+        model.change { Library(books = listOf(kept, gone)) }
+        for (book in listOf(kept, gone)) model.folder(book).mkdirs()
+        val backup = Backup(library = Library(books = listOf(kept)))
+        assertEquals(listOf("Gone"), model.booksRemovedBy(backup).map { it.title })
+        main { model.restore(backup) }
+        assertEquals(listOf(model.folder(kept).name), folders())
+    }
+
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
 }
 

@@ -128,11 +128,24 @@ private fun SettingsRoot(container: AppContainer, newer: String?, open: (Setting
             "The backup has ${library.books.size} book${if (library.books.size == 1) "" else "s"}, the source list with no passwords, and the installed sources."
         }
     }
+    /** The backup that the user chose, and the titles of the books that its restore removes. */
+    var restoring by remember { mutableStateOf<Pair<Backup, List<String>>?>(null) }
     val readBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                restoring = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw java.io.IOException("The file cannot be read.")
+                    Backup.decode(bytes).let { backup -> backup to container.model.booksRemovedBy(backup).map { it.title } }
+                }
+            } catch (e: Exception) {
+                report = "Restore" to (e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+    fun restore(backup: Backup) {
         work("Restore") {
-            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } } ?: throw java.io.IOException("The file cannot be read.")
-            val (plan, failed) = container.sources.restore(Backup.decode(bytes))
+            val (plan, failed) = container.sources.restore(backup)
             listOfNotNull(
                 "The library has ${plan.library.books.size} book${if (plan.library.books.size == 1) "" else "s"} now.",
                 plan.skipped.takeIf { it.isNotEmpty() }?.let { "These books need their files again: ${it.joinToString(", ")}. Import them again." },
@@ -318,6 +331,10 @@ private fun SettingsRoot(container: AppContainer, newer: String?, open: (Setting
         )
     }
 
+    restoring?.let { (backup, removed) ->
+        RestoreDialog(removed, onRestore = { restoring = null; restore(backup) }, onDismiss = { restoring = null })
+    }
+
     if (startingOver) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { startingOver = false },
@@ -383,5 +400,24 @@ internal fun LinkRow(label: String, bold: Boolean = false, color: androidx.compo
         style = if (bold) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyLarge,
         color = color ?: palette.textPrimary,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
+    )
+}
+
+/** Asks before a restore, and names the books that leave the device. */
+@Composable
+internal fun RestoreDialog(removed: List<String>, onRestore: () -> Unit, onDismiss: () -> Unit) {
+    val text = listOfNotNull(
+        tr("The backup takes the place of your library and your sources. Your online books come back, and their chapters download again."),
+        removed.takeIf { it.isNotEmpty() }?.let { titles ->
+            (listOf(tr("These books are not in the backup. They and their files leave this device:")) + titles.take(10) +
+                listOfNotNull((titles.size - 10).takeIf { it > 0 }?.let { tr("And $it more") })).joinToString("\n")
+        },
+    ).joinToString("\n\n")
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Restore the backup?") },
+        text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton(onClick = onRestore) { Text("Restore", color = LocalPalette.current.danger) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
