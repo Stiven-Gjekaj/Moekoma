@@ -104,4 +104,11 @@ class ComicImporterTest {
         // The paths of a TAR of "." start with "./".
         assertEquals(2, importZip("a.cbz", listOf("./1.png" to page(1), "...and the sea/2.png" to page(2), ".hidden/3.png" to page(3), "../4.png" to page(4))).first.pageCount)
     }
+
+    @Test fun keepsTheDotInTheNameOfAFolder() {
+        val files = ComicFiles { body -> body("1.png") { page(1).inputStream() } }
+        assertEquals("Dr. Stone", ComicImporter.importComic(files, "Dr. Stone", File(temporaryFolder(), "b"), isFolder = true).title)
+        assertEquals("Chapter 10.5", ComicImporter.title("Chapter_10.5", isFolder = true))
+        assertEquals("Chapter 10", ComicImporter.title("Chapter_10.cbz"))
+    }
 }

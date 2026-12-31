@@ -45,7 +45,7 @@ object ComicImporter {
     )
 
     /** Imports the files of a comic into [folder], which must not exist. On a fault, [folder] does not stay. */
-    fun importComic(files: ComicFiles, fileName: String, folder: File): ImportedComic {
+    fun importComic(files: ComicFiles, fileName: String, folder: File, isFolder: Boolean = false): ImportedComic {
         val staging = File(folder, ".staging")
         try {
             if (!staging.mkdirs()) throw java.io.IOException("The folder of the book was not made.")
@@ -76,7 +76,7 @@ object ComicImporter {
                 if (!file.renameTo(target)) throw java.io.IOException("A page was not moved.")
             }
             staging.deleteRecursively()
-            val title = info?.displayTitle ?: title(fromFileName = fileName)
+            val title = info?.displayTitle ?: title(fileName, isFolder)
             return ImportedComic(title, order.size, info)
         } catch (e: Throwable) {
             folder.deleteRecursively()
@@ -108,9 +108,12 @@ object ComicImporter {
     fun isHidden(path: String): Boolean =
         path.replace('\\', '/').split('/').any { (it.startsWith(".") && it != "." && !it.startsWith("...")) || it == "__MACOSX" }
 
-    /** "My_Comic_v01.cbz" gives "My Comic v01". */
-    fun title(fromFileName: String): String {
-        val base = if ('.' in fromFileName) fromFileName.substringBeforeLast('.') else fromFileName
+    /**
+     * "My_Comic_v01.cbz" gives "My Comic v01".
+     * A folder has no file extension, so "Chapter_10.5" gives "Chapter 10.5".
+     */
+    fun title(fromFileName: String, isFolder: Boolean = false): String {
+        val base = if ('.' in fromFileName && !isFolder) fromFileName.substringBeforeLast('.') else fromFileName
         return base.replace('_', ' ').trim().ifEmpty { fromFileName }
     }
 }
