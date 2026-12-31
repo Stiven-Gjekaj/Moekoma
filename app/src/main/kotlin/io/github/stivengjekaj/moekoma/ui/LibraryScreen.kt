@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -182,7 +181,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             verticalArrangement = Arrangement.spacedBy(22.dp),
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            wideItem {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
                         Text(greeting(LocalTime.now().hour), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -207,7 +206,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                 }
             }
             if (searching) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search the library") },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }, modifier = Modifier.fillMaxWidth(),
@@ -217,7 +216,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             // The new chapters of the checks, in one list.
             val updates = library.shownUpdates.size
             if (updates > 0 && query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     Card(Modifier.clickable(onClickLabel = "Open") { showingUpdates = true }.semantics(mergeDescendants = true) {}) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.NewReleases, contentDescription = null, tint = palette.accent)
@@ -232,7 +231,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
             }
             // The chapters that the user opened, the newest first.
             if (library.shownHistory.isNotEmpty() && query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     Card(Modifier.clickable(onClickLabel = "Open") { showingHistory = true }.semantics(mergeDescendants = true) {}) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.History, contentDescription = null, tint = palette.accent)
@@ -251,7 +250,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                     filters.all { it.keeps(book, onDevice) }
             }
             if (library.continueReading.isEmpty() && wholeList.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     Card(padding = PaddingValues(0.dp)) {
                         EmptyArt(
                             title = "Your shelf is empty",
@@ -261,7 +260,7 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                 }
             } else {
                 if (continuing.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionTitle("Continue reading")
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -273,14 +272,14 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                     }
                 }
                 if (wholeList.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         EmptyArt(
                             title = "Your read list is empty",
                             text = "Tap the bookmark on the page of a title to keep it here. A book that you import goes here too.",
                         )
                     }
                 } else {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f).widthIn(min = 160.dp)) { SectionTitle("Read list") }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -322,11 +321,11 @@ fun LibraryScreen(model: AppModel, settings: Settings, sources: Sources, downloa
                             }
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    wideItem {
                         CategoryChips(library.categories, category, { chosenCategory = it }) { editingCategories = true }
                     }
                     if (readList.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        wideItem {
                             Text(
                                 if (words.isEmpty()) "No book of the read list fits the filters." else "No book of the read list has \"$words\" in its title.",
                                 style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary,

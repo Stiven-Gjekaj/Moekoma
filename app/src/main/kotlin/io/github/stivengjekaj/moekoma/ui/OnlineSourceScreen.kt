@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -122,7 +121,7 @@ fun OnlineSourceScreen(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            wideItem {
                 OutlinedTextField(
                     value = state.query, onValueChange = { state.query = it; if (it.isEmpty()) state.searching = "" }, singleLine = true,
                     placeholder = { Text("Search ${installed.info.name}") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
@@ -132,10 +131,10 @@ fun OnlineSourceScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            if (searching.isEmpty() && applied.isEmpty() && state.canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (searching.isEmpty() && applied.isEmpty() && state.canLatest) wideItem {
                 Chips(listOf("Popular", "Latest"), if (state.latest) 1 else 0, { state.latest = it == 1 })
             }
-            if (pages.content?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (pages.content?.isEmpty() == true) wideItem {
                 EmptyArt("Nothing here", if (searching.isEmpty()) "The source gave no books." else "No results for \"$searching\".")
             }
             items(pages.content.orEmpty(), key = { it.id }) { series ->
@@ -143,7 +142,7 @@ fun OnlineSourceScreen(
                     openTitle(TitleRoute(listOf(SearchHit(installed.id, series)), findOthers = true))
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) { PageEnd(pages, "The source did not answer") { pages.loadMore(scope, ::answer) } }
+            wideItem { PageEnd(pages, "The source did not answer") { pages.loadMore(scope, ::answer) } }
         }
     }
 }

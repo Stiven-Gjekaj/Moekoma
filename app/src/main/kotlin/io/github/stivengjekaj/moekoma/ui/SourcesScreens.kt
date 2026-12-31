@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -37,15 +36,12 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -375,7 +371,7 @@ fun OpdsFeedScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (catalog.content?.search != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                wideItem {
                     OutlinedTextField(
                         value = state.query,
                         onValueChange = {
@@ -395,18 +391,18 @@ fun OpdsFeedScreen(
                 }
             }
             pages.content?.let { shown ->
-                if (shown.navigation.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LinkList(shown.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
+                if (shown.navigation.isNotEmpty()) wideItem { LinkList(shown.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
                 for (group in shown.groups) {
-                    if (group.title.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text(group.title, style = MaterialTheme.typography.titleLarge) }
-                    if (group.navigation.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LinkList(group.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
+                    if (group.title.isNotEmpty()) wideItem { Text(group.title, style = MaterialTheme.typography.titleLarge) }
+                    if (group.navigation.isNotEmpty()) wideItem { LinkList(group.navigation) { open(SettingsRoute.Feed(source, it.url, it.title)) } }
                     items(group.publications) { book -> PublicationTile(container, source, book) { open(SettingsRoute.Publication(source, book)) } }
                 }
                 items(shown.publications) { book -> PublicationTile(container, source, book) { open(SettingsRoute.Publication(source, book)) } }
                 if (shown.navigation.isEmpty() && shown.publications.isEmpty() && shown.groups.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("Nothing here", "This page of the catalog is empty.") }
+                    wideItem { EmptyArt("Nothing here", "This page of the catalog is empty.") }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            wideItem {
                 PageEnd(pages, if (pages.content == null) "The catalog did not open" else "The source did not answer") { pages.loadMore(scope, ::fetch) }
             }
         }
