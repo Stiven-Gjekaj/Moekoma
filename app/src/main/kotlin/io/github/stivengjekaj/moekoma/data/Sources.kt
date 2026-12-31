@@ -88,6 +88,9 @@ class Sources(
 
     private companion object {
         const val DAY = 24 * 3_600_000L
+
+        /** The kinds of source that keep one file of code for each source. A Mihon extension and a plugin of Kotatsu can hold many. */
+        val CODE_KINDS = setOf(SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback)
     }
 
     private val setupState = MutableStateFlow<SourceSetup?>(null)
@@ -474,7 +477,7 @@ class Sources(
 
     private suspend fun updateOne(old: InstalledSource, new: InstalledSource, link: SourceLink) {
         // A Mihon extension and a plugin of Kotatsu have their files already, and the code of a server is on the server.
-        val hasCode = link.kind == SourceKind.LnReader || link.kind == SourceKind.Aidoku || link.kind == SourceKind.Paperback
+        val hasCode = link.kind in CODE_KINDS
         val part = code.part(new)
         // The first load of a new version can change its settings and its sign-in, so it works on copies.
         val settings = File(part.path + ".json")
@@ -504,7 +507,7 @@ class Sources(
                 mihon.install(info, key, model.headers(info.code, link), replacing)
             }
             SourceKind.Kotatsu -> kotatsu.sources(io.github.stivengjekaj.moekoma.core.KotatsuPlugin.Jar(info.code, info.version))
-            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
+            in CODE_KINDS -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
             // The server runs the source, so the app keeps no code for it.
             SourceKind.Suwayomi -> {}
             else -> throw MihonException("Moekoma cannot install this kind of source yet.")
@@ -522,7 +525,7 @@ class Sources(
         val others = installed.filter { it.id != source.id }.map { it.info }
         when (kind) {
             SourceKind.Kotatsu -> kotatsu.uninstall(source.info, others)
-            SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> {
+            in CODE_KINDS -> {
                 code.remove(source)
                 model.secrets.setSecret(secretName(source), null)
             }
@@ -581,31 +584,30 @@ class Sources(
 
     private suspend fun make(
         source: InstalledSource, file: File = code.file(source), settings: File = code.settings(source), secrets: SourceSecrets = secrets(source),
-    ): OnlineSource = when (kind(source)) {
-        SourceKind.Mihon -> mihon.load(source)
-        SourceKind.Kotatsu -> kotatsu.load(source)
-        SourceKind.LnReader -> {
-            if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings, secrets), http)
+    ): OnlineSource {
+        val kind = kind(source)
+        if (kind in CODE_KINDS && !file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
+        return when (kind) {
+            SourceKind.Mihon -> mihon.load(source)
+            SourceKind.Kotatsu -> kotatsu.load(source)
+            SourceKind.LnReader -> LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings, secrets), http)
+            SourceKind.Aidoku -> {
+                // The code file of an Aidoku source holds its .aix package.
+                val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform, secrets)
+                AidokuOnlineSource(source, loaded, http, drawnPages)
+            }
+            SourceKind.Paperback -> {
+                val extension = PaperbackExtension.load(
+                    source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), secrets, paperbackWebView::run,
+                )
+                PaperbackSource(source, extension, http)
+            }
+            SourceKind.Suwayomi -> {
+                val link = model.library.value.sources.firstOrNull { it.id == source.list } ?: throw MihonException("The server of ${source.info.name} is not in the source list.")
+                SuwayomiOnlineSource(source, SuwayomiSource(source.info, server(link)), http) { url -> model.headers(url, link) }
+            }
+            else -> throw MihonException("Moekoma cannot run this kind of source yet.")
         }
-        SourceKind.Aidoku -> {
-            // The code file of an Aidoku source holds its .aix package.
-            if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform, secrets)
-            AidokuOnlineSource(source, loaded, http, drawnPages)
-        }
-        SourceKind.Paperback -> {
-            if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val extension = PaperbackExtension.load(
-                source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), secrets, paperbackWebView::run,
-            )
-            PaperbackSource(source, extension, http)
-        }
-        SourceKind.Suwayomi -> {
-            val link = model.library.value.sources.firstOrNull { it.id == source.list } ?: throw MihonException("The server of ${source.info.name} is not in the source list.")
-            SuwayomiOnlineSource(source, SuwayomiSource(source.info, server(link)), http) { url -> model.headers(url, link) }
-        }
-        else -> throw MihonException("Moekoma cannot run this kind of source yet.")
     }
 
     /** The source of a book, when the book comes from an installed source. */
