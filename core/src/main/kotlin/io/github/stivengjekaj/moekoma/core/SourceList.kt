@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.UUID
 
 /** The kinds of source that a line of the source list can be. The names are the names of Asabunko. */
@@ -181,5 +182,6 @@ object SourceList {
 
     private fun decode(text: String) = runCatching { URLDecoder.decode(text.replace("+", "%2B"), "UTF-8") }.getOrDefault(text)
 
-    private fun encode(text: String) = text.replace("%", "%25").replace("@", "%40").replace(":", "%3A").replace("/", "%2F")
+    /** Each character that a user name in a URL cannot hold. A space becomes %20 and not +, because decode keeps a + as a +. */
+    private fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 }
