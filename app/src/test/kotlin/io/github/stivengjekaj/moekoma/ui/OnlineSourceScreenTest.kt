@@ -1,5 +1,7 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
@@ -7,6 +9,11 @@ import io.github.stivengjekaj.moekoma.core.OptionValue
 import io.github.stivengjekaj.moekoma.core.SourceKind
 import io.github.stivengjekaj.moekoma.core.SourceLink
 import io.github.stivengjekaj.moekoma.core.SourceOption
+import java.io.IOException
+import java.util.Collections
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The lists of one source, and the sources of one list. */
@@ -46,5 +53,26 @@ class OnlineSourceScreenTest : ScreenTest() {
         val option = SourceOption("genre", "Genre", SourceOption.Kind.Toggle, OptionValue.Toggle(false))
         show { FilterSheet(listOf(option, option.copy(title = "Other genre")), emptyMap()) {} }
         waitFor("the second filter") { has("Other genre") }
+    }
+
+    @Test fun tryAgainAsksForThePageThatFailedAndKeepsTheOthers() {
+        val source = FakeSource("a")
+        val made = install(source)
+        val asked = Collections.synchronizedList(mutableListOf<Int>())
+        source.onPopular = { page ->
+            asked += page
+            if (page == 2 && asked.count { it == 2 } == 1) throw IOException("a short fault")
+            OnlinePage(listOf(OnlineSeries("p$page", "Title $page")), true)
+        }
+        show { OnlineSourceScreen(container, made, {}, {}, {}) }
+        waitFor("page 1") { has("Title 1") }
+        rule.onNodeWithText("Load more").performClick()
+        waitFor("the fault") { has("Try again") }
+        assertTrue(has("Title 1"))
+        assertFalse(has("Load more"))
+        rule.onNodeWithText("Try again").performClick()
+        waitFor("page 2") { has("Title 2") }
+        assertTrue(has("Title 1"))
+        assertEquals(listOf(1, 2, 2), asked.toList())
     }
 }

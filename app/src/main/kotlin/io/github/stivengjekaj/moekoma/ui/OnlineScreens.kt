@@ -641,14 +641,12 @@ fun OnlineSourceScreen(
     val scope = rememberCoroutineScope()
     var latest by rememberSaveable { mutableStateOf(false) }
     var canLatest by remember { mutableStateOf(false) }
-    var items by remember { mutableStateOf<List<OnlineSeries>>(emptyList()) }
-    var page by remember { mutableStateOf(1) }
-    var hasMore by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var fault by remember { mutableStateOf<String?>(null) }
+    // Many sites give one title two times, on one page or on two pages.
+    val pages = remember {
+        PageLoader<List<OnlineSeries>, Int> { list, more -> (list + more).distinctBy { it.id }.takeIf { it.size > list.size } }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf("") }
-    var generation by remember { mutableStateOf(0) }
     var filters by remember { mutableStateOf<List<SourceOption>>(emptyList()) }
     /** The values of the filters that the user applied. Empty means the list of the source with no filters. */
     var applied by remember { mutableStateOf<Map<String, OptionValue>>(emptyMap()) }
@@ -660,39 +658,21 @@ fun OnlineSourceScreen(
         hasSettings = runCatching { source.hasSettingsForm() || source.settingOptions().isNotEmpty() }.getOrDefault(false)
     }
 
-    fun loadPage(number: Int) {
-        // A new search or list makes the answer of an older load old, so it must not go into the list.
-        val mine = ++generation
-        loading = true
-        if (number == 1) items = emptyList()
-        scope.launch {
-            try {
-                val source = container.sources.load(installed)
-                canLatest = source.canShowLatest
-                val result = when {
-                    applied.isNotEmpty() -> source.browse(number, searching, applied)
-                    searching.isNotEmpty() -> source.search(searching, number)
-                    latest && source.canShowLatest -> source.latest(number)
-                    else -> source.popular(number)
-                }
-                if (mine != generation) return@launch
-                // Many sites give one title two times, on one page or on two pages.
-                val next = (items + result.items).distinctBy { it.id }
-                hasMore = result.hasMore && next.size > items.size
-                items = next
-                page = number
-                fault = null
-            } catch (e: Exception) {
-                if (mine == generation) fault = e.message ?: "The source did not answer. (${e.javaClass.simpleName})"
-            } finally {
-                if (mine == generation) loading = false
-            }
+    suspend fun answer(number: Int): PageLoader.Page<List<OnlineSeries>, Int> {
+        val source = container.sources.load(installed)
+        canLatest = source.canShowLatest
+        val result = when {
+            applied.isNotEmpty() -> source.browse(number, searching, applied)
+            searching.isNotEmpty() -> source.search(searching, number)
+            latest && source.canShowLatest -> source.latest(number)
+            else -> source.popular(number)
         }
+        return PageLoader.Page(result.items.distinctBy { it.id }, (number + 1).takeIf { result.hasMore && result.items.isNotEmpty() })
     }
-    LaunchedEffect(latest, searching, applied) { loadPage(1) }
-    // A passed browser check loads a list with a fault again.
+    LaunchedEffect(latest, searching, applied) { pages.load(scope) { answer(1) } }
+    // A passed browser check asks again for the page that failed.
     val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(passes) { if (fault != null) loadPage(1) }
+    LaunchedEffect(passes) { pages.tryAgain() }
 
     SubScreen(installed.info.name, onBack, actions = {
         if (filters.isNotEmpty()) IconButton(onClick = { showFilters = true }) {
@@ -724,22 +704,15 @@ fun OnlineSourceScreen(
             if (searching.isEmpty() && applied.isEmpty() && canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
                 Chips(listOf("Popular", "Latest"), if (latest) 1 else 0, { latest = it == 1 })
             }
-            fault?.let { text ->
-                item(span = { GridItemSpan(maxLineSpan) }) { EmptyArt("The source did not answer", text) { PillButton("Try again", { loadPage(1) }) } }
-            }
-            if (fault == null && items.isEmpty() && !loading) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (pages.content?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyArt("Nothing here", if (searching.isEmpty()) "The source gave no books." else "No results for \"$searching\".")
             }
-            items(items, key = { it.id }) { series ->
+            items(pages.content.orEmpty(), key = { it.id }) { series ->
                 TitleTile(series.title, null, series.cover?.let { RemoteImage.cover(installed.id, it) }) {
                     openTitle(TitleRoute(listOf(SearchHit(installed.id, series)), findOthers = true))
                 }
             }
-            if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent) }
-            } else if (hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PillButton("Load more", { loadPage(page + 1) }) }
-            }
+            item(span = { GridItemSpan(maxLineSpan) }) { PageEnd(pages, "The source did not answer") { pages.loadMore(scope, ::answer) } }
         }
     }
 }
