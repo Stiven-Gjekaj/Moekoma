@@ -4,8 +4,11 @@ import android.app.Application
 import android.app.Instrumentation
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -19,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -28,9 +30,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -140,6 +140,20 @@ class NovelReaderUiTest {
         val spoke = done.await(120, TimeUnit.SECONDS)
         speech.shutdown()
         assumeTrue("The device has no speech.", spoke)
+    }
+
+    /** A tap at the center of the page. The web view uses the time of a touch, and the clock of the test has another time. */
+    private fun touch() {
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            compose.runOnUiThread {
+                val web = find(compose.activity.window.decorView)!!
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, web.width / 2f, web.height / 2f, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                web.dispatchTouchEvent(event)
+            }
+            settle(60)
+        }
     }
 
     /** A server on this device. It keeps the first line of each request. */
@@ -389,5 +403,28 @@ class NovelReaderUiTest {
             waitPage()
             compose.waitUntil(5_000) { asked.isNotEmpty() }
         }
+    }
+
+    @Test fun aPageOpensTheBrowserOnlyAfterATap() {
+        val monitor = Instrumentation.ActivityMonitor(IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("https") }, null, true)
+        InstrumentationRegistry.getInstrumentation().addMonitor(monitor)
+        val book = novel("<html><head><meta http-equiv=\"refresh\" content=\"1;url=https://site.invalid/\"></head><body><p>Text</p></body></html>")
+        show(book)
+        waitPage()
+        settle(3000)
+        InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
+        assertEquals("The number of times that the page opened the browser", 0, monitor.hits)
+    }
+
+    @Test fun aTapOnALinkOpensTheBrowser() {
+        val monitor = Instrumentation.ActivityMonitor(IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("https") }, null, true)
+        InstrumentationRegistry.getInstrumentation().addMonitor(monitor)
+        val book = novel("<html><body><a href=\"https://site.invalid/\" style=\"display:block\">" + "Site<br>".repeat(50) + "</a></body></html>")
+        show(book)
+        waitPage()
+        touch()
+        settle(2000)
+        InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
+        assertEquals(1, monitor.hits)
     }
 }

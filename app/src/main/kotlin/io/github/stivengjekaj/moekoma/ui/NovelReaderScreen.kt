@@ -542,7 +542,8 @@ private fun ChapterView(
                         val url = request.url
                         if (url.host == BOOK_HOST) {
                             link(File(root, url.path ?: "").canonicalPath, url.fragment)
-                        } else if (url.scheme == "http" || url.scheme == "https") {
+                        } else if (request.hasGesture() && (url.scheme == "http" || url.scheme == "https")) {
+                            // A page can also go to an address with no tap of the user.
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
                         }
                         return true
