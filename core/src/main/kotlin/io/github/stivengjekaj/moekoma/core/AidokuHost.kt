@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -137,7 +138,8 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         var url: String? = null
         val headers = linkedMapOf<String, String>()
         var body: ByteArray? = null
-        var timeout = 30.0
+        /** The time limit that the source gave, in milliseconds. With none, the network of the app has its own limit. */
+        var timeout: Long? = null
         var response: HttpResponse? = null
     }
 
@@ -378,7 +380,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
     internal fun send(request: Request): Int {
         val url = request.url ?: return -4
         val response = waiting {
-            runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
+            withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {
+                runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
+            }
         } ?: return -10
         request.response = response
         return 0
@@ -465,7 +469,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         }
         define("net", "set_timeout", listOf(i32, ValType.F64), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
-            request.timeout = maxOf(1.0, java.lang.Double.longBitsToDouble(a[1]))
+            request.timeout = maxOf(1000L, (java.lang.Double.longBitsToDouble(a[1]) * 1000).toLong())
             result(0)
         }
         define("net", "send", listOf(i32), listOf(i32)) { a -> result(request(a[0])?.let(::send) ?: -1) }

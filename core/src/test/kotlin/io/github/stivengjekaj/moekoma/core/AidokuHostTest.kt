@@ -139,4 +139,12 @@ class AidokuHostTest {
         assertEquals(1, withTimeout(5000) { host.run { invoke("one")[0].toInt() } })
         host.close()
     }
+
+    @Test fun endsARequestAtTheTimeLimitOfTheSource() = runBlocking {
+        val limited = sender.replace("(memory", """(import "net" "set_timeout" (func ${'$'}limit (param i32 f64) (result i32))) (memory""")
+            .replace("(global.set ${'$'}code", "(drop (call ${'$'}limit (local.get ${'$'}request) (f64.const 1))) (global.set ${'$'}code")
+        val host = small(limited, { awaitCancellation() })
+        assertEquals(-10, withTimeout(10_000) { host.run { invoke("go")[0].toInt() } })
+        host.close()
+    }
 }
