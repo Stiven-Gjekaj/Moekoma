@@ -59,14 +59,13 @@ enum class TapZone { Left, Middle, Right }
 
 /**
  * One spread at a time, with a swipe or a tap at the edge. A spread is one page, or two pages on a wide screen. Each
- * page zooms with a pinch or a double tap. [page] and [onPage] count spreads.
+ * page zooms with a pinch or a double tap. [page] and [onSpread] count spreads.
  */
 @Composable
 fun PagedReader(
     pages: List<Any>, spreads: List<List<Int>>, rightToLeft: Boolean, page: Int, eInk: Boolean, layout: PageLayout,
     onSpread: (Int) -> Unit, onTap: (TapZone) -> Unit,
 ) {
-    val onPage = onSpread
     val pager = rememberPagerState(initialPage = page) { spreads.size }
     val scope = rememberCoroutineScope()
 
@@ -97,13 +96,13 @@ fun PagedReader(
         snapshotFlow { pager.settledPage }.collect { settled ->
             when {
                 settled == target -> dragged[0] = false
-                dragged[0] -> { dragged[0] = false; onPage(settled) }
+                dragged[0] -> { dragged[0] = false; onSpread(settled) }
                 turns[0] == 0 -> pager.scrollToPage(target)
             }
         }
     }
     val tapped by rememberUpdatedState(onTap)
-    VolumeHandler { forward -> onPage(page + if (forward) 1 else -1) }
+    VolumeHandler { forward -> onSpread(page + if (forward) 1 else -1) }
 
     // In a manga the first page is at the right. reverseLayout puts it there.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -145,7 +144,7 @@ fun PagedReader(
                     detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
                         if (abs(total) > 48.dp.toPx() && !zoomed) {
                             val towardsStart = total > 0
-                            scope.launch { onPage(pager.currentPage + if (towardsStart != rightToLeft) -1 else 1) }
+                            scope.launch { onSpread(pager.currentPage + if (towardsStart != rightToLeft) -1 else 1) }
                         }
                     }) { _, amount -> total += amount }
                 } else Modifier,
