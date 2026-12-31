@@ -126,6 +126,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The part of the screen that the user taps, from the left edge to the right edge. */
 enum class TapZone { Left, Middle, Right }
@@ -722,7 +723,7 @@ private fun Chrome(
                 CompositionLocalProvider(LocalLayoutDirection provides if (mode == ReadingMode.RightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                     Slider(
                         value = page.toFloat(),
-                        onValueChange = { onPage(it.toInt()) },
+                        onValueChange = { onPage(it.roundToInt()) },
                         valueRange = 0f..(count - 1).toFloat(),
                         steps = if (count > 2) count - 2 else 0,
                         colors = SliderDefaults.colors(

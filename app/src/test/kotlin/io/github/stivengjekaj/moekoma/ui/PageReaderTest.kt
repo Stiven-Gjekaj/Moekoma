@@ -109,4 +109,16 @@ class PageReaderTest : ScreenTest() {
     @Test fun aSwipeTurnsThePageAfterAKey() = assertEquals(listOf(1, 2, 3, 4), swipesAfterAKey(zoom = false))
 
     @Test fun aSwipeTurnsThePageAfterAZoomAndAKey() = assertEquals(listOf(1, 2, 3, 4), swipesAfterAKey(zoom = true))
+
+    @Test
+    fun theSliderOpensThePageThatItShows() {
+        open(files(1).let { one -> List(42) { one[0] } }, ReadingMode.LeftToRight)
+        val asked = listOf(1, 2, 4, 5, 8, 16, 32, 41)
+        val opened = asked.map { page ->
+            rule.onNodeWithContentDescription("Page").performSemanticsAction(SemanticsActions.SetProgress) { it(page.toFloat()) }
+            rule.waitForIdle()
+            reported.last()
+        }
+        assertEquals(asked, opened)
+    }
 }
