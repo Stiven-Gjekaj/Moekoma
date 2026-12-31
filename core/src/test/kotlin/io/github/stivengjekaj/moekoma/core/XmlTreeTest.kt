@@ -37,4 +37,15 @@ class XmlTreeTest {
     @Test fun readsTheOtherFormsOfAnEntityOfTheDocument() {
         assertEquals("(c) 2026 A & B", parse("<!DOCTYPE p [<!ENTITY copy '(c)'> <!ENTITY pub.a \"A &#38; B\">]><p>&copy; 2026 &pub.a;</p>").text)
     }
+
+    @Test fun keepsTheOrderOfTheText() {
+        for ((source, text) in listOf(
+            "<p>She <emphasis>never</emphasis> said <strong>that</strong> to him.</p>" to "She never said that to him.",
+            "<p>un<emphasis>believ</emphasis>able</p>" to "unbelievable",
+            "<title><p>Part One</p><p>Dawn</p></title>" to "Part One Dawn",
+            "<a href='x'>The <i>Beagle</i> sails</a>" to "The Beagle sails",
+            "<a><span>Chapter</span> 1</a>" to "Chapter 1",
+            "<a>One<br/>Two</a>" to "One Two",
+        )) assertEquals(text, XmlElement.parse(source.toByteArray())!!.allText)
+    }
 }

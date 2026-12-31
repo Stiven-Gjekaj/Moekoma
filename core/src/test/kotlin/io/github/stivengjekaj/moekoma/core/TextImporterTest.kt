@@ -217,4 +217,14 @@ class TextImporterTest {
         val quote = TextImporter.split("“It is so.” ".repeat(10_000)).first().second
         assertTrue(quote.takeLast(20), quote.endsWith("so.”\n"))
     }
+
+    @Test fun keepsTheOrderOfTheWordsOfAnFb2() {
+        val work = temporaryFolder()
+        val file = File(work, "book.fb2")
+        file.writeText("<FictionBook><body><section><title><p>The <emphasis>Red</emphasis> Room</p></title><p>She said <emphasis>never</emphasis> and left.</p></section></body></FictionBook>")
+        BookImporter.importBook(FileSource(file), File(work, "b"))
+        val page = File(work, "b/chapters/0001.xhtml").readText()
+        assertTrue(page, "<h2>The Red Room</h2>" in page)
+        assertTrue(page, "<p>She said never and left.</p>" in page)
+    }
 }

@@ -11,11 +11,15 @@ import javax.xml.parsers.DocumentBuilderFactory
  * The keys of the attributes keep their prefix, such as "epub:type", and also have the local name.
  */
 class XmlElement(val name: String, val attributes: Map<String, String>) {
-    val children = mutableListOf<XmlElement>()
+    val children: List<XmlElement>
+        get() = content.filterIsInstance<XmlElement>()
+
+    /** The texts, which are strings, and the children, in the order of the document. */
+    private val content = mutableListOf<Any>()
 
     /** The text of this element only, with no text of its children. */
-    var text = ""
-        internal set
+    val text: String
+        get() = content.filterIsInstance<String>().joinToString("")
     var parent: XmlElement? = null
         internal set
 
@@ -36,11 +40,32 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
         return found
     }
 
-    /** The text of this element and of all elements below it, with the spaces made one. */
+    /** The text of this element and of all elements below it, in the order of the document, with the spaces made one. */
     val allText: String
-        get() = (listOf(text) + children.map { it.allText }).joinToString(" ").onOneLine()
+        get() = buildString { addText(this) }.onOneLine()
+
+    private fun addText(text: StringBuilder) {
+        for (part in content) {
+            if (part !is XmlElement) {
+                text.append(part)
+                continue
+            }
+            // An element such as a paragraph or a line break is apart from the text around it.
+            val space = if (part.name in inlineNames) "" else " "
+            text.append(space)
+            part.addText(text)
+            text.append(space)
+        }
+    }
 
     companion object {
+        /** The elements of XHTML and FB2 that mark words in a line. The text goes on through them with no space. */
+        private val inlineNames = setOf(
+            "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em", "emphasis", "font", "i", "ins",
+            "kbd", "mark", "q", "ruby", "s", "samp", "small", "span", "strike", "strikethrough", "strong", "style", "sub", "sup",
+            "time", "tt", "u", "var",
+        )
+
         /**
          * Parses a document. A document of XHTML can use the entities of HTML, such as &nbsp;, which XML does not know.
          * The parser stops at them, or leaves them out when the document has a DOCTYPE. So they become characters first.
@@ -106,16 +131,14 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
             }
             val element = XmlElement(node.localName ?: node.nodeName.substringAfter(':'), attributes)
             element.parent = parent
-            val text = StringBuilder()
             var child = node.firstChild
             while (child != null) {
                 when (child.nodeType) {
-                    Node.ELEMENT_NODE -> element.children += convert(child as Element, element, depth + 1)
-                    Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> text.append(child.nodeValue)
+                    Node.ELEMENT_NODE -> element.content += convert(child as Element, element, depth + 1)
+                    Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> element.content += child.nodeValue
                 }
                 child = child.nextSibling
             }
-            element.text = text.toString()
             return element
         }
     }
