@@ -33,6 +33,13 @@ internal class SecretValues(private val secrets: SourceSecrets?, old: Map<String
         save()
     }
 
+    /** Adds a value that was in the file until now. */
+    fun move(key: String, value: String) {
+        values[key] = value
+        left = left + (key to value)
+        save()
+    }
+
     /** Puts the values into the secrets. A value of the file goes only when the secrets have it, so that no sign-in is lost. */
     private fun save() {
         val text = if (values.isEmpty()) null else Json.encodeToString(serializer, values)

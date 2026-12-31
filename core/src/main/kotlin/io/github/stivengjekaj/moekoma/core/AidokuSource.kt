@@ -148,10 +148,12 @@ class AidokuSource private constructor(
     private data class ChapterKey(val series: String, val chapter: String)
 
     companion object {
-        /** Loads the source from its .aix [file]. The values of its settings stay in [settings]. */
-        suspend fun load(info: SourceInfo, file: File, settings: File?, fetcher: Fetcher, platform: AidokuPlatform?): AidokuSource {
+        /** Loads the source from its .aix [file]. The values of its settings stay in [settings], and the values of its sign-in in [secrets]. */
+        suspend fun load(
+            info: SourceInfo, file: File, settings: File?, fetcher: Fetcher, platform: AidokuPlatform?, secrets: SourceSecrets? = null,
+        ): AidokuSource {
             val pack = AidokuPackage(file)
-            val host = AidokuHost(info.id, pack.wasm, AidokuDefaults(settings, pack.initialDefaults), fetcher, platform)
+            val host = AidokuHost(info.id, pack.wasm, AidokuDefaults(settings, pack.initialDefaults, secrets), fetcher, platform)
             try {
                 return host.run {
                     start()

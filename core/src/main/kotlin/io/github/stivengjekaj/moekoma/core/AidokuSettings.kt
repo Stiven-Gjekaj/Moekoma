@@ -48,7 +48,10 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
         }
         items.forEach(::visit)
         // A setting of get_settings has its default only here.
-        for (item in byId.values) encodeDefault(item)?.let { defaults.addInitial(key(item), it) }
+        for (item in byId.values) {
+            if (item.text("type") == "login" || item.flag("secure") == true) defaults.keepSecret(key(item))
+            encodeDefault(item)?.let { defaults.addInitial(key(item), it) }
+        }
     }
 
     private companion object {

@@ -1,6 +1,8 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -245,5 +247,50 @@ class AidokuSettingsTest {
         settings.form("root")
         val fields = settings.tokenRequest("login", "aidoku://end?code=c")!!.body!!.decodeToString().split('&')
         assertTrue("$fields", "client_id=me" in fields && "redirect_uri=aidoku%3A%2F%2Fend" in fields)
+    }
+
+    private fun encoded(value: String) = java.util.Base64.getEncoder().encodeToString(PostcardWriter.write { string(value) })
+    private fun saved(file: File) = Json.decodeFromString<Map<String, String>>(file.readText())
+    private fun open(file: File, box: SecretBox): AidokuDefaults =
+        AidokuDefaults(file, mapOf("server" to PostcardWriter.write { string("a") }, "token" to PostcardWriter.write { string("") }), box.secrets)
+
+    @Test fun keepsTheSignInInTheSecretsOfTheDevice() {
+        val file = File(temporaryFolder(), "settings.json")
+        val box = SecretBox()
+        val defaults = open(file, box)
+        val form = settings(defaults)
+        form.act("root", "login", FormInput.Login("mina", "tea"), null, null)
+        form.act("root", "token", FormInput.Text("my-token"), null, null)
+        form.act("select:server", "b", FormInput.Tap, null, null)
+        // A source can keep the answer of its sign-in under a key that no setting has.
+        defaults["session"] = PostcardWriter.write { string("my-session") }
+        assertEquals(mapOf("server" to encoded("b")), saved(file))
+
+        val next = open(file, box)
+        val again = settings(next)
+        assertEquals(listOf("tea", "my-token", "my-session", "b"), listOf("login.password", "token", "session", "server").map { next.text(it) })
+        again.act("root", "login", FormInput.Logout, null, null)
+        next["session"] = null
+        next["token"] = null
+        assertEquals("", next.text("token"))
+        assertNull("A source with no secret value keeps no entry.", box.value)
+    }
+
+    @Test fun movesTheSignInOfAnOlderVersion() {
+        val file = File(temporaryFolder(), "settings.json")
+        val old = mapOf("login" to "logged_in", "login.password" to "tea", "token" to "my-token", "server" to "b").mapValues { encoded(it.value) }
+        file.writeText(Json.encodeToString(old))
+        // The device refuses the secrets, so the only copy stays in the file.
+        val kept = open(file, SecretBox(works = false)).also { settings(it) }
+        assertEquals(listOf("tea", "my-token"), listOf("login.password", "token").map { kept.text(it) })
+        kept["server"] = PostcardWriter.write { string("c") }
+        assertEquals(old + ("server" to encoded("c")), saved(file))
+
+        val box = SecretBox()
+        repeat(2) {
+            val defaults = open(file, box).also { settings(it) }
+            assertEquals(listOf("logged_in", "tea", "my-token", "c"), listOf("login", "login.password", "token", "server").map { defaults.text(it) })
+            assertEquals(mapOf("server" to encoded("c")), saved(file))
+        }
     }
 }

@@ -371,7 +371,7 @@ class Sources(
             // The code file of an Aidoku source holds its .aix package.
             val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val loaded = AidokuSource.load(source.info, file, code.settings(source), networkFetcher(), aidokuPlatform)
+            val loaded = AidokuSource.load(source.info, file, code.settings(source), networkFetcher(), aidokuPlatform, secrets(source))
             AidokuOnlineSource(source, loaded, http, File(context.cacheDir, "aidoku-pages/" + source.info.id.replace('/', '_')))
         }
         SourceKind.Paperback -> {

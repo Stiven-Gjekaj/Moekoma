@@ -46,31 +46,51 @@ sealed class AidokuException(message: String) : Exception(message) {
 
 /**
  * The settings of one Aidoku source, as the postcard bytes of each value. The values that changed stay in a file. The
- * initial values come from the package each time, so an update of the source can change them. As in Asabunko.
+ * initial values come from the package each time, so an update of the source can change them. Only a value that has an
+ * initial value in the package goes into the file. The others can be a part of a sign-in, also under a key that only
+ * the source knows, so they stay in the secrets of the device. As in Asabunko.
  */
-class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>) {
+class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>, secrets: SourceSecrets? = null) {
     private val initial = initial.toMutableMap()
+
+    /** The keys whose values can be in the file. */
+    private val plain = initial.keys.toMutableSet()
     private val changed: MutableMap<String, ByteArray>
+    private val secret: SecretValues
 
     init {
         val saved = file?.takeIf { it.isFile }?.let { stored ->
             runCatching {
-                Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), stored.readText())
-                    .mapValues { Base64.getDecoder().decode(it.value) }
+                Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), stored.readText()).filterValues { decode(it) != null }
             }.getOrNull()
         }.orEmpty()
-        // The file of an older version has the initial values too.
-        changed = saved.filterTo(HashMap()) { (key, value) -> !value.contentEquals(initial[key]) }
+        // The file of an older version has the initial values too, and the values of the sign-in.
+        changed = saved.filterKeys { it in plain }.mapValues { decode(it.value)!! }.filterTo(HashMap()) { (key, value) -> !value.contentEquals(initial[key]) }
+        val old = saved - plain
+        secret = SecretValues(secrets, old)
+        if (secret.left != old) save()
     }
 
+    private fun encode(value: ByteArray): String = Base64.getEncoder().encodeToString(value)
+    private fun decode(value: String): ByteArray? = runCatching { Base64.getDecoder().decode(value) }.getOrNull()
+
     /** The source reads the values on its thread, and the settings screen reads them on the main thread. */
-    @Synchronized operator fun get(key: String): ByteArray? = changed[key] ?: initial[key]
+    @Synchronized operator fun get(key: String): ByteArray? = secret[key]?.let(::decode) ?: changed[key] ?: initial[key]
 
     @Synchronized operator fun set(key: String, value: ByteArray?) {
-        if (value == null || value.contentEquals(initial[key])) changed.remove(key) else changed[key] = value
+        val new = value?.takeIf { !it.contentEquals(initial[key]) }
+        val isPlain = key in plain
+        if (isPlain && new != null) changed[key] = new else changed.remove(key)
+        // The key can be plain only since an update of the source.
+        if (!isPlain || secret[key] != null) secret[key] = if (isPlain) null else new?.let(::encode)
+        save()
+    }
+
+    /** Writes the changed values, and the secret values that the device refused. */
+    private fun save() {
         val target = file ?: return
         target.parentFile?.mkdirs()
-        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), changed.mapValues { Base64.getEncoder().encodeToString(it.value) })
+        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), secret.left + changed.mapValues { encode(it.value) })
         val part = File(target.path + ".part")
         part.writeText(text)
         part.renameTo(target)
@@ -80,7 +100,18 @@ class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>) {
     @Synchronized fun addInitial(key: String, value: ByteArray) {
         if (key in initial) return
         initial[key] = value
-        if (value.contentEquals(changed[key])) changed.remove(key)
+        if (secret[key] == encode(value)) {
+            secret[key] = null
+            save()
+        }
+    }
+
+    /** Keeps the value of a key out of the file, also when the package gives an initial value for it. */
+    @Synchronized fun keepSecret(key: String) {
+        if (!plain.remove(key)) return
+        val value = changed.remove(key) ?: return
+        secret.move(key, encode(value))
+        save()
     }
 }
 
