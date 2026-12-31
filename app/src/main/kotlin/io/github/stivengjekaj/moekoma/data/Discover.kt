@@ -100,7 +100,7 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
     /** The popular and the latest titles of one source. */
     private suspend fun lists(source: InstalledSource): Triple<InstalledSource, List<Item>, List<Item>> {
         val loaded = runCatching { sources.load(source) }.getOrNull() ?: return Triple(source, emptyList(), emptyList())
-        fun items(page: OnlinePage?) = page?.items.orEmpty().take(20).map { series ->
+        fun items(page: OnlinePage?) = page?.items.orEmpty().distinctBy { it.id }.take(20).map { series ->
             Item(SearchHit(source.id, series), series.cover?.let { RemoteImage.cover(source.id, it) }, source.info.name)
         }
         val top = items(runCatching { loaded.popular(1) }.getOrNull())

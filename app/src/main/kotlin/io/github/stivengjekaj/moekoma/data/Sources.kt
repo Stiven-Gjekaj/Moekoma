@@ -208,7 +208,7 @@ class Sources(
         if (failed.isNotEmpty()) model.fault.value = "Moekoma could not read " + failed.joinToString(", ") + "."
     }
 
-    /** The sources in a list of the source list. */
+    /** The sources in a list of the source list. A list can name one source two times. */
     suspend fun sources(link: SourceLink): List<SourceInfo> = when (link.kind) {
         SourceKind.Mihon -> {
             val store = store(link)
@@ -226,7 +226,7 @@ class Sources(
             kotatsu.sources(jar)
         }
         else -> emptyList()
-    }
+    }.distinctBy { it.id }
 
     /** A Suwayomi server. Each request to the host of the server gets its password. */
     private fun server(link: SourceLink) = SuwayomiServer(link.url, networkFetcher(http).withHeaders { url -> model.headers(url, link) })

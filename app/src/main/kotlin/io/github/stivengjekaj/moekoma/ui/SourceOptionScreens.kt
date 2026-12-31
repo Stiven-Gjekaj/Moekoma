@@ -160,7 +160,8 @@ fun FilterSheet(options: List<SourceOption>, applied: Map<String, OptionValue>, 
             PillButton("Apply", { onApply(values.filter { (id, value) -> options.firstOrNull { it.id == id }?.initial != value }) })
         }
         LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(options, key = { it.id }) { option ->
+            // Two filters of one source can have the same ID, so the ID is not a key.
+            items(options) { option ->
                 OptionEditor(option, values[option.id] ?: option.initial) { values = values + (option.id to it) }
             }
         }
@@ -191,7 +192,7 @@ fun SourceSettingsScreen(container: AppContainer, installed: InstalledSource, op
             EmptyArt("No settings", "This source has no settings.")
         } else {
             LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                items(list, key = { it.id }) { option ->
+                items(list) { option ->
                     OptionEditor(option, values[option.id] ?: option.initial) { value ->
                         values = values + (option.id to value)
                         scope.launch { runCatching { container.sources.load(installed).setSetting(option.id, value) } }

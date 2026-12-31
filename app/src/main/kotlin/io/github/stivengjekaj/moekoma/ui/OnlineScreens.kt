@@ -640,9 +640,10 @@ fun OnlineSourceScreen(
                     else -> source.popular(number)
                 }
                 if (mine != generation) return@launch
-                val known = items.map { it.id }.toSet()
-                items = items + result.items.filter { it.id !in known }
-                hasMore = result.hasMore && !result.items.all { it.id in known }
+                // Many sites give one title two times, on one page or on two pages.
+                val next = (items + result.items).distinctBy { it.id }
+                hasMore = result.hasMore && next.size > items.size
+                items = next
                 page = number
                 fault = null
             } catch (e: Exception) {

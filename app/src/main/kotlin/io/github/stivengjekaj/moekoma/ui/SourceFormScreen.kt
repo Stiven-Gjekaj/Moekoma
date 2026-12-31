@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -126,7 +126,8 @@ fun SourceFormScreen(container: AppContainer, installed: InstalledSource, id: St
         LazyColumn(contentPadding = PaddingValues(Gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             fault?.let { text -> item { Text(text, color = palette.danger, style = MaterialTheme.typography.bodyMedium) } }
             if (shown == null && fault == null) item { CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(32.dp)) }
-            if (shown != null) items(shown.sections, key = { it.id }) { section ->
+            // Two sections of one form can have the same ID, so the key has the count of the earlier ones too.
+            if (shown != null) itemsIndexed(shown.sections, key = { index, section -> "${shown.sections.take(index).count { it.id == section.id }}:${section.id}" }) { _, section ->
                 Section(section.header, section.footer) {
                     section.rows.forEachIndexed { index, row ->
                         if (index > 0) Divider()
