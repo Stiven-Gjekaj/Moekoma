@@ -228,7 +228,7 @@ class Sources(
             val folder = model.folder(book)
             File(folder, "chapters").mkdirs()
             novel.save(folder)
-            withContext(Dispatchers.Main) { model.change { it.copy(books = it.books + book) } }
+            withContext(Dispatchers.Main) { model.addBook(book) }
             added++
             entry.cover?.let { url ->
                 scope.launch(Dispatchers.IO) {
@@ -670,7 +670,7 @@ class Sources(
             format = if (details.isNovel ?: source.info.novels) BookFormat.Novel else BookFormat.Series,
             fileName = source.info.name, pageCount = novel.chapters.size, origin = origin, listed = listed,
         )
-        model.change { it.copy(books = it.books + book) }
+        model.addBook(book)
         book
     }
 

@@ -267,6 +267,8 @@ class AppModel(
         }
     }
 
+    internal fun addBook(book: Book) = change { it.copy(books = it.books + book) }
+
     fun setDefaultMode(mode: ReadingMode) = change { it.copy(defaultMode = mode) }
 
     fun delete(book: Book) {
@@ -297,7 +299,7 @@ class AppModel(
         val failed = mutableListOf<String>()
         jobs.forEachIndexed { index, job ->
             val (name, result) = withContext(Dispatchers.IO) { job() }
-            result.onSuccess { book -> change { it.copy(books = it.books + book) } }
+            result.onSuccess { book -> addBook(book) }
                 .onFailure { failed += "$name: ${describe(it)}" }
             importState.value = ImportProgress(index + 1, jobs.size)
         }
@@ -377,7 +379,7 @@ class AppModel(
             is FolderScan.Found.Book -> importDocument(DocumentsContract.buildDocumentUriUsingTree(tree, node.document)).second
             is FolderScan.Found.Images -> runCatching { importComic(DocumentTreeFiles(context.contentResolver, tree, node.document), node.name) }
         }
-        withContext(Dispatchers.Main) { result.onSuccess { book -> change { it.copy(books = it.books + book) } } }
+        withContext(Dispatchers.Main) { result.onSuccess { book -> addBook(book) } }
         result
     }
 
@@ -465,7 +467,7 @@ class AppModel(
         } finally {
             file.delete()
         }
-        result.onSuccess { book -> change { it.copy(books = it.books + book.copy(publication = publication)) } }
+        result.onSuccess { book -> addBook(book.copy(publication = publication)) }
             .onFailure { fault.value = "$name: ${describe(it)}" }
         return result.isSuccess
     }
