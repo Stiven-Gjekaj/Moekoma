@@ -221,10 +221,10 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         fun form(values: Map<String, String>, sorted: Boolean = true): String =
             (if (sorted) values.toSortedMap() else values).entries.joinToString("&") { (name, value) -> "$name=${encode(value)}" }
 
-        private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
+        private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
 
         private fun parameters(text: String?): Map<String, String> = text.orEmpty().split('&').filter { '=' in it }
-            .associate { URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) to URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
+            .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
 
         private fun JsonElement?.int(): Int? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.intOrNull
 
