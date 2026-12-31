@@ -385,7 +385,7 @@ fun OpdsFeedScreen(
                         placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                        colors = fieldColors(),
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                 }
@@ -533,7 +533,7 @@ fun InstalledSourcesScreen(container: AppContainer, open: (SettingsRoute) -> Uni
                 OutlinedTextField(
                     value = filter, onValueChange = { filter = it }, singleLine = true,
                     placeholder = { Text("Name or language") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                    colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

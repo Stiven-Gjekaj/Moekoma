@@ -19,7 +19,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,7 +69,7 @@ fun SourceListScreen(container: AppContainer, link: SourceLink, onBack: () -> Un
                 OutlinedTextField(
                     value = filter, onValueChange = { filter = it }, singleLine = true,
                     placeholder = { Text("Name or language") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
+                    colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

@@ -38,7 +38,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -293,4 +295,11 @@ fun ConfirmDialog(title: String, text: String?, action: String, onDismiss: () ->
         confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action, color = color) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The colours of a text field, with the accent of the look. */
+@Composable
+fun fieldColors(): TextFieldColors {
+    val palette = LocalPalette.current
+    return OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent)
 }
