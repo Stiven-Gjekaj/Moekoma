@@ -179,7 +179,7 @@ class SourcesTest : ModelTest() {
         /** Installs the first version, with a word of the user in its settings. */
         fun start() {
             save()
-            until("the first version") { container.model.library.value.installed.size == 1 && container.sources.setup.value == null }
+            until("the first version") { container.model.library.value.installed.size == 1 && !container.sources.isSettingUp }
             files.settings(source).writeText("""{"word":"tea"}""")
         }
 

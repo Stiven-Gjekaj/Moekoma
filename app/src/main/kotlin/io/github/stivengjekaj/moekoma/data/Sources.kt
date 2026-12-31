@@ -97,6 +97,10 @@ class Sources(
     private val keys = mutableMapOf<UUID, String>()
     private var setUpJob: Job? = null
     private var updateJob: Job? = null
+
+    /** True until a save of the source list did all of its work, also the work after the last source. */
+    internal val isSettingUp: Boolean get() = setUpJob?.isActive == true
+
     private val loading = mutableMapOf<String, Deferred<OnlineSource>>()
     private val adding = mutableMapOf<BookOrigin, Deferred<Book>>()
 
@@ -126,7 +130,7 @@ class Sources(
 
     /** Brings one list up to date, such as a line whose kind the app just found. A setup that runs does this line too. */
     fun setUpList(link: SourceLink) {
-        if (setUpJob?.isActive == true) return
+        if (isSettingUp) return
         val update = updateJob
         setUpJob = scope.launch {
             update?.cancelAndJoin()
@@ -142,7 +146,7 @@ class Sources(
     fun updateSoon(now: Long = System.currentTimeMillis()) {
         val lists = installed.map { it.list }.toSet()
         val links = model.library.value.sources.filter { it.id in lists && it.kind != null }
-        if (links.isEmpty() || setUpJob?.isActive == true || updateJob?.isActive == true) return
+        if (links.isEmpty() || isSettingUp || updateJob?.isActive == true) return
         if (now - settings.sourcesUpdated in 0 until DAY || !ChapterChecks.mayDownloadNow(context, settings.preferences.value.wifiOnly)) return
         updateJob = scope.launch {
             for (link in links) {
