@@ -230,7 +230,7 @@ class ChapterWebView(context: Context) : WebView(context) {
     private fun withHighlight(callback: ActionMode.Callback) = object : ActionMode.Callback2() {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val shown = callback.onCreateActionMode(mode, menu)
-            menu.add(Menu.NONE, HIGHLIGHT, 0, "Highlight")
+            menu.add(Menu.NONE, HIGHLIGHT, 0, tr("Highlight"))
             return shown
         }
 
