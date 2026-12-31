@@ -16,8 +16,10 @@ import io.github.stivengjekaj.moekoma.core.BookOrigin
 import io.github.stivengjekaj.moekoma.core.Library
 import io.github.stivengjekaj.moekoma.core.LibraryStore
 import io.github.stivengjekaj.moekoma.core.Novel
+import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.ReadingMode
 import io.github.stivengjekaj.moekoma.core.SourceLink
+import io.github.stivengjekaj.moekoma.data.ChapterChecks
 import java.io.File
 import java.time.Duration
 import java.util.UUID
@@ -96,6 +98,17 @@ class LibraryModelTest : ModelTest() {
         // The books come in after the user starts a new library.
         model.startNewLibrary()
         assertEquals(1, main { container.folders.scan() }.added)
+    }
+
+    @Test fun aCheckEndsWithTheLibraryOnTheDisk() {
+        val source = FakeSource("one")
+        source.onDetails = { OnlineDetails(it, chapters = chapters("c1", "c2", "c3")) }
+        val book = addSeries(install(source), 2)
+        val updates = main {
+            ChapterChecks.run(container.app, container)
+            runCatching { saved().updates }.getOrDefault(emptyList())
+        }
+        assertEquals(listOf(book.id to 2), updates.map { it.book to it.chapter })
     }
 
     @Test fun aFileThatDoesNotOpenIsNotADamagedArchive() {

@@ -34,6 +34,7 @@ import okhttp3.Request
 import okhttp3.ResponseBody
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -471,9 +472,15 @@ class AppModel(
         if (!lockedState.value) save(SAVE_DELAY)
     }
 
-    /** Writes the library now, such as when the app goes to the background. */
-    fun flush() {
-        if (!lockedState.value && saveJob?.isActive == true) save(0)
+    /**
+     * Writes the library now, such as when the app goes to the background. The job ends when the library is on the disk.
+     * It is null when there is nothing to write. A later change does not stop this write.
+     */
+    @Synchronized
+    fun flush(): Job? {
+        val waiting = saveJob?.takeIf { it.isActive && !lockedState.value } ?: return null
+        waiting.cancel()
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) { write() }.also { saveJob = it }
     }
 
     @Synchronized
