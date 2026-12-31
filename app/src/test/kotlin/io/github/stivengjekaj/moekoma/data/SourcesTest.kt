@@ -65,4 +65,13 @@ class SourcesTest : ModelTest() {
         assertEquals(emptyList<String>(), container.model.library.value.installed.map { it.info.id })
         assertEquals(emptyList<String>(), File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toList())
     }
+
+    @Test fun theCodeAndTheSettingsOfARemovedLineLeaveTheDevice() {
+        val made = install(FakeSource("quiet"))
+        val code = SourceCode(container.model.root)
+        code.file(made).apply { parentFile!!.mkdirs(); writeText("code") }
+        code.settings(made).writeText("{}")
+        container.sources.save("")
+        assertEquals(emptyList<String>(), File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toList())
+    }
 }

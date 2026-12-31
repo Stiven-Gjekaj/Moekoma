@@ -95,10 +95,11 @@ class Sources(
      * A save stops the save before it and waits for its end, so a source does not install two times.
      */
     fun save(text: String): List<SourceLink> {
-        val before = installed
+        // The kind of a source is in its line, and the save removes the line.
+        val before = installed.map { it to kind(it) }
         val links = model.saveSources(text)
         val kept = links.map { it.id }.toSet()
-        for (gone in before.filter { it.list !in kept }) removeCode(gone, kind(gone))
+        for ((gone, kind) in before) if (gone.list !in kept) removeCode(gone, kind)
         val previous = setUpJob
         setUpJob = scope.launch {
             previous?.cancelAndJoin()
