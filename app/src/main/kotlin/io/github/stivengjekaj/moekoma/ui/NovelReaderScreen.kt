@@ -336,7 +336,7 @@ fun NovelReaderScreen(
         val search = remember(novel) {
             val chapters = novel?.chapters.orEmpty()
             NovelSearch(chapters.size) { index ->
-                runCatching { File(folder, chapters[index].path).takeIf { it.isFile }?.let { TextDecoding.decode(it.readBytes()) } }.getOrNull()
+                runCatching { File(folder, chapters[index].path).takeIf { it.isFile }?.let { TextDecoding.decodeMarkup(it.readBytes()) } }.getOrNull()
             }
         }
         LaunchedEffect(search, searchWords) {

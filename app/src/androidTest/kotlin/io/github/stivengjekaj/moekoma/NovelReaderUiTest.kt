@@ -331,6 +331,17 @@ class NovelReaderUiTest {
         compose.waitUntil("The page goes to the result.", 15_000) { place() > 0.5 }
     }
 
+    @Test fun theSearchReadsTheEncodingThatAChapterNames() {
+        val book = novel(long("One"))
+        val html = "<html><head><meta charset=\"iso-8859-2\"></head><body><p>To jest g\u0119\u015bl\u0105 station.</p></body></html>"
+        File(container.model.folder(book), "chapters/00001.html").writeBytes(html.toByteArray(charset("iso-8859-2")))
+        show(book)
+        waitPage()
+        compose.onNodeWithContentDescription("Search the book").performClick()
+        compose.onNodeWithText("Words in the book").performTextInput("g\u0119\u015bl\u0105")
+        compose.waitUntil("The search gives the chapter.", 10_000) { compose.onAllNodes(hasText("station", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun twoQuickKeysAtTheEndDoNotSkipAChapter() {
         val book = novel(long("One"), long("Two"), long("Three"))
         show(book)
