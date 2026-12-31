@@ -184,4 +184,11 @@ class LocalScreensTest : ScreenTest() {
         waitFor("the matches") { has("Matches") }
         assertTrue("${texts()}", "Tea · 1 chapter" in texts())
     }
+
+    @Test
+    fun theSheetOfATrackerScrolls() {
+        val book = readingNovel()
+        show { TrackSheet(container, book.id) {} }
+        assertTrue(rule.onAllNodes(hasScrollAction() and hasAnyDescendant(hasText("Track"))).fetchSemanticsNodes().isNotEmpty())
+    }
 }
