@@ -164,7 +164,7 @@ fun MoveBooksScreen(container: AppContainer, onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (details != null) {
-                                    Text("${details.series.title} · ${details.chapters.size} chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                    Text("${details.series.title} · " + if (details.chapters.size == 1) "1 chapter" else "${details.chapters.size} chapters", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                                 } else {
                                     Text("Not found in this source", style = MaterialTheme.typography.bodySmall, color = palette.danger)
                                 }

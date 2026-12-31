@@ -171,4 +171,17 @@ class LocalScreensTest : ScreenTest() {
         waitFor("the matches") { has("Matches") }
         assertTrue("${texts()}", has("Not found in this source"))
     }
+
+    @Test
+    fun oneChapterHasASingular() {
+        val old = install(FakeSource("old"))
+        install(slowSource("first", null))
+        addSeries(old, 1)
+        show { MoveBooksScreen(container) {} }
+        tap("Tea")
+        choose("first")
+        tap("Find the titles")
+        waitFor("the matches") { has("Matches") }
+        assertTrue("${texts()}", "Tea · 1 chapter" in texts())
+    }
 }
