@@ -21,16 +21,23 @@ says 漫画 (manga). Moekoma has the green in place of the red of Asabunko.
 
 | File | Use |
 | --- | --- |
-| `logo-asabunko.png` | The logo of Asabunko. The two scripts start from it. |
-| `logo-full.png` | The banner of the README, with the word "moekoma". |
+| `logo-full.svg` | The full logo with the word "moekoma", on a transparent background. It is the source of all the other files. The banner of the README on a dark page. |
+| `logo-full-light.svg` | The full logo on a black card. The banner of the README on a light page. |
+| `mark.svg` | The mark with no word. |
+| `logo-full.png` | The full logo as an image. |
 | `icon-1024.png`, `icon-512.png` | The icon, the mark on black. |
 | `mark.png` | The mark on black, for the empty screens. |
-| `render.swift` | Makes the icons, the mark, and the launcher icons of the app. |
-| `banner.swift` | Makes `logo-full.png`. |
+| `render.swift` | Makes all the other files, and the launcher icons of the app. |
 
-Make the files again in this folder:
+To change a color, open `logo-full.svg` in a text editor. The `<style>` block
+at the top has one line for each part, for example `#sun`, `#label`, and
+`#wordmark`. Change the `fill` of that line.
+
+Then make the files again in this folder. The script needs macOS:
 
 ```
 swift render.swift
-swift banner.swift
 ```
+
+The script also writes `drawable-nodpi/mark.png` and the `mipmap-*` folders in
+`app/src/main/res`.
