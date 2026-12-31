@@ -138,4 +138,24 @@ class LocalScreensTest : ScreenTest() {
         rule.onAllNodes(hasText(source)).let { it[it.fetchSemanticsNodes().size - 1] }.performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
     }
+
+    @Test
+    fun aNewSourceStopsTheSearchForTheTitles() {
+        val gate = CompletableDeferred<Unit>()
+        val old = install(FakeSource("old"))
+        install(slowSource("first", gate))
+        install(slowSource("second", null, count = 2))
+        addSeries(old, 1)
+        show { MoveBooksScreen(container) {} }
+        tap("Tea")
+        choose("first")
+        tap("Find the titles")
+        waitFor("the search") { has("Searching") }
+        choose("second")
+        gate.complete(Unit)
+        rest(500)
+        assertFalse("The matches of the first source show: ${texts()}", has("Matches"))
+        tap("Find the titles")
+        waitFor("the matches of the second source") { has("Tea · 2 chapters") }
+    }
 }
