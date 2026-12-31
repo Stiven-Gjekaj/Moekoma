@@ -20,4 +20,17 @@ class NaturalOrderTest {
     @Test fun putsZerosInFrontOfANumberAtTheSamePlace() {
         assertEquals(listOf("p1.jpg", "p02.jpg", "p10.jpg"), NaturalOrder.sorted(listOf("p10.jpg", "p02.jpg", "p1.jpg")))
     }
+
+    @Test fun putsAShorterNameBeforeALongerName() {
+        assertEquals(listOf("p1.jpg", "p1-2.png", "p2.jpg"), NaturalOrder.sorted(listOf("p1-2.png", "p2.jpg", "p1.jpg")))
+        assertEquals(listOf("IMG.jpg", "IMG (1).jpg", "IMG (2).jpg"), NaturalOrder.sorted(listOf("IMG (2).jpg", "IMG (1).jpg", "IMG.jpg")))
+    }
+
+    @Test fun aNumberWithADotIsNotAnExtension() {
+        assertEquals(listOf("Ch 1.9", "Ch 1.10"), NaturalOrder.sorted(listOf("Ch 1.10", "Ch 1.9")))
+    }
+
+    @Test fun twoNamesWithADifferentExtensionKeepOneOrder() {
+        assertEquals(listOf("P1.jpg", "p1.png"), NaturalOrder.sorted(listOf("p1.png", "P1.jpg")))
+    }
 }
