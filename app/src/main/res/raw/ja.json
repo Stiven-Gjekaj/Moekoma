@@ -386,6 +386,7 @@
  "The book has no chapters.": "この本には話がありません。",
  "The book is damaged. It has no package file.": "この本は壊れています。パッケージファイルがありません。",
  "The book was not downloaded: %@": "本をダウンロードできませんでした：%@",
+ "The book was not shared: %@": "本を共有できませんでした：%@",
  "The books from your files are not here. They stay until you delete them.": "ファイルから読み込んだ本はここにありません。削除するまで残ります。",
  "The books of your read list check for new chapters about every six hours, when the device has a network. A notification tells you about new chapters. A book with \"Download new chapters\" on downloads them after the check.": "デバイスがネットワークにつながっているとき、読書リストの本は約 6 時間ごとに新しい話を確認します。新しい話は通知でお知らせします。「新しい話をダウンロード」がオンの本は、確認の後にダウンロードします。",
  "The books stay in your library. Their chapters download again when you read them.": "本はライブラリに残ります。読むときに話が再びダウンロードされます。",

@@ -177,9 +177,14 @@ class AppModel(
     /** Shares the file of a book with another app, through the menu of Android. */
     fun share(book: Book) {
         scope.launch {
-            val file = withContext(Dispatchers.IO) {
-                val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
-                runCatching { BookExport.file(book.format, book.title, folder(book), directory) }.getOrNull()
+            val file = try {
+                withContext(Dispatchers.IO) {
+                    val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
+                    BookExport.file(book.format, book.title, folder(book), directory)
+                }
+            } catch (e: java.io.IOException) {
+                fault.value = "The book was not shared: ${e.message}"
+                return@launch
             }
             if (file == null) {
                 fault.value = "This book has no file to share."

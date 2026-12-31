@@ -185,6 +185,28 @@ class LibraryModelTest : ModelTest() {
         assertEquals(listOf(broken), root.listFiles()!!.filter { it.name.startsWith("folders.broken") }.map { it.readText() })
     }
 
+    @Test fun aShareThatFailsTellsTheReason() {
+        val book = Book(title = "Tea", fileName = "t.pdf", format = BookFormat.Pdf, pageCount = 1)
+        model.share(book)
+        settle("a message") { model.fault.value != null }
+        assertEquals("This book has no file to share.", model.fault.value)
+        model.fault.value = null
+        model.folder(book).mkdirs()
+        model.pdf(book).writeText("pdf")
+        // A file in the place of the folder stops the copy.
+        val shared = File(container.app.cacheDir, "shared").apply { deleteRecursively(); writeText("") }
+        shared.setReadOnly()
+        container.app.cacheDir.setWritable(false)
+        try {
+            model.share(book)
+            settle("a message") { model.fault.value != null }
+            assertTrue(model.fault.value!!, "was not shared" in model.fault.value!!)
+        } finally {
+            container.app.cacheDir.setWritable(true)
+            shared.delete()
+        }
+    }
+
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
 }
 
