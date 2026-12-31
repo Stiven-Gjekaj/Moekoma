@@ -29,7 +29,14 @@ class KotatsuLiveTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("live") == "1")
         MihonHost.setUpInjekt(app)
         val host = KotatsuHost(app, http)
-        val jar = host.jar("https://github.com/Gekkoushi/plugin") { url -> http.newCall(Request.Builder().url(url).build()).execute().use { it.body.bytes() } }
+        val jar = host.jar("https://github.com/Gekkoushi/plugin") { url ->
+            http.newCall(Request.Builder().url(url).build()).execute().use {
+                // The API of GitHub answers 60 calls in an hour for each address with no account.
+                assumeTrue("GitHub gives no more answers to this address now.", it.header("x-ratelimit-remaining") != "0" || it.isSuccessful)
+                check(it.isSuccessful) { "$url answered ${it.code}." }
+                it.body.bytes()
+            }
+        }
         val infos = host.sources(jar)
         println("Kotatsu plugin ${jar.version}: ${infos.size} sources, ${infos.count { it.language == "en" }} in English")
         assertTrue(infos.size > 500)
