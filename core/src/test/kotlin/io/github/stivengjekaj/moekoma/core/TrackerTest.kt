@@ -94,7 +94,7 @@ class TrackerTest {
 
     @Test fun readsTheTokenOfAniListFromTheFragment() = runBlocking {
         val tracker = Tracker(TrackerKind.AniList, "1", null, FakeSite { 200 to "{}" }.fetcher)
-        assertEquals("xyz", tracker.token("moekoma://anilist#access_token=xyz&token_type=Bearer&expires_in=3600", ""))
+        assertEquals("xyz", tracker.token("moekoma://anilist#access_token=xyz&token_type=Bearer&expires_in=3600", "", "mine"))
         assertEquals("https://anilist.co/api/v2/oauth/authorize?client_id=1&response_type=token", tracker.signInUrl("", ""))
     }
 
@@ -106,7 +106,7 @@ class TrackerTest {
         assertEquals("MyAnimeList takes the plain method, so the challenge is the verifier.", verifier, items["code_challenge"])
         assertEquals("plain", items["code_challenge_method"])
         assertEquals("moekoma://myanimelist", items["redirect_uri"])
-        assertEquals("mal-token", tracker.token("moekoma://myanimelist?code=c0de&state=s1", verifier))
+        assertEquals("mal-token", tracker.token("moekoma://myanimelist?code=c0de&state=s1", verifier, "s1"))
         val request = site.requests.single()
         assertEquals("https://myanimelist.net/v1/oauth2/token", request.url)
         assertEquals("client_id=cid&code=c0de&code_verifier=$verifier&grant_type=authorization_code&redirect_uri=moekoma%3A%2F%2Fmyanimelist", body(request))
@@ -162,6 +162,19 @@ class TrackerTest {
             assertEquals("no entry", error.text)
             assertEquals(1, site.requests.size)
         }
+    }
+
+    @Test fun refusesASignInThatTheAppDidNotStart() {
+        val site = FakeSite { 200 to """{"access_token":"of-another-person"}""" }
+        val callbacks = listOf(
+            TrackerKind.MyAnimeList to "moekoma://myanimelist?code=c&state=other", TrackerKind.MyAnimeList to "moekoma://myanimelist?code=c",
+            TrackerKind.AniList to "moekoma://anilist#access_token=x&state=other",
+        )
+        for ((kind, callback) in callbacks) {
+            val error = assertThrows(callback, TrackerException.Refused::class.java) { runBlocking { Tracker(kind, "1", null, site.fetcher).token(callback, "v", "mine") } }
+            assertEquals("another sign-in", error.text)
+        }
+        assertTrue(site.requests.isEmpty())
     }
 
     @Test fun givesTheMessageOfARefusalOfAniList() {

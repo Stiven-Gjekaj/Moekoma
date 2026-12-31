@@ -41,19 +41,19 @@ class Trackers(context: Context, private val model: AppModel, private val secret
 
     fun tracker(kind: TrackerKind) = Tracker(kind, clientId(kind), secrets.secret(tokenKey(kind)), fetcher, base)
 
-    /** The page of the sign-in. The verifier of PKCE waits for the callback. */
+    /** The page of the sign-in. The verifier of PKCE and the state wait for the callback. */
     fun signInUrl(kind: TrackerKind): String {
         val verifier = verifier()
         val state = UUID.randomUUID().toString()
-        prefs.edit().putString("${kind.name}.verifier", verifier).apply()
+        prefs.edit().putString("${kind.name}.verifier", verifier).putString("${kind.name}.state", state).apply()
         return tracker(kind).signInUrl(verifier, state)
     }
 
     /** Keeps the token of the callback of a sign-in. */
     suspend fun finishSignIn(kind: TrackerKind, callback: String) {
-        val token = tracker(kind).token(callback, prefs.getString("${kind.name}.verifier", "").orEmpty())
+        val token = tracker(kind).token(callback, prefs.getString("${kind.name}.verifier", "").orEmpty(), prefs.getString("${kind.name}.state", "").orEmpty())
         secrets.setSecret(tokenKey(kind), token)
-        prefs.edit().remove("${kind.name}.verifier").apply()
+        prefs.edit().remove("${kind.name}.verifier").remove("${kind.name}.state").apply()
         signedIn.value = signedIn.value + kind
     }
 

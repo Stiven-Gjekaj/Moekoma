@@ -57,9 +57,15 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         )
     }
 
-    /** The token of the callback. AniList puts it in the fragment. MyAnimeList gives a code, which changes into a token. */
-    suspend fun token(callback: String, verifier: String): String {
+    /**
+     * The token of the callback. The callback must have the [state] of the sign-in that the app started. AniList does not
+     * say in its documentation that it gives a state back, so the app sends it none, and a callback of AniList has none.
+     * AniList puts the token in the fragment. MyAnimeList gives a code, which changes into a token.
+     */
+    suspend fun token(callback: String, verifier: String, state: String): String {
         val uri = URI(callback)
+        val given = parameters(uri.rawQuery)["state"] ?: parameters(uri.rawFragment)["state"]
+        if (given != if (kind == TrackerKind.AniList) null else state) throw TrackerException.Refused("another sign-in")
         return when (kind) {
             TrackerKind.AniList -> parameters(uri.rawFragment)["access_token"] ?: throw TrackerException.Refused("no token")
             TrackerKind.MyAnimeList -> {
