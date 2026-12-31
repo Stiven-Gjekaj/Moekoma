@@ -164,6 +164,26 @@ class TrackerTest {
         }
     }
 
+    @Test fun sendsTheNumbersOfOneEntryOneAfterTheOther() = runBlocking {
+        val queue = ProgressQueue()
+        val link = TrackLink(TrackerKind.AniList, 7, "S")
+        val other = TrackLink(TrackerKind.MyAnimeList, 7, "S")
+        val sent = mutableListOf<String>()
+        // The call of 5 is slow. The other numbers come while it runs.
+        queue.add(5, link) { chapters ->
+            if (chapters == 5) {
+                for (next in listOf(6, 8, 7)) queue.add(next, link) { sent += "The first call sends the numbers that wait." }
+                queue.add(1, other) { sent += "other $it" }
+            }
+            sent += "$chapters"
+        }
+        assertEquals(listOf("other 1", "5", "8"), sent)
+        // A call that stops does not hold the entry.
+        runCatching { queue.add(9, link) { throw IllegalStateException("stop") } }
+        queue.add(9, link) { sent += "$it" }
+        assertEquals("9", sent.last())
+    }
+
     @Test fun treatsAnExpiredTokenAsSignedOut() {
         val site = FakeSite { 401 to """{"error":"invalid_token"}""" }
         assertThrows(TrackerException.NotSignedIn::class.java) { runBlocking { Tracker(TrackerKind.MyAnimeList, "cid", "old", site.fetcher).search("x") } }

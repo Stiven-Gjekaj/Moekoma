@@ -219,3 +219,34 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         private fun JsonElement.text(): String? = (this as? JsonPrimitive)?.contentOrNull
     }
 }
+
+/** Sends the numbers of each entry of a tracker one after the other, so that a slow old number does not end after a new one. */
+class ProgressQueue {
+    private val waiting = HashMap<Pair<TrackerKind, Int>, Int>()
+    private val running = HashSet<Pair<TrackerKind, Int>>()
+
+    /** The highest number that waits. With no number, the entry has no call that runs. */
+    @Synchronized private fun next(entry: Pair<TrackerKind, Int>): Int? = waiting.remove(entry).also { if (it == null) running -= entry }
+
+    @Synchronized private fun start(entry: Pair<TrackerKind, Int>, chapters: Int): Boolean {
+        waiting[entry] = maxOf(waiting[entry] ?: 0, chapters)
+        return running.add(entry)
+    }
+
+    @Synchronized private fun stop(entry: Pair<TrackerKind, Int>) {
+        waiting -= entry
+        running -= entry
+    }
+
+    /** Sends the number now, or after the call of the same entry that runs. Of the numbers that wait, only the highest goes out. */
+    suspend fun add(chapters: Int, link: TrackLink, send: suspend (Int) -> Unit) {
+        val entry = link.kind to link.id
+        if (!start(entry, chapters)) return
+        try {
+            while (true) send(next(entry) ?: return)
+        } catch (e: Throwable) {
+            stop(entry)
+            throw e
+        }
+    }
+}
