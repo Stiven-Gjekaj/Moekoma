@@ -29,6 +29,9 @@ val TrackerKind.redirect: String get() = when (this) {
     TrackerKind.MyAnimeList -> "moekoma://myanimelist"
 }
 
+/** True when the place in the book is a chapter, and not a page of a file. */
+val Book.hasChapters: Boolean get() = format == BookFormat.Novel || format == BookFormat.Series
+
 /** A title of a search on a tracker. */
 data class TrackerHit(val id: Int, val title: String, val chapters: Int?)
 
@@ -205,10 +208,12 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
     companion object {
         /**
          * The number of chapters that the tracker gets for a place in a book: the chapters before the open one, or all
-         * chapters of a finished book. The number does not go down, because a tracker counts the chapters read.
+         * chapters of a finished book. The number does not go down, because a tracker counts the chapters read. The place in
+         * a comic file or a PDF is a page, so these books give no number.
          */
-        fun progress(page: Int, pageCount: Int, finished: Boolean, sent: Int): Int? {
-            val read = if (finished) pageCount else maxOf(page, 0)
+        fun progress(book: Book, sent: Int): Int? {
+            if (!book.hasChapters) return null
+            val read = if (book.finished) book.pageCount else maxOf(book.page, 0)
             return if (read > sent) read else null
         }
 

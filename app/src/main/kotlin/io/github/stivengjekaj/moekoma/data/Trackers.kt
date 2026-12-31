@@ -67,7 +67,7 @@ class Trackers(context: Context, private val model: AppModel, private val secret
         val book = model.library.value.book(id) ?: return
         for (link in book.tracking) {
             if (link.kind !in signedIn.value) continue
-            val chapters = Tracker.progress(book.page, book.pageCount, book.finished, link.sent) ?: continue
+            val chapters = Tracker.progress(book, link.sent) ?: continue
             scope.launch { queue.add(chapters, link) { send(it, link) } }
         }
     }

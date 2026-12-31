@@ -48,7 +48,7 @@ class TrackersUiTest {
         container = AppContainer(app, root)
         container.trackers.base = "http://10.0.2.2:8765/trackers"
         container.trackers.signOut(TrackerKind.AniList)
-        val book = Book(title = "Aidoku Sunrise", format = BookFormat.Comic, fileName = "s.cbz", pageCount = 3)
+        val book = Book(title = "Aidoku Sunrise", format = BookFormat.Series, fileName = "s", pageCount = 3)
         container.model.change { it.copy(books = listOf(book)) }
         compose.setContent { MoekomaRoot(container) }
 
@@ -67,11 +67,11 @@ class TrackersUiTest {
         compose.waitUntil(5_000) { container.model.library.value.book(book.id)!!.tracking.singleOrNull()?.id == 101 }
 
         // A new place sends the chapters that the user read.
-        container.model.update(book.id) { it.read(2) }
+        container.model.update(book.id) { it.read(2, 1.0) }
         compose.waitUntil(10_000) { JSONObject(server("trackers/state")).has("anilist") }
         val sent = JSONObject(server("trackers/state")).getJSONObject("anilist")
         assertEquals(101, sent.getInt("id"))
-        assertEquals("The last page finishes the comic.", 3, sent.getInt("progress"))
+        assertEquals("The end of the last chapter finishes the series.", 3, sent.getInt("progress"))
         assertEquals("COMPLETED", sent.getString("status"))
 
         // The user read more on another device. A new link of the book does not take that away.

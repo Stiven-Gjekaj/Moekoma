@@ -209,9 +209,20 @@ class TrackerTest {
     }
 
     @Test fun sendsOnlyANumberThatGoesUp() {
-        assertEquals("The open chapter is not read yet.", 3, Tracker.progress(3, 10, finished = false, sent = 0))
-        assertNull(Tracker.progress(3, 10, finished = false, sent = 3))
-        assertNull("A step back does not go to the tracker.", Tracker.progress(1, 10, finished = false, sent = 3))
-        assertEquals(10, Tracker.progress(9, 10, finished = true, sent = 3))
+        assertEquals("The open chapter is not read yet.", 3, progress(page = 3, sent = 0))
+        assertNull(progress(page = 3, sent = 3))
+        assertNull("A step back does not go to the tracker.", progress(page = 1, sent = 3))
+        assertEquals(10, progress(page = 9, finished = true, sent = 3))
     }
+
+    @Test fun sendsNoPageAsAChapter() {
+        for (format in listOf(BookFormat.Comic, BookFormat.Pdf)) {
+            assertNull(progress(format, page = 9, sent = 0))
+            assertNull(progress(format, page = 9, finished = true, sent = 0))
+        }
+    }
+
+    /** The number of a book with ten chapters or pages. */
+    private fun progress(format: BookFormat = BookFormat.Series, page: Int, finished: Boolean = false, sent: Int): Int? =
+        Tracker.progress(Book(title = "A", format = format, fileName = "a", pageCount = 10, page = page, finished = finished), sent)
 }
