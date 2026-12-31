@@ -27,7 +27,13 @@ sealed class MobiException(message: String) : ImportException(message) {
 object MobiImporter {
     fun importBook(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
         folder.mkdirs()
-        read(data, ComicImporter.title(fileName)).write(folder)
+        val book = try {
+            read(data, ComicImporter.title(fileName))
+        } catch (e: RuntimeException) {
+            // The numbers of a damaged file can point after the end of a record.
+            throw MobiException.NotMobi()
+        }
+        book.write(folder)
     }
 
     /** A book that the importer read, before it writes its files. */
@@ -110,7 +116,7 @@ object MobiImporter {
         var flows = listOf(raw)
         val fdst = header.fdstIndex?.let { runCatching { db.record(start + it) }.getOrNull() }
         if (fdst != null && fdst.size >= 12 && String(fdst, 0, 4, Charsets.ISO_8859_1) == "FDST") {
-            val count = fdst.u32(8).toInt()
+            val count = minOf(fdst.u32(8), fdst.size / 8L).toInt()
             val found = (0 until count).mapNotNull { index ->
                 if (16 + index * 8 + 4 > fdst.size) return@mapNotNull null
                 val from = fdst.u32(12 + index * 8).toInt()
@@ -165,8 +171,7 @@ object MobiImporter {
             if (skeleton.start < 0 || skeleton.start + skeleton.length > text.size) continue
             var base = skeleton.start + skeleton.length
             var part = text.copyOfRange(skeleton.start, base)
-            repeat(skeleton.fragments) {
-                if (next >= fragments.size) return@repeat
+            repeat(minOf(skeleton.fragments, fragments.size - next)) {
                 val fragment = fragments[next++]
                 if (base + fragment.length > text.size) return@repeat
                 val piece = text.copyOfRange(base, base + fragment.length)
@@ -209,7 +214,8 @@ object MobiImporter {
     /** The text of the book: the text records, with no trailing entries, and decompressed. */
     fun text(db: PalmDb, header: MobiHeader, start: Int): ByteArray {
         if (header.encryption != 0) throw MobiException.Encrypted()
-        val text = ByteArrayOutputStream(maxOf(header.textLength, 16))
+        // The length of a damaged file can be much larger than the file.
+        val text = ByteArrayOutputStream(header.textLength.coerceIn(16, maxOf(db.size, 16)))
         for (index in 1..maxOf(header.recordCount, 1)) {
             if (start + index >= db.records.size) break
             var record = db.record(start + index)
@@ -392,6 +398,7 @@ internal fun ByteArray.u32(offset: Int): Long =
 /** The records of a Palm database, the container of a MOBI file. */
 class PalmDb(private val data: ByteArray) {
     val records: List<IntRange>
+    val size get() = data.size
 
     init {
         if (data.size < 78) throw MobiException.NotMobi()
@@ -541,7 +548,7 @@ object MobiIndex {
         if (record.size < 28 || String(record, 0, 4, Charsets.ISO_8859_1) != "INDX") return emptyList()
         val idxt = record.u32(20).toInt()
         val count = record.u32(24).toInt()
-        if (idxt + 4 + count * 2 > record.size) return emptyList()
+        if (idxt < 0 || count < 0 || idxt + 4L + count * 2L > record.size) return emptyList()
         val offsets = List(count) { record.u16(idxt + 4 + it * 2) }
         val entries = mutableListOf<Entry>()
         for ((number, offset) in offsets.withIndex()) {
