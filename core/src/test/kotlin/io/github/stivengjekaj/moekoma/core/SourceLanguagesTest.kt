@@ -34,4 +34,8 @@ class SourceLanguagesTest {
         assertEquals(listOf("kept", "new", "all", "adult"), SourceLanguages.sync(available, emptySet(), adult = true).install.map { it.id })
         assertTrue("A save with no change installs nothing.", SourceLanguages.sync(available, setOf("kept", "new", "all"), adult = false).install.isEmpty())
     }
+
+    @Test fun anEmptyListRemovesNoSource() {
+        assertEquals(SourceLanguages.Plan(emptyList(), emptySet()), SourceLanguages.sync(emptyList(), setOf("1", "2"), adult = false))
+    }
 }

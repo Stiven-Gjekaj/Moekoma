@@ -26,10 +26,12 @@ object SourceLanguages {
     /**
      * The app installs the English sources that are not on the device yet, and removes the installed sources that
      * left the list. The other installed sources stay as they are, so a save does not download them again.
+     * A list with no sources is most likely a fault of its server, and a source that goes takes its settings with it.
+     * So an empty list removes nothing.
      */
     fun sync(available: List<SourceInfo>, installed: Set<String>, adult: Boolean): Plan {
         val install = pick(available, listOf("en"), adult).filter { it.id !in installed }
-        val remove = installed - available.map { it.id }.toSet()
+        val remove = if (available.isEmpty()) emptySet() else installed - available.map { it.id }.toSet()
         return Plan(install, remove)
     }
 
