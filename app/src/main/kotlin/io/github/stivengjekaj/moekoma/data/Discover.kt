@@ -6,10 +6,13 @@ import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.SearchHit
 import io.github.stivengjekaj.moekoma.core.TitleMix
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +40,8 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
     /** The installed sources of the last load. A change of the sources loads the feed again. */
     private var loadedFor: List<String>? = null
     private var current: Job? = null
+    /** The sources of the load that runs now. */
+    private var loadingFor: List<String>? = null
 
     /** All covers of the feed, for the art of the empty screens. */
     val covers: List<RemoteImage>
@@ -44,17 +49,24 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
 
     fun load(force: Boolean = false) {
         val asked = installed().take(SOURCE_LIMIT)
-        if (!force && asked.map { it.id } == loadedFor) return
+        val ids = asked.map { it.id }
+        if (!force && (ids == loadedFor || ids == loadingFor)) return
         current?.cancel()
-        loadedFor = asked.map { it.id }
+        loadingFor = ids
         loadingState.value = true
-        current = scope.launch {
-            try {
-                fetch(asked)
-            } finally {
-                if (current?.isCancelled != true) loadingState.value = false
+        val mine = scope.launch(start = CoroutineStart.LAZY) {
+            fetch(asked)
+            loadedFor = ids
+        }
+        current = mine
+        // A load that a newer load stopped can end later. Only the end of the newest load counts.
+        mine.invokeOnCompletion {
+            if (current === mine) {
+                loadingFor = null
+                loadingState.value = false
             }
         }
+        mine.start()
     }
 
     private suspend fun fetch(asked: List<InstalledSource>) {
@@ -64,6 +76,7 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
             return
         }
         val lists = coroutineScope { asked.map { source -> async { lists(source) } }.awaitAll() }
+        currentCoroutineContext().ensureActive()
         // The order of the rows follows the order of the sources, not the order of the answers.
         val popular = lists.filter { it.second.isNotEmpty() }.map { it.first to it.second }
         val latest = lists.filter { it.third.isNotEmpty() }.map { it.first to it.third }
