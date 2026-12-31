@@ -429,7 +429,8 @@ class AppModel(
     private fun importComic(files: ComicFiles, name: String): Book {
         val id = UUID.randomUUID()
         val folder = File(booksFolder, id.toString().uppercase())
-        val comic = ComicImporter.importComic(files, name, folder)
+        // The importer removes the extension of a name. The name of a folder has none, and it can have a dot.
+        val comic = ComicImporter.importComic(files, "$name.", folder)
         ComicImporter.pages(folder).firstOrNull()?.let { runCatching { makeCover(it, File(folder, "cover.jpg")) } }
         return Book(
             id = id, title = comic.title, author = comic.info?.writer, summary = comic.info?.summary,

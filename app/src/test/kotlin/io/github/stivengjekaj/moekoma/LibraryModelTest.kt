@@ -169,6 +169,14 @@ class LibraryModelTest : ModelTest() {
         assertEquals(listOf(model.folder(kept).name), folders())
     }
 
+    @Test fun aFolderOfImagesKeepsItsFullName() {
+        val fake = documents()
+        fake.files["Dr. Stone/1.png"] = "page"
+        model.importFolder(FakeDocuments.tree("Dr. Stone"))
+        settle("the book") { model.library.value.books.isNotEmpty() }
+        assertEquals("Dr. Stone", model.library.value.books.single().title)
+    }
+
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
 }
 
