@@ -186,13 +186,15 @@ class PaperbackExtension private constructor(
             runtime.evaluate(NATIVES, "paperback-natives.js")
         }
 
-        /** The chapters from the oldest to the newest. The numbers decide the direction. With no numbers, the newest comes first, as most sources give it. */
+        /** The chapters from the oldest to the newest. The numbers decide the direction, and then the index that the source gives. With none of them, the newest comes first, as most sources give it. */
         private fun ordered(chapters: List<Chapter>): List<Chapter> {
             val numbered = chapters.mapNotNull { it.number }
-            if (numbered.size >= 2) {
-                val pairs = numbered.zipWithNext()
-                return if (pairs.count { it.first < it.second } >= pairs.count { it.first > it.second }) chapters else chapters.reversed()
-            }
+            val rising = numbered.zipWithNext().count { it.first < it.second }
+            val falling = numbered.zipWithNext().count { it.first > it.second }
+            // A source with no numbers can give 0 for each chapter.
+            if (rising + falling > 0) return if (rising >= falling) chapters else chapters.reversed()
+            val indexes = chapters.mapNotNull { it.index }
+            if (indexes.size == chapters.size && indexes.distinct().size > 1) return chapters.sortedBy { it.index }
             return chapters.reversed()
         }
 

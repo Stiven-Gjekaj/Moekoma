@@ -266,4 +266,16 @@ class PaperbackTest {
         assertEquals(listOf("https://quiet.test/rain/1.jpg"), source.content(rain.chapters[0], rain.series).second.map { it.url })
         source.close()
     }
+
+    @Test fun putsTheOldestFirstWhenNoChapterHasANumber() = runBlocking {
+        // The type Chapter of Paperback needs chapNum, so a source with no numbers gives 0.
+        val series = OnlineSeries("a", "A")
+        val plain = small(chapters("['new', 'middle', 'old'].map((chapterId) => ({ chapterId, sourceManga: manga, chapNum: 0 }))"))
+        assertEquals(listOf("old", "middle", "new"), plain.details(series).chapters.map { it.id })
+        // The index of the source decides when it is there. The newest chapter has the highest one.
+        val indexed = small(chapters("['old', 'middle', 'new'].map((chapterId, sortingIndex) => ({ chapterId, sourceManga: manga, chapNum: 0, sortingIndex }))"))
+        assertEquals(listOf("old", "middle", "new"), indexed.details(series).chapters.map { it.id })
+        plain.close()
+        indexed.close()
+    }
 }
