@@ -428,35 +428,32 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
                 write("$key.username") { string(input.username) }
                 write("$key.password") { string(input.password) }
                 write(key) { string("logged_in") }
-                if (host != null && "handle_basic_login" in host.exports) {
-                    val accepted = runCatching { PostcardReader(host.call("handle_basic_login", text(key), text(input.username), text(input.password))).bool() }.getOrDefault(false)
-                    if (!accepted) {
-                        signOut(item)
-                        throw SourceFormException.refused()
-                    }
-                }
+                askSource(item, host, "handle_basic_login", text(key), text(input.username), text(input.password))
             }
             type == "login" && input is FormInput.Web -> {
                 val names = input.cookies.keys.sorted()
-                write("$key.keys") { list(names) { string(it) } }
-                write("$key.values") { list(names.map { input.cookies[it].orEmpty() }) { string(it) } }
+                val keys = PostcardWriter.write { list(names) { string(it) } }
+                val values = PostcardWriter.write { list(names.map { input.cookies[it].orEmpty() }) { string(it) } }
+                defaults["$key.keys"] = keys
+                defaults["$key.values"] = values
                 for ((name, value) in input.storage) write("$key.ls.$name") { string(value) }
                 write(key) { string("logged_in") }
-                if (host != null && "handle_web_login" in host.exports) {
-                    val keys = PostcardWriter.write { list(names) { string(it) } }
-                    val values = PostcardWriter.write { list(names.map { input.cookies[it].orEmpty() }) { string(it) } }
-                    val accepted = runCatching { PostcardReader(host.call("handle_web_login", text(key), keys, values)).bool() }.getOrDefault(false)
-                    if (!accepted) {
-                        signOut(item)
-                        throw SourceFormException.refused()
-                    }
-                }
+                askSource(item, host, "handle_web_login", text(key), keys, values)
             }
             type == "login" && input is FormInput.Callback -> write(key) { string(token ?: input.url) }
             type == "login" && input is FormInput.Logout -> signOut(item)
             else -> throw SourceFormException.unknownRow()
         }
         notify(item, host)
+    }
+
+    /** Gives a sign-in to the source, when the source has the export for it. A sign-in that the source refuses does not stay. */
+    private fun askSource(item: Item, host: AidokuHost?, export: String, vararg arguments: ByteArray) {
+        if (host == null || export !in host.exports) return
+        val accepted = runCatching { PostcardReader(host.call(export, *arguments)).bool() }.getOrDefault(false)
+        if (accepted) return
+        signOut(item)
+        throw SourceFormException.refused()
     }
 
     private fun signOut(item: Item) {
