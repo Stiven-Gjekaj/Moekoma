@@ -205,4 +205,16 @@ class TextImporterTest {
         assertEquals(listOf(null, "Chapter 1", "Part 2", "Chapter 2"), parts.map { it.first })
         assertEquals("Text one.", parts[1].second)
     }
+
+    @Test fun givesPartsToALongLine() {
+        for (sentence in listOf("A sentence. ", "朝が来た。", "word ", "x", "😀")) {
+            val text = sentence.repeat(300_000 / sentence.length)
+            val parts = TextImporter.split(text).map { it.second }
+            assertEquals(sentence, 5, parts.size)
+            assertEquals(sentence, text, parts.joinToString("") { it.removeSuffix("\n") })
+            for (part in parts.dropLast(1)) assertTrue(part.takeLast(20), part.endsWith(sentence.trim() + "\n") || part.endsWith(" \n"))
+        }
+        val quote = TextImporter.split("“It is so.” ".repeat(10_000)).first().second
+        assertTrue(quote.takeLast(20), quote.endsWith("so.”\n"))
+    }
 }

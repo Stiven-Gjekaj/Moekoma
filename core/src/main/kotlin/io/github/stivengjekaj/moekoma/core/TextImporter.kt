@@ -88,7 +88,7 @@ object TextImporter {
         if (normal.length <= PART_LENGTH) return listOf(null to normal)
         val parts = mutableListOf<Pair<String?, String>>()
         val current = StringBuilder()
-        for (paragraph in normal.split("\n")) {
+        for (paragraph in normal.split("\n").flatMap(::cut)) {
             current.append(paragraph).append('\n')
             if (current.length >= PART_LENGTH) {
                 parts += "Part ${parts.size + 1}" to current.toString()
@@ -97,6 +97,25 @@ object TextImporter {
         }
         if (current.isNotBlank()) parts += "Part ${parts.size + 1}" to current.toString()
         return parts
+    }
+
+    /** Cuts a line that is longer than a part. Each cut is after the end of a sentence, or else after a space. */
+    private fun cut(line: String): List<String> {
+        val pieces = mutableListOf<String>()
+        var start = 0
+        while (line.length - start > PART_LENGTH) {
+            val limit = start + PART_LENGTH
+            val near = line.substring(limit, minOf(limit + 1_000, line.length))
+            val end = near.indexOfFirst { it in ".!?。！？" }.takeIf { it >= 0 } ?: near.indexOf(' ')
+            var next = limit + end + 1
+            // The two halves of a character such as an emoji stay together.
+            if (end < 0 && line[next].isLowSurrogate()) next++
+            // A quotation mark after the sentence is a part of it.
+            while (end >= 0 && next < line.length && line[next] in "\"'\u201D\u2019}」』") next++
+            pieces += line.substring(start, next)
+            start = next
+        }
+        return pieces + line.substring(start)
     }
 
     /** The heading and the paragraphs of a chapter of plain text. */
