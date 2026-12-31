@@ -45,7 +45,7 @@ object TextImporter {
 
     fun importText(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
         val text = TextDecoding.decode(data).nonEmpty() ?: throw NovelException.NoChapters()
-        ImportedNovel(write(split(text), ComicImporter.title(fileName), folder = folder), null)
+        ImportedNovel(write(split(text), ComicImporter.title(fileName), folder = folder, body = ::body), null)
     }
 
     fun importHtml(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
@@ -119,11 +119,17 @@ object TextImporter {
         return pieces + line.substring(start)
     }
 
-    /** The heading and the paragraphs of a chapter of plain text. */
-    internal fun body(title: String?, text: String): String =
-        (title?.let { "<h2>${Xhtml.escape(it)}</h2>\n" } ?: "") + Xhtml.paragraphs(text)
+    /** The heading of a chapter in HTML, or no text for a chapter with no title. */
+    internal fun heading(title: String?): String = title?.let { "<h2>${Xhtml.escape(it)}</h2>\n" }.orEmpty()
 
-    internal fun write(chapters: List<Pair<String?, String>>, title: String, author: String? = null, summary: String? = null, language: String? = null, folder: File): Novel {
+    /** The heading and the paragraphs of a chapter of plain text. */
+    internal fun body(title: String?, text: String): String = heading(title) + Xhtml.paragraphs(text)
+
+    /** Writes the chapters and novel.json. [body] makes the HTML of a chapter from its title and its text. */
+    internal fun write(
+        chapters: List<Pair<String?, String>>, title: String, author: String? = null, summary: String? = null, language: String? = null, folder: File,
+        body: (title: String?, text: String) -> String,
+    ): Novel {
         val dir = File(folder, "chapters").apply { mkdirs() }
         val list = chapters.mapIndexed { index, (chapterTitle, text) ->
             val name = "%04d.xhtml".format(Locale.ROOT, index + 1)
@@ -196,7 +202,7 @@ object Fb2Importer {
         // Each section with text is a chapter. A section that only holds sections gives its title to the first of them.
         val chapters = mutableListOf<Pair<String?, String>>()
         fun add(name: String?, heading: String?, body: String) {
-            chapters += name to ((heading?.let { "<h2>${Xhtml.escape(it)}</h2>\n" } ?: "") + body)
+            chapters += name to (TextImporter.heading(heading) + body)
         }
         fun walk(section: XmlElement, inherited: String?) {
             val own = section.child("title")?.allText.nonEmpty()
@@ -221,15 +227,8 @@ object Fb2Importer {
         }
         if (chapters.isEmpty()) throw NovelException.NoChapters()
 
-        val list = chapters.mapIndexed { index, (chapterTitle, body) ->
-            val name = "%04d.xhtml".format(Locale.ROOT, index + 1)
-            File(folder, "chapters/$name").writeText(Xhtml.document(chapterTitle, body, language))
-            Novel.Chapter(title = chapterTitle, path = "chapters/$name")
-        }
         val cover = info?.child("coverpage")?.child("image")?.let(::href)?.let { File(folder, "chapters/$it") }
-        val novel = Novel(title = title, author = author, summary = summary, language = language, chapters = list)
-        novel.save(folder)
-        ImportedNovel(novel, cover)
+        ImportedNovel(TextImporter.write(chapters, title, author, summary, language, folder) { _, body -> body }, cover)
     }
 }
 
