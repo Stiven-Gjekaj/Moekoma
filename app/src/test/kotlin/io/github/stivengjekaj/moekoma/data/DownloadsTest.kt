@@ -5,14 +5,20 @@ import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
 import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -104,5 +110,24 @@ class DownloadsTest : ModelTest() {
         val before = workers()
         container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 1)))
         assertEquals(before + 1, workers())
+    }
+
+    @Test fun theProgressOfAChapterComesInOrder() {
+        val page = ByteArray(64).also { byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A).copyInto(it) }
+        val source = object : FakeSource("c") {
+            override suspend fun image(image: RemoteImage): Response = Response.Builder().request(Request.Builder().url("http://127.0.0.1:9/p").build())
+                .protocol(Protocol.HTTP_1_1).code(200).message("OK").body(page.toResponseBody()).build().also { withContext(Dispatchers.IO) { Thread.sleep(20) } }
+        }
+        val made = install(source)
+        source.onContent = { ChapterContent.Pages((1..8).map { RemoteImage(made.id, "p$it", "p$it") }) }
+        val book = addSeries(made, 1)
+        container.downloads.downloadChapters(book)
+        val told = Collections.synchronizedList(mutableListOf<Int>())
+        // The notification takes a longer time for the first pages.
+        main { container.downloads.run { _, done, _ -> withContext(Dispatchers.IO) { Thread.sleep(maxOf(0L, 200L - done * 40)) }; told += done } }
+        pause(300)
+        assertEquals(setOf(0), container.downloads.downloaded(book))
+        assertEquals(told.sorted(), told)
+        assertEquals(true, told.size > 1)
     }
 }

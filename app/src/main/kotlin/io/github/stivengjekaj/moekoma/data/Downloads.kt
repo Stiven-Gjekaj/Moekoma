@@ -30,6 +30,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -126,6 +128,13 @@ class Downloads(private val context: Context, private val model: AppModel, priva
     /** Runs the queue until it is empty. The worker calls it, and one run goes at a time. */
     suspend fun run(progress: suspend (String, Int, Int) -> Unit) = running.withLock {
         coroutineScope {
+            // One coroutine tells the progress, so that an old number does not come after a new one.
+            val reports = launch {
+                stateFlow.map { it.queue.active?.book to it.progress }.distinctUntilChanged().collect { (id, pages) ->
+                    val book = id?.let { model.library.value.book(it) }
+                    if (book != null && pages != null && pages.second > 0) progress(book.title, pages.first, pages.second)
+                }
+            }
             while (true) {
                 change { it.copy(queue = it.queue.start(), progress = 0 to 0) }
                 val job = state.value.queue.active
@@ -139,7 +148,6 @@ class Downloads(private val context: Context, private val model: AppModel, priva
                 val work = launch {
                     if (book != null) fault = download(book, job.chapter) { done, total ->
                         stateFlow.update { it.copy(progress = done to total) }
-                        launch { progress(book.title, done, total) }
                     }
                 }
                 current = work
@@ -159,6 +167,7 @@ class Downloads(private val context: Context, private val model: AppModel, priva
                     )
                 }
             }
+            reports.cancel()
         }
     }
 
