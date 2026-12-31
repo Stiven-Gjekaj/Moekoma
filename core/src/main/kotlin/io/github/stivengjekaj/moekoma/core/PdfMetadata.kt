@@ -31,12 +31,21 @@ object PdfMetadata {
                 '<' -> if (i + 1 < text.length && text[i + 1] != '<') hex(text, i) else null
                 else -> null
             }
-            if (value != null) found = value
+            // A bookmark of the outline also has a /Title, and its object has /Parent. An Info
+            // dictionary has no /Parent, so a /Title in such an object is not the title of the book.
+            if (value != null && !hasParent(text, at)) found = value
         }
         return found?.trim()?.ifEmpty { null }
     }
 
     /** A string such as (Night \(1\) Notes), with its escapes and its nested parentheses. */
+    /** True when the object that holds the key at [at] also has the key /Parent. */
+    private fun hasParent(text: String, at: Int): Boolean {
+        val start = text.lastIndexOf("endobj", at).let { if (it < 0) 0 else it }
+        val end = text.indexOf("endobj", at).let { if (it < 0) text.length else it }
+        return text.substring(start, end).contains("/Parent")
+    }
+
     private fun literal(text: String, open: Int): String? {
         val bytes = java.io.ByteArrayOutputStream()
         var depth = 0
