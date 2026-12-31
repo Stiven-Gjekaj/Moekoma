@@ -5,6 +5,7 @@ import io.github.stivengjekaj.moekoma.core.ComicFiles
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 import me.zhanghai.android.libarchive.ArchiveException
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
@@ -64,7 +65,7 @@ class ArchiveFiles(private val open: () -> ParcelFileDescriptor) : ComicFiles {
             try {
                 Archive.readData(archive, buffer)
             } catch (e: ArchiveException) {
-                throw java.io.IOException(e.message ?: "The archive cannot be read.", e)
+                throw IOException(e.message ?: "The archive cannot be read.", e)
             }
             val count = buffer.position() - off
             if (count <= 0) {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -12,6 +13,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
@@ -48,11 +50,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.net.URI
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -190,7 +195,7 @@ class AndroidAidokuPlatform(private val context: Context) : AidokuPlatform {
         }
 
         private fun color(color: AidokuColor) =
-            android.graphics.Color.argb((color.alpha * 255).toInt().coerceIn(0, 255), color.red.toInt(), color.green.toInt(), color.blue.toInt())
+            Color.argb((color.alpha * 255).toInt().coerceIn(0, 255), color.red.toInt(), color.green.toInt(), color.blue.toInt())
 
         override fun fill(path: List<AidokuPathOp>, color: AidokuColor) {
             canvas.drawPath(path(path), Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color(color); style = Paint.Style.FILL })
@@ -225,7 +230,7 @@ class AndroidAidokuPlatform(private val context: Context) : AidokuPlatform {
     override fun decode(bytes: ByteArray): AidokuBitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let(::AndroidBitmap)
     override fun font(name: String): Any = Typeface.create(name, Typeface.NORMAL)
     /** The weight is 0 for thin to 8 for black. Android before 9 has only normal and bold. */
-    override fun systemFont(weight: Int): Any = if (android.os.Build.VERSION.SDK_INT >= 28) {
+    override fun systemFont(weight: Int): Any = if (Build.VERSION.SDK_INT >= 28) {
         Typeface.create(Typeface.DEFAULT, (weight + 1) * 100, false)
     } else {
         Typeface.create(Typeface.DEFAULT, if (weight >= 5) Typeface.BOLD else Typeface.NORMAL)
@@ -249,8 +254,8 @@ private class AndroidAidokuWebView(context: Context) : AidokuWebView {
     private lateinit var view: WebView
     @Volatile private var loaded = CountDownLatch(0)
     @Volatile private var lastUrl: String? = null
-    private val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val waiting = java.util.concurrent.ConcurrentHashMap<String, CountDownLatch>()
+    private val answers = ConcurrentHashMap<String, String>()
+    private val waiting = ConcurrentHashMap<String, CountDownLatch>()
 
     /** The answers of async scripts. A null value comes as an empty key in [answers]. */
     inner class Bridge {
@@ -321,7 +326,7 @@ private class AndroidAidokuWebView(context: Context) : AidokuWebView {
         onMain {
             view.evaluateJavascript(script) { result ->
                 // The web view gives the result as JSON, such as a string in quotes.
-                text = runCatching { JSONTokener(result).nextValue() }.getOrNull()?.takeIf { it != org.json.JSONObject.NULL }?.toString()
+                text = runCatching { JSONTokener(result).nextValue() }.getOrNull()?.takeIf { it != JSONObject.NULL }?.toString()
                 done.countDown()
             }
         }
@@ -345,7 +350,7 @@ private class AndroidAidokuWebView(context: Context) : AidokuWebView {
 
     override fun cookies(): List<AidokuCookie> {
         val url = lastUrl ?: return emptyList()
-        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return emptyList()
+        val host = runCatching { URI(url).host }.getOrNull() ?: return emptyList()
         val header = CookieManager.getInstance().getCookie(url) ?: return emptyList()
         return header.split(';').mapNotNull { part ->
             val name = part.substringBefore('=').trim().ifEmpty { return@mapNotNull null }

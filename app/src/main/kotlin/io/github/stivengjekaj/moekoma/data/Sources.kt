@@ -1,9 +1,11 @@
 package io.github.stivengjekaj.moekoma.data
 
+import android.app.Application
 import android.content.Context
 import io.github.stivengjekaj.moekoma.core.ChapterGroups
 import io.github.stivengjekaj.moekoma.core.AidokuIndex
 import io.github.stivengjekaj.moekoma.core.AidokuSource
+import io.github.stivengjekaj.moekoma.core.Backup
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookFormat
 import io.github.stivengjekaj.moekoma.core.BookOrigin
@@ -13,6 +15,7 @@ import io.github.stivengjekaj.moekoma.core.LnReaderPlugin
 import io.github.stivengjekaj.moekoma.core.MihonBackup
 import io.github.stivengjekaj.moekoma.core.MihonRepo
 import io.github.stivengjekaj.moekoma.core.BookCategory
+import io.github.stivengjekaj.moekoma.core.KotatsuPlugin
 import io.github.stivengjekaj.moekoma.core.SourceList
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.Xhtml
@@ -56,6 +59,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.net.URI
 import java.util.UUID
 import org.jsoup.Jsoup
 
@@ -83,7 +87,7 @@ class Sources(
 
     init {
         // The Kotatsu parsers use the network helper of the Mihon extensions, so Injekt is ready before each kind.
-        MihonHost.setUpInjekt(context.applicationContext as android.app.Application)
+        MihonHost.setUpInjekt(context.applicationContext as Application)
     }
 
     private companion object {
@@ -327,7 +331,7 @@ class Sources(
         SourceKind.Kotatsu -> {
             val jar = kotatsu.jar(link.url) { url -> model.fetch(url, null) }
             // The list has no name, so it takes the name of the owner of the repository, such as "Gekkoushi".
-            if (link.name == null) model.learn(link.id, null, java.net.URI(link.url).path.split('/').firstOrNull { it.isNotEmpty() })
+            if (link.name == null) model.learn(link.id, null, URI(link.url).path.split('/').firstOrNull { it.isNotEmpty() })
             kotatsu.sources(jar)
         }
         else -> emptyList()
@@ -341,7 +345,7 @@ class Sources(
             // Only the URL of the line gets its password. The index can point to another host.
             val request = Request.Builder().url(url).apply { model.headers(url, link).forEach { (k, v) -> header(k, v) } }.build()
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw java.io.IOException("The server answered ${response.code}.")
+                if (!response.isSuccessful) throw IOException("The server answered ${response.code}.")
                 response.body.bytes()
             }
         }
@@ -356,7 +360,7 @@ class Sources(
      * the names of the sources that did not install, such as with no network. A source of a kind that Moekoma cannot
      * run, or the source of a server, stays as it is.
      */
-    suspend fun restore(backup: io.github.stivengjekaj.moekoma.core.Backup): Pair<io.github.stivengjekaj.moekoma.core.Backup.Plan, List<String>> {
+    suspend fun restore(backup: Backup): Pair<Backup.Plan, List<String>> {
         val plan = model.restore(backup)
         val failed = mutableListOf<String>()
         for (source in plan.library.installed) {
@@ -506,7 +510,7 @@ class Sources(
                 val key = synchronized(keys) { keys[link.id] } ?: store(link).signingKey
                 mihon.install(info, key, model.headers(info.code, link), replacing)
             }
-            SourceKind.Kotatsu -> kotatsu.sources(io.github.stivengjekaj.moekoma.core.KotatsuPlugin.Jar(info.code, info.version))
+            SourceKind.Kotatsu -> kotatsu.sources(KotatsuPlugin.Jar(info.code, info.version))
             in CODE_KINDS -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
             // The server runs the source, so the app keeps no code for it.
             SourceKind.Suwayomi -> {}

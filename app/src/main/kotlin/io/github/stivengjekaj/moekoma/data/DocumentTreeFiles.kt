@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import io.github.stivengjekaj.moekoma.core.ComicFiles
+import java.io.IOException
 import java.io.InputStream
 
 /** A document or a folder in a folder of the Storage Access Framework. */
@@ -43,7 +44,7 @@ class DocumentTreeFiles(
                 walk(id, "$path/", body)
             } else {
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-                body(path) { resolver.openInputStream(uri) ?: throw java.io.IOException("$name cannot be opened.") }
+                body(path) { resolver.openInputStream(uri) ?: throw IOException("$name cannot be opened.") }
             }
         }
     }

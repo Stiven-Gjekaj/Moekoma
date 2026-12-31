@@ -2,6 +2,10 @@ package io.github.stivengjekaj.moekoma.ui
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
@@ -261,7 +265,7 @@ class ChapterWebView(context: Context) : WebView(context) {
 
 /** Reads the sentences of a chapter aloud, one at a time, with the text to speech of Android. The reader shows the sentence that it reads. */
 class Speaker(context: Context) {
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val main = Handler(Looper.getMainLooper())
     private var ready = false
     /** True when the device has no engine that starts. */
     private var failed = false
@@ -275,14 +279,14 @@ class Speaker(context: Context) {
     var onSentence: (Int) -> Unit = {}
     var onEnd: () -> Unit = {}
 
-    private val tts = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
+    private val tts = TextToSpeech(context.applicationContext) { status ->
         main.post {
-            ready = status == android.speech.tts.TextToSpeech.SUCCESS
+            ready = status == TextToSpeech.SUCCESS
             failed = !ready
             waiting?.let { waiting = null; if (ready) start(it) else speaking = false }
         }
     }.apply {
-        setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+        setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) {
                 main.post { if (speaking) { index = id.toInt(); onSentence(index) } }
             }
@@ -307,7 +311,7 @@ class Speaker(context: Context) {
         // The engine starts after a moment. The first sentences wait for it.
         if (!ready) { waiting = list; return }
         list.forEachIndexed { i, sentence ->
-            tts.speak(sentence, if (i == 0) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null, i.toString())
+            tts.speak(sentence, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, i.toString())
         }
     }
 

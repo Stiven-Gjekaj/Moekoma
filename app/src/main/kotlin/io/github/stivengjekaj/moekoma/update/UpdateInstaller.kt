@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.provider.Settings
 import androidx.core.net.toUri
+import io.github.stivengjekaj.moekoma.MoekomaApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +143,7 @@ class UpdateInstaller(private val context: Context, http: OkHttpClient, private 
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        val installer = (context.applicationContext as? io.github.stivengjekaj.moekoma.MoekomaApp)?.container?.installer
+        val installer = (context.applicationContext as? MoekomaApp)?.container?.installer
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")

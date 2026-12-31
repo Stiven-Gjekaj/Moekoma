@@ -12,22 +12,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -35,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import io.github.stivengjekaj.moekoma.R
 import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import java.io.File
@@ -115,7 +125,7 @@ fun AccentGlow(modifier: Modifier = Modifier) {
     if (palette.isEInk) return
     Box(
         modifier.background(
-            androidx.compose.ui.graphics.Brush.radialGradient(
+            Brush.radialGradient(
                 listOf(palette.accent.copy(alpha = 0.28f), palette.accent.copy(alpha = 0f)),
             ),
         ),
@@ -130,12 +140,12 @@ fun AccentGlow(modifier: Modifier = Modifier) {
 fun CoverFan(covers: List<Any>) {
     val palette = LocalPalette.current
     val lift = if (palette.isEInk) 0f else {
-        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "fan")
+        val transition = rememberInfiniteTransition(label = "fan")
         val value by transition.animateFloat(
             0f, 1f,
-            androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.tween(3200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                androidx.compose.animation.core.RepeatMode.Reverse,
+            infiniteRepeatable(
+                tween(3200, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
             ),
             label = "lift",
         )
@@ -157,8 +167,8 @@ fun CoverFan(covers: List<Any>) {
                 )
             }
         } else {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(io.github.stivengjekaj.moekoma.R.drawable.mark), contentDescription = null,
+            Image(
+                painterResource(R.drawable.mark), contentDescription = null,
                 modifier = Modifier
                     .size(120.dp)
                     .then(if (palette.isEInk) Modifier else Modifier.shadow(18.dp, RoundedCornerShape(27.dp), ambientColor = palette.accent.copy(alpha = 0.3f), spotColor = palette.accent.copy(alpha = 0.3f)))
@@ -174,7 +184,7 @@ fun EmptyArt(title: String, text: String, covers: List<Any> = emptyList(), actio
     val palette = LocalPalette.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
     ) {
         CoverFan(covers)

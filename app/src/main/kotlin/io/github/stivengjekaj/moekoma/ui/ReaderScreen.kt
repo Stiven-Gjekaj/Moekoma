@@ -117,6 +117,7 @@ import io.github.stivengjekaj.moekoma.data.PageFit
 import io.github.stivengjekaj.moekoma.data.PageLayout
 import io.github.stivengjekaj.moekoma.data.TapZones
 import io.github.stivengjekaj.moekoma.data.CropBorders
+import io.github.stivengjekaj.moekoma.data.RemoteImage
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
@@ -501,7 +502,7 @@ private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, ope
 /** What shows in the place of a page that is not there yet. A page of the device loads at once, so it shows nothing. */
 @Composable
 private fun RemoteState(file: Any, failed: Boolean, modifier: Modifier, onRetry: () -> Unit) {
-    if (file !is RemotePage && file !is io.github.stivengjekaj.moekoma.data.RemoteImage) return
+    if (file !is RemotePage && file !is RemoteImage) return
     if (failed) {
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("The page did not load", style = MaterialTheme.typography.titleMedium)
@@ -615,7 +616,7 @@ private fun pageRequest(file: Any, strip: Boolean = false, crop: Boolean = false
 /** The reader gets the volume keys and the page keys while it is open. */
 @Composable
 private fun VolumeHandler(onKey: (forward: Boolean) -> Unit) {
-    val current by androidx.compose.runtime.rememberUpdatedState(onKey)
+    val current by rememberUpdatedState(onKey)
     DisposableEffect(Unit) {
         val handler: (Boolean) -> Unit = { current(it) }
         VolumeKeys.handler = handler

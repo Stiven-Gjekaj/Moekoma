@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.data
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,6 +10,8 @@ import io.github.stivengjekaj.moekoma.core.BookExport
 import io.github.stivengjekaj.moekoma.core.FolderScan
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.github.stivengjekaj.moekoma.core.Backup
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.BookOrigin
@@ -52,6 +55,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import me.zhanghai.android.libarchive.ArchiveException
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /** The number of the file that the app imports now, and the number of all files. */
@@ -224,7 +228,7 @@ class AppModel(
                     val directory = File(context.cacheDir, "shared").apply { deleteRecursively() }
                     BookExport.file(book.format, book.title, folder(book), directory, book.author, book.summary, book.mode)
                 }
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 fault.value = "The book was not shared: ${e.message}"
                 return@launch
             }
@@ -232,12 +236,12 @@ class AppModel(
                 fault.value = "This book has no file to share."
                 return@launch
             }
-            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
-            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                .setType(android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "application/octet-stream")
-                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(android.content.Intent.createChooser(send, book.title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType(MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, book.title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -327,8 +331,8 @@ class AppModel(
             val resolver = context.contentResolver
             val source = object : ImportSource {
                 override val fileName = name
-                override fun files() = ArchiveFiles { resolver.openFileDescriptor(uri, "r") ?: throw java.io.IOException("$name cannot be opened.") }
-                override fun bytes() = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw java.io.IOException("$name cannot be opened.")
+                override fun files() = ArchiveFiles { resolver.openFileDescriptor(uri, "r") ?: throw IOException("$name cannot be opened.") }
+                override fun bytes() = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("$name cannot be opened.")
             }
             try {
                 importBook(source)
@@ -400,7 +404,7 @@ class AppModel(
             for ((id, password) in passwords) secrets.setPassword(id, password)
         } catch (e: Exception) {
             for ((id, password) in before) runCatching { secrets.setPassword(id, password) }
-            throw java.io.IOException("The source list was not saved, because the device did not keep a password. Try again.", e)
+            throw IOException("The source list was not saved, because the device did not keep a password. Try again.", e)
         }
         for (link in old) if (link.id !in kept) secrets.setPassword(link.id, null)
         change { library -> library.copy(sources = lines.map { it.link }, installed = library.installed.filter { it.list in kept }) }
@@ -440,7 +444,7 @@ class AppModel(
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val check = BrowserCheck.isChallenge(response.code, response.headers.associate { (k, v) -> k to v }, response.peekBody(16_384).bytes())
-                throw java.io.IOException(
+                throw IOException(
                     if (check) "${request.url.host} asks for a browser check. Open it from the banner and pass the check once."
                     else "The server answered ${response.code}.",
                 )
@@ -499,7 +503,7 @@ class AppModel(
     private fun describe(error: Throwable): String = when (error) {
         is ImportException -> error.message ?: "The file cannot be imported."
         // A read of an archive gives the fault of libarchive as the cause.
-        is ArchiveException, is java.io.IOException ->
+        is ArchiveException, is IOException ->
             if (error is ArchiveException || error.cause is ArchiveException) "The archive is damaged or locked with a password."
             else "The file cannot be read or saved: ${error.message}"
         else -> error.message ?: error.javaClass.simpleName

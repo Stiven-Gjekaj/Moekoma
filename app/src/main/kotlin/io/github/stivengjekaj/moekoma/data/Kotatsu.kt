@@ -25,6 +25,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONTokener
+import org.jsoup.Jsoup
 import tsuki.MangaLoaderContext
 import tsuki.MangaParser
 import tsuki.bitmap.Rect
@@ -42,9 +43,11 @@ import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import android.graphics.Bitmap as AndroidBitmap
+import android.graphics.Canvas
 import tsuki.bitmap.Bitmap as ParserBitmap
 
 /**
@@ -66,7 +69,7 @@ class KotatsuHost(private val context: Context, private val http: OkHttpClient) 
 
         fun make(source: MangaSource): MangaParser = try {
             factory.invoke(null, source, parserContext) as MangaParser
-        } catch (e: java.lang.reflect.InvocationTargetException) {
+        } catch (e: InvocationTargetException) {
             // The fault of the parser is the cause. The reflection only wraps it.
             throw IOException("${source.title} did not start: ${e.cause?.let { it.message ?: it.javaClass.name }}", e.cause)
         }
@@ -229,7 +232,7 @@ class KotatsuHost(private val context: Context, private val http: OkHttpClient) 
 
 /** A bitmap of Android for a parser that mixes the parts of an image. */
 private class PageBitmap(val bitmap: AndroidBitmap) : ParserBitmap {
-    private val canvas by lazy { android.graphics.Canvas(bitmap) }
+    private val canvas by lazy { Canvas(bitmap) }
     override val width: Int get() = bitmap.width
     override val height: Int get() = bitmap.height
 
@@ -296,7 +299,7 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
         OnlineDetails(
             series = OnlineSeries(series.id, manga.title.ifEmpty { series.title }, manga.largeCoverUrl ?: manga.coverUrl ?: series.cover),
             author = manga.authors.joinToString(", ").ifEmpty { null },
-            summary = manga.description?.let { org.jsoup.Jsoup.parse(it).wholeText().trim() }?.ifEmpty { null },
+            summary = manga.description?.let { Jsoup.parse(it).wholeText().trim() }?.ifEmpty { null },
             status = when (manga.state) {
                 MangaState.ONGOING -> "Ongoing"
                 MangaState.FINISHED -> "Completed"

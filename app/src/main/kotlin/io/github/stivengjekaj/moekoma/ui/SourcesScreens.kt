@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +94,7 @@ import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.ui.theme.Corner
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -267,7 +271,7 @@ fun EditSourcesScreen(container: AppContainer, onBack: () -> Unit) {
                         val list = container.sources.save(draft)
                         draft = SourceList.format(list)
                         saved = "Saved ${list.size} source" + if (list.size == 1) "." else "s."
-                    } catch (e: java.io.IOException) {
+                    } catch (e: IOException) {
                         saved = null
                         container.model.fault.value = e.message
                     }
@@ -384,7 +388,7 @@ fun OpdsFeedScreen(
                         singleLine = true,
                         placeholder = { Text("Search the catalog") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
+                        keyboardActions = KeyboardActions(onSearch = { search() }),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
@@ -524,11 +528,11 @@ fun PublicationScreen(container: AppContainer, source: SourceLink, book: OpdsPub
 fun InstalledSourcesScreen(container: AppContainer, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val library by container.model.library.collectAsState()
-    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("") }
     val shown = library.installed.filter { filter.isBlank() || it.info.name.contains(filter, true) || it.info.language.contains(filter, true) }
         .sortedBy { it.info.name.lowercase() }
     SubScreen("Installed sources", onBack) {
-        androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 OutlinedTextField(
                     value = filter, onValueChange = { filter = it }, singleLine = true,

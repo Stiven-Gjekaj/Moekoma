@@ -51,6 +51,7 @@ import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.data.DiscoverFeed
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 /** The titles to find: a banner of popular titles, and rows of the popular and the latest titles of the sources. */
@@ -142,7 +143,7 @@ private fun DiscoverHero(items: List<DiscoverFeed.Featured>, open: (DiscoverFeed
         Modifier.fillMaxWidth().height(430.dp).pointerInput(items.size) {
             var moved = 0f
             detectHorizontalDragGestures(onDragStart = { moved = 0f }, onDragEnd = {
-                if (items.size > 1 && kotlin.math.abs(moved) > 60) index = (index + if (moved < 0) 1 else items.size - 1) % items.size
+                if (items.size > 1 && abs(moved) > 60) index = (index + if (moved < 0) 1 else items.size - 1) % items.size
             }) { _, amount -> moved += amount }
         },
     ) {

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** A folder of the device that the app watches. */
@@ -77,7 +78,7 @@ class Folders(private val context: Context, private val model: AppModel, root: F
         file.parentFile?.mkdirs()
         val temporary = File(file.parentFile, file.name + ".new")
         temporary.writeText(json.encodeToString(FolderState.serializer(), state.value))
-        if (!temporary.renameTo(file)) throw java.io.IOException("The list of the folders was not written.")
+        if (!temporary.renameTo(file)) throw IOException("The list of the folders was not written.")
     }
 
     /** Adds a folder that the user chose, with the permission to read it after a restart, and scans it. */
