@@ -70,4 +70,11 @@ class ChapterDownloadTest {
         assertFalse(ChapterDownload.isImage("<!DOCTYPE html>".toByteArray()))
         assertFalse(ChapterDownload.isImage(ByteArray(0)))
     }
+
+    @Test fun aChapterWithNoPagesIsAFaultAndNotADownload() {
+        val book = book()
+        val fault = assertThrows(IOException::class.java) { runBlocking { ChapterDownload.download(0, chapter, book, { error("no page") }) } }
+        assertEquals("The chapter has no pages.", fault.message)
+        assertFalse(ChapterDownload.isDownloaded(chapter, book))
+    }
 }
