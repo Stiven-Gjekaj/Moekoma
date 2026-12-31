@@ -96,5 +96,7 @@ class MihonBackupTest {
 
     @Test fun refusesAFileThatIsNotABackup() {
         assertThrows(MihonBackup.NotABackupException::class.java) { MihonBackup.parse("hello".toByteArray()) }
+        val cut = backup().let { it.copyOf(it.size / 2) }
+        assertThrows(MihonBackup.NotABackupException::class.java) { MihonBackup.parse(cut) }
     }
 }

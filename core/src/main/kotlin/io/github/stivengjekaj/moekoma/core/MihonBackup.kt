@@ -95,8 +95,10 @@ object MihonBackup {
     class NotABackupException : Exception("The file is not a backup of Mihon.")
 
     fun parse(bytes: ByteArray): Content {
-        val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
-        val file = runCatching { ProtoBuf.decodeFromByteArray(File.serializer(), data) }.getOrElse { throw NotABackupException() }
+        val file = runCatching {
+            val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
+            ProtoBuf.decodeFromByteArray(File.serializer(), data)
+        }.getOrElse { throw NotABackupException() }
         if (file.manga.isEmpty() && file.categories.isEmpty() && file.sources.isEmpty()) throw NotABackupException()
         val names = file.sources.associate { it.sourceId to it.name }
         val categories = file.categories.associate { it.order to it.name }
