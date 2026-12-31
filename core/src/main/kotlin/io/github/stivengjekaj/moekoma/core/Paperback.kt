@@ -1,6 +1,5 @@
 package io.github.stivengjekaj.moekoma.core
 
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -11,14 +10,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Entities
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -45,7 +43,7 @@ object PaperbackIndex {
         val sources = (json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject)["sources"]?.jsonArray.orEmpty()
         return sources.mapNotNull { item ->
             val source = item as? JsonObject ?: return@mapNotNull null
-            fun text(name: String) = (source[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            fun text(name: String) = source[name].text()
             val id = text("id") ?: return@mapNotNull null
             // The capabilities are a list of flags, or one integer with the flags.
             val mask = when (val value = source["capabilities"]) {
@@ -104,11 +102,7 @@ class PaperbackState(private val file: File?, secrets: SourceSecrets? = null) {
     }
 
     private fun write() {
-        val target = file ?: return
-        target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
-        part.writeText(Json.encodeToString(Stored.serializer(), stored))
-        part.renameTo(target)
+        file?.replaceText(Json.encodeToString(Stored.serializer(), stored))
     }
 }
 
@@ -155,7 +149,7 @@ class PaperbackExtension private constructor(
     @Volatile private var coverHeaders: Map<String, String>? = null
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
+        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
         /**
          * Starts the extension. [webView] runs `Application.executeInWebView`: it takes the JSON of the page and gives the
@@ -195,7 +189,7 @@ class PaperbackExtension private constructor(
                 val data = runCatching { Base64.getDecoder().decode(clean) }.getOrNull() ?: return@defineBinding null
                 // A text comes back as a string, and other bytes as an ArrayBuffer, as the Paperback app does.
                 val decoder = Charsets.UTF_8.newDecoder()
-                runCatching { decoder.decode(java.nio.ByteBuffer.wrap(data)).toString() }.getOrNull() ?: data
+                runCatching { decoder.decode(ByteBuffer.wrap(data)).toString() }.getOrNull() ?: data
             }
             runtime.defineBinding("pb_digest") { args ->
                 val bytes = PaperbackCrypto.digest(args[0] as String, args[1] as? ByteArray ?: ByteArray(0))
@@ -280,18 +274,17 @@ class PaperbackExtension private constructor(
         val list = runCatching { json.parseToJsonElement(runtime.invoke("__paperback.filters")) as JsonArray }.getOrNull() ?: return emptyList()
         return list.mapNotNull { element ->
             val filter = element as? JsonObject ?: return@mapNotNull null
-            fun text(value: JsonElement?) = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-            val id = text(filter["id"]) ?: return@mapNotNull null
-            val type = text(filter["type"]) ?: return@mapNotNull null
-            val title = text(filter["title"]) ?: id
-            val choices = (filter["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-                .map { SourceOption.Choice(text(it["label"]).orEmpty(), text(it["value"]).orEmpty()) }
+            val id = filter["id"].text() ?: return@mapNotNull null
+            val type = filter["type"].text() ?: return@mapNotNull null
+            val title = filter["title"].text() ?: id
+            val choices = filter["options"].objects()
+                .map { SourceOption.Choice(it["label"].text().orEmpty(), it["value"].text().orEmpty()) }
             when (type) {
-                "input" -> SourceOption(id, title, SourceOption.Kind.Text(text(filter["placeholder"])), OptionValue.Text(text(filter["value"]).orEmpty()), type)
+                "input" -> SourceOption(id, title, SourceOption.Kind.Text(filter["placeholder"].text()), OptionValue.Text(filter["value"].text().orEmpty()), type)
                 "dropdown" -> if (choices.isEmpty()) null
-                    else SourceOption(id, title, SourceOption.Kind.Select(choices), OptionValue.Select(text(filter["value"]) ?: choices[0].value), type)
+                    else SourceOption(id, title, SourceOption.Kind.Select(choices), OptionValue.Select(filter["value"].text() ?: choices[0].value), type)
                 "multiselect" -> if (choices.isEmpty()) null else {
-                    val marks = (filter["value"] as? JsonObject).orEmpty().mapValues { text(it.value) }
+                    val marks = (filter["value"] as? JsonObject).orEmpty().mapValues { it.value.text() }
                     SourceOption(
                         id, title, SourceOption.Kind.Multi(choices, (filter["allowExclusion"] as? JsonPrimitive)?.booleanOrNull ?: false),
                         OptionValue.Multi(marks.filterValues { it == "included" }.keys.sorted(), marks.filterValues { it == "excluded" }.keys.sorted()), type,
@@ -305,27 +298,21 @@ class PaperbackExtension private constructor(
     suspend fun browse(page: Int, query: String, filters: Map<String, OptionValue>): OnlinePage {
         if (filters.isEmpty()) return if (query.isEmpty()) popular(page) else search(query, page)
         val values = JsonObject(filters.mapValues { (_, value) ->
-            when (value) {
-                is OptionValue.Text -> JsonPrimitive(value.text)
-                is OptionValue.Select -> JsonPrimitive(value.choice)
-                is OptionValue.Multi -> JsonObject(value.included.associateWith { JsonPrimitive("included") } + value.excluded.associateWith { JsonPrimitive("excluded") })
-                is OptionValue.Toggle -> JsonPrimitive(value.on)
-                is OptionValue.Sort -> JsonPrimitive(value.index)
-                is OptionValue.Range -> JsonObject(mapOf("from" to (value.from?.let(::JsonPrimitive) ?: JsonNull), "to" to (value.to?.let(::JsonPrimitive) ?: JsonNull)))
-            }
+            value.toJson { multi -> JsonObject(multi.included.associateWith { JsonPrimitive("included") } + multi.excluded.associateWith { JsonPrimitive("excluded") }) }
         })
         return page("__paperback.browse", listOf(query, values.toString(), page))
     }
 
     // The settings form
 
-    private fun <T> form(serializer: KSerializer<T>, text: String): T = json.decodeFromString(serializer, text)
+    /** The form that a function of paperback.js gives, or null when it gives none. */
+    private fun decodeForm(text: String): SourceForm? = if (text == "null") null else json.decodeFromString(SourceForm.serializer(), text)
 
     suspend fun hasSettingsForm(): Boolean = runCatching { runtime.invoke(Boolean.serializer(), "__paperback.hasForm") }.getOrDefault(false)
 
-    suspend fun settingsForm(): SourceForm? = PaperbackForms.decode(runtime.invoke("__paperback.settingsForm"))
+    suspend fun settingsForm(): SourceForm? = decodeForm(runtime.invoke("__paperback.settingsForm"))
 
-    suspend fun form(id: String): SourceForm = PaperbackForms.decode(runtime.invoke("__paperback.form", listOf(id))) ?: throw SourceFormException.noForm()
+    suspend fun form(id: String): SourceForm = decodeForm(runtime.invoke("__paperback.form", listOf(id))) ?: throw SourceFormException.noForm()
 
     suspend fun formAction(form: String, row: String, input: FormInput): SourceForm {
         val value: JsonElement = when (input) {
@@ -336,7 +323,7 @@ class PaperbackExtension private constructor(
             is FormInput.Callback -> JsonObject(mapOf("callback" to JsonPrimitive(input.url)))
             is FormInput.Login, is FormInput.Web, FormInput.Logout -> throw SourceFormException.unknownRow()
         }
-        return PaperbackForms.decode(runtime.invoke("__paperback.formAction", listOf(form, row, value.toString()))) ?: throw SourceFormException.noForm()
+        return decodeForm(runtime.invoke("__paperback.formAction", listOf(form, row, value.toString()))) ?: throw SourceFormException.noForm()
     }
 
     suspend fun submitForm(id: String) {
@@ -396,45 +383,6 @@ class PaperbackExtension private constructor(
 
 /** A title with no spaces and no invisible marks at its ends, such as the zero-width joiner of some MangaDex titles. */
 internal fun cleanTitle(text: String): String = text.trim { it.isWhitespace() || it in "\u200B\u200C\u200D\u200E\u200F\uFEFF" }
-
-/** The forms of paperback.js are the JSON of SourceForm. */
-internal object PaperbackForms {
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-
-    @Serializable
-    private class Login(
-        val method: String, val url: String? = null, val callbackScheme: String? = null, val useEmail: Boolean? = null, val signedIn: Boolean = false,
-        val username: String? = null, val clearsCookies: Boolean? = null, val storageKeys: List<String>? = null,
-    )
-
-    @Serializable
-    private class Row(
-        val id: String, val type: String, val title: String = "", val subtitle: String? = null, val value: String? = null, val mark: String? = null,
-        val selectable: Boolean? = null, val on: Boolean? = null, val form: String? = null, val secure: Boolean? = null, val confirm: String? = null,
-        val destructive: Boolean? = null, val number: Double? = null, val minimum: Double? = null, val maximum: Double? = null, val step: Double? = null,
-        val url: String? = null, val login: Login? = null,
-    )
-
-    @Serializable
-    private class Section(val id: String, val header: String? = null, val footer: String? = null, val rows: List<Row> = emptyList())
-
-    @Serializable
-    private class Form(val id: String, val submit: Boolean = false, val sections: List<Section> = emptyList())
-
-    fun decode(text: String): SourceForm? {
-        if (text == "null") return null
-        val form = json.decodeFromString(Form.serializer(), text)
-        return SourceForm(form.id, form.submit, form.sections.map { section ->
-            SourceForm.Section(section.id, section.header, section.footer, section.rows.map { row ->
-                SourceForm.Row(
-                    row.id, row.type, row.title, row.subtitle, row.value, row.mark, row.selectable, row.on, row.form, row.secure, row.confirm,
-                    row.destructive, row.number, row.minimum, row.maximum, row.step, row.url,
-                    row.login?.let { SourceForm.Login(it.method, it.url, it.callbackScheme, it.useEmail, it.signedIn, it.username, it.clearsCookies, it.storageKeys) },
-                )
-            })
-        })
-    }
-}
 
 /**
  * The native functions of paperback.js, from the bindings of Kotlin. A typed array goes as an Int8Array, which

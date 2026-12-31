@@ -3,6 +3,7 @@ package io.github.stivengjekaj.moekoma.core
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 /** The place of the secret values of one source, as one text. The app gives an entry of its key store. As in Asabunko. */
@@ -74,4 +75,12 @@ internal class SecretValues(private val secrets: SourceSecrets?, old: Map<String
     private companion object {
         val serializer = MapSerializer(String.serializer(), String.serializer())
     }
+}
+
+/** Writes the settings of a source. A write that stops half way does not break the settings that the file has. */
+internal fun File.replaceText(text: String) {
+    parentFile?.mkdirs()
+    val part = File("$path.part")
+    part.writeText(text)
+    part.renameTo(this)
 }

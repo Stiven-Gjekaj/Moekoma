@@ -9,11 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import java.net.URI
-import java.net.URLDecoder
-import java.net.URLEncoder
 import java.util.UUID
 
 /** The kinds of source that a line of the source list can be. The names are the names of Asabunko. */
@@ -86,7 +82,7 @@ enum class SourceKind(val label: String) {
             val first = (json as? JsonArray)?.firstOrNull() as? JsonObject
             if (first != null) {
                 if ("pkg" in first && "apk" in first) return Mihon
-                val url = (first["url"] as? JsonPrimitive)?.contentOrNull
+                val url = first["url"].content()
                 if ("site" in first || url?.endsWith(".js") == true) return LnReader
                 if ("file" in first || "downloadURL" in first) return Aidoku
             }
@@ -169,8 +165,8 @@ object SourceList {
             // A password can hold a character that a URI does not take, so the app cuts it out of the text first.
             val authority = full.substringAfter("://").takeWhile { it !in "/?#" }
             val info = authority.takeIf { '@' in it }?.substringBeforeLast('@')
-            val username = info?.substringBefore(':')?.let(::decode)
-            val password = info?.takeIf { ':' in it }?.substringAfter(':')?.let(::decode)
+            val username = info?.substringBefore(':')?.let(::percentDecode)
+            val password = info?.takeIf { ':' in it }?.substringAfter(':')?.let(::percentDecode)
             val rest = full.substringAfter("://")
             val url = full.substringBefore("://").lowercase() + "://" + if (info == null) rest else rest.removePrefix("$info@")
             val uri = runCatching { URI(url) }.getOrNull() ?: continue
@@ -191,11 +187,6 @@ object SourceList {
     fun format(links: List<SourceLink>): String = links.joinToString("\n") { link ->
         val user = link.username ?: return@joinToString link.url
         val scheme = link.url.substringBefore("://")
-        "$scheme://${encode(user)}@${link.url.substringAfter("://")}"
+        "$scheme://${percentEncode(user)}@${link.url.substringAfter("://")}"
     }
-
-    private fun decode(text: String) = runCatching { URLDecoder.decode(text.replace("+", "%2B"), "UTF-8") }.getOrDefault(text)
-
-    /** Each character that a user name in a URL cannot hold. A space becomes %20 and not +, because decode keeps a + as a +. */
-    private fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 }

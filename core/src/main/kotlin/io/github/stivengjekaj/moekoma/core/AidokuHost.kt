@@ -89,11 +89,8 @@ class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>, s
     /** Writes the changed values, and the secret values that the device refused. */
     private fun save() {
         val target = file ?: return
-        target.parentFile?.mkdirs()
         val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), secret.left + changed.mapValues { encode(it.value) })
-        val part = File(target.path + ".part")
-        part.writeText(text)
-        part.renameTo(target)
+        target.replaceText(text)
     }
 
     /** Adds the initial value of a setting that the package does not give one for. */
@@ -186,6 +183,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         /** The time limit that the source gave, in milliseconds. With none, the network of the app has its own limit. */
         var timeout: Long? = null
         var response: HttpResponse? = null
+
+        /** The request for the network, or null when it has no URL. */
+        fun toHttp(): HttpRequest? = url?.let { HttpRequest(it, method, headers.toMap(), body) }
     }
 
     /** An image of the canvas module. An image from the network keeps its bytes, because a source can decrypt them. */
@@ -235,7 +235,6 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
             val type = module.typeSection().getType((import as FunctionImport).typeIndex())
             val stub = type.returns().map { returned ->
                 when (returned) {
-                    ValType.I64 -> -1L
                     ValType.F32 -> java.lang.Float.floatToRawIntBits(-1f).toLong()
                     ValType.F64 -> java.lang.Double.doubleToRawLongBits(-1.0)
                     else -> -1L
@@ -330,10 +329,19 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     fun string(pointer: Int, count: Int): String = String(read(pointer, count), Charsets.UTF_8)
 
+    /** The text whose pointer and length are two arguments of an import, the pointer at [at]. */
+    internal fun string(a: LongArray, at: Int): String = string(a[at].toInt(), a[at + 1].toInt())
+
     fun write(data: ByteArray, pointer: Int): Boolean {
         if (pointer < 0 || pointer.toLong() + data.size > byteCount()) return false
         memory!!.write(pointer, data)
         return true
+    }
+
+    /** Writes the start of the data for an import. The pointer and the count are its second and its third argument. */
+    private fun copy(data: ByteArray, a: LongArray): Boolean {
+        val count = a[2].toInt()
+        return count in 0..data.size && write(data.copyOf(count), a[1].toInt())
     }
 
     fun int32(pointer: Int): Int {
@@ -430,9 +438,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
     private suspend fun send(request: Request): Int {
         // A request that fails does not keep the answer of an older send.
         request.response = null
-        val url = request.url ?: return -4
+        val http = request.toHttp() ?: return -4
         val response = withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {
-            runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
+            runCatching { fetcher(http) }.getOrNull()
         } ?: return -10
         request.response = response
         return 0
@@ -444,7 +452,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         val i32 = ValType.I32
         // env
         define("env", "abort", emptyList(), emptyList()) { printed += "abort"; null }
-        define("env", "print", listOf(i32, i32), emptyList()) { a -> printed += string(a[0].toInt(), a[1].toInt()); null }
+        define("env", "print", listOf(i32, i32), emptyList()) { a -> printed += string(a, 0); null }
         define("env", "sleep", listOf(i32), emptyList()) { a -> waiting { delay(a[0].toInt().coerceIn(0, 10) * 1000L) }; null }
         define("env", "send_partial_result", listOf(i32), emptyList()) { null }
 
@@ -453,8 +461,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         define("std", "buffer_len", listOf(i32), listOf(i32)) { a -> result((item(a[0].toInt()) as? ByteArray)?.size ?: -1) }
         define("std", "read_buffer", listOf(i32, i32, i32), listOf(i32)) { a ->
             val data = item(a[0].toInt()) as? ByteArray ?: return@define result(-1)
-            val count = a[2].toInt()
-            if (count < 0 || count > data.size || !write(data.copyOf(count), a[1].toInt())) result(-3) else result(0)
+            result(if (copy(data, a)) 0 else -3)
         }
         define("std", "current_date", emptyList(), listOf(ValType.F64)) {
             longArrayOf(java.lang.Double.doubleToRawLongBits((System.currentTimeMillis() / 1000).toDouble()))
@@ -463,10 +470,10 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
             longArrayOf(-(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000).toLong())
         }
         define("std", "parse_date", List(8) { i32 }, listOf(ValType.F64)) { a ->
-            val text = string(a[0].toInt(), a[1].toInt())
-            val format = string(a[2].toInt(), a[3].toInt())
-            val locale = if (a[5].toInt() > 0) string(a[4].toInt(), a[5].toInt()) else ""
-            val zone = if (a[7].toInt() > 0) string(a[6].toInt(), a[7].toInt()) else "UTC"
+            val text = string(a, 0)
+            val format = string(a, 2)
+            val locale = if (a[5].toInt() > 0) string(a, 4) else ""
+            val zone = if (a[7].toInt() > 0) string(a, 6) else "UTC"
             val seconds = runCatching {
                 val formatter = SimpleDateFormat(format, if (locale.isEmpty()) Locale.US else Locale.forLanguageTag(locale.replace('_', '-')))
                 formatter.timeZone = if (zone == "current") TimeZone.getDefault() else TimeZone.getTimeZone(zone)
@@ -477,11 +484,11 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
         // defaults
         define("defaults", "get", listOf(i32, i32), listOf(i32)) { a ->
-            val value = defaults[string(a[0].toInt(), a[1].toInt())] ?: return@define result(-2)
+            val value = defaults[string(a, 0)] ?: return@define result(-2)
             result(add(value))
         }
         define("defaults", "set", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-            val key = string(a[0].toInt(), a[1].toInt())
+            val key = string(a, 0)
             defaults[key] = if (a[2].toInt() == 6) null else encodedBuffer(a[3].toInt())
             result(0)
         }
@@ -502,14 +509,14 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         }
         define("net", "set_url", listOf(i32, i32, i32), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
-            val text = string(a[1].toInt(), a[2].toInt())
-            if (!text.startsWith("http://") && !text.startsWith("https://")) return@define result(-4)
+            val text = string(a, 1)
+            if (!isWebUrl(text)) return@define result(-4)
             request.url = text.replace(" ", "%20")
             result(0)
         }
         define("net", "set_header", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
-            request.headers[string(a[1].toInt(), a[2].toInt())] = string(a[3].toInt(), a[4].toInt())
+            request.headers[string(a, 1)] = string(a, 3)
             result(0)
         }
         define("net", "set_body", listOf(i32, i32, i32), listOf(i32)) { a ->
@@ -535,14 +542,13 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         define("net", "data_len", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.body?.size ?: -8) }
         define("net", "read_data", listOf(i32, i32, i32), listOf(i32)) { a ->
             val response = response(a[0]) ?: return@define result(-8)
-            val count = a[2].toInt()
-            if (count < 0 || count > response.body.size || !write(response.body.copyOf(count), a[1].toInt())) result(-11) else result(0)
+            result(if (copy(response.body, a)) 0 else -11)
         }
         define("net", "get_status_code", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.status ?: -8) }
         define("net", "get_url", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.let { addString(it.url) } ?: -8) }
         define("net", "get_header", listOf(i32, i32, i32), listOf(i32)) { a ->
             val response = response(a[0]) ?: return@define result(-8)
-            val name = string(a[1].toInt(), a[2].toInt()).lowercase()
+            val name = string(a, 1).lowercase()
             val values = response.headers.filter { it.key.lowercase() == name }.values
             if (values.isEmpty()) result(-7) else result(addString(values.joinToString(", ")))
         }

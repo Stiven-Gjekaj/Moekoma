@@ -1,5 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
+import java.io.ByteArrayOutputStream
+
 /**
  * Reads the title and the author of a PDF from its Info dictionary. The renderer of Android does not
  * give them. A PDF that keeps its Info dictionary in a compressed object stream gives nothing, and the
@@ -39,7 +41,7 @@ object PdfMetadata {
             // dictionary has no /Parent, so a /Title in such an object is not the title of the book.
             if (value != null && !hasParent(text, at)) found = value
         }
-        return found?.trim()?.ifEmpty { null }
+        return found.nonEmpty()
     }
 
     /** True when the object that holds the key at [at] also has the key /Parent. */
@@ -51,7 +53,7 @@ object PdfMetadata {
 
     /** A string such as (Night \(1\) Notes), with its escapes and its nested parentheses. */
     private fun literal(text: String, open: Int): String? {
-        val bytes = java.io.ByteArrayOutputStream()
+        val bytes = ByteArrayOutputStream()
         var depth = 0
         var i = open
         while (i < text.length) {
@@ -106,8 +108,8 @@ object PdfMetadata {
 
     /** A text string of a PDF is UTF-16 with a byte order mark, UTF-8 with its mark, or PDFDocEncoding. */
     private fun decode(bytes: ByteArray): String = when {
-        bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-        bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        bytes.has(0xFE, 0xFF) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        bytes.has(0xEF, 0xBB, 0xBF) -> String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
         else -> String(bytes, Charsets.ISO_8859_1).map { if (it in '\u0080'..'\u00A0') SIGNS[it.code - 0x80] else it }.joinToString("")
     }
 }

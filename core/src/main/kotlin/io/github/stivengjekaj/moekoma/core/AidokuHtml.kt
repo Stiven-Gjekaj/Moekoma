@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
 import com.dylibso.chicory.wasm.types.ValType
+import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.result
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Comment
 import org.jsoup.nodes.DataNode
@@ -11,6 +12,7 @@ import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.select.Elements
 import java.io.ByteArrayInputStream
+import java.nio.charset.Charset
 
 /**
  * The html module of aidoku-rs, with jsoup, which the sources expect. As in Asabunko, which uses SwiftSoup.
@@ -21,7 +23,7 @@ internal object AidokuHtml {
     fun parse(response: HttpResponse): Document {
         val charset = response.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
             ?.let { CHARSET.find(it)?.groupValues?.get(1) }
-            ?.takeIf { runCatching { java.nio.charset.Charset.forName(it) }.isSuccess }
+            ?.takeIf { runCatching { Charset.forName(it) }.isSuccess }
         return Jsoup.parse(ByteArrayInputStream(response.body), charset, response.url)
     }
 
@@ -45,26 +47,22 @@ private fun AidokuHost.text(value: String?): Int = if (value == null) -5 else ad
 
 internal fun AidokuHost.installHtml(define: Define) {
     val i32 = ValType.I32
-    fun result(value: Int) = longArrayOf(value.toLong())
     fun one(name: String, body: (Int) -> Int) = define("html", name, listOf(i32), listOf(i32)) { a -> result(body(a[0].toInt())) }
     fun withString(name: String, body: (Int, String) -> Int) =
-        define("html", name, listOf(i32, i32, i32), listOf(i32)) { a -> result(body(a[0].toInt(), string(a[1].toInt(), a[2].toInt()))) }
+        define("html", name, listOf(i32, i32, i32), listOf(i32)) { a -> result(body(a[0].toInt(), string(a, 1))) }
     fun change(name: String, body: (Element, String) -> Unit) = withString(name) { rid, value ->
         val element = element(rid) ?: return@withString -6
         if (runCatching { body(element, value) }.isSuccess) 0 else -6
     }
+    fun parse(name: String, body: (String, String) -> Document) = define("html", name, listOf(i32, i32, i32, i32), listOf(i32)) { a ->
+        result(runCatching { body(string(a, 0), string(a, 2)) }.getOrNull()?.let(::add) ?: -3)
+    }
 
-    define("html", "parse", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-        val document = runCatching { Jsoup.parse(string(a[0].toInt(), a[1].toInt()), string(a[2].toInt(), a[3].toInt())) }.getOrNull()
-        result(if (document == null) -3 else add(document))
-    }
-    define("html", "parse_fragment", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-        val document = runCatching { Jsoup.parseBodyFragment(string(a[0].toInt(), a[1].toInt()), string(a[2].toInt(), a[3].toInt())) }.getOrNull()
-        result(if (document == null) -3 else add(document))
-    }
-    define("html", "escape", listOf(i32, i32), listOf(i32)) { a -> result(addString(Entities.escape(string(a[0].toInt(), a[1].toInt())))) }
+    parse("parse") { html, base -> Jsoup.parse(html, base) }
+    parse("parse_fragment") { html, base -> Jsoup.parseBodyFragment(html, base) }
+    define("html", "escape", listOf(i32, i32), listOf(i32)) { a -> result(addString(Entities.escape(string(a, 0)))) }
     define("html", "unescape", listOf(i32, i32), listOf(i32)) { a ->
-        val raw = string(a[0].toInt(), a[1].toInt())
+        val raw = string(a, 0)
         result(addString(runCatching { Entities.unescape(raw) }.getOrDefault(raw)))
     }
 
@@ -157,7 +155,7 @@ internal fun AidokuHost.installHtml(define: Define) {
     change("remove_attr") { element, value -> element.removeAttr(value) }
     define("html", "set_attr", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
         val element = element(a[0].toInt()) ?: return@define result(-6)
-        val done = runCatching { element.attr(string(a[1].toInt(), a[2].toInt()), string(a[3].toInt(), a[4].toInt())) }.isSuccess
+        val done = runCatching { element.attr(string(a, 1), string(a, 3)) }.isSuccess
         result(if (done) 0 else -6)
     }
     one("remove") { rid ->

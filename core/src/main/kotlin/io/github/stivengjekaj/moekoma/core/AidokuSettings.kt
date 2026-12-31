@@ -9,8 +9,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import java.net.URI
-import java.net.URLDecoder
-import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -360,12 +358,11 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
         val asked = loginAddress(item)?.let(::query).orEmpty()
         for (name in listOf("redirect_uri", "client_id")) asked[name]?.let { parameters[name] = it }
         // The characters that RFC 3986 does not reserve, such as "~" of a code verifier, stay as they are.
-        val body = parameters.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8").replace("+", "%20").replace("%7E", "~")}" }
+        val body = parameters.entries.joinToString("&") { "${it.key}=${percentEncode(it.value).replace("%7E", "~")}" }
         return HttpRequest(token, "POST", mapOf("Content-Type" to "application/x-www-form-urlencoded"), body.toByteArray())
     }
 
-    private fun query(url: String): Map<String, String> = runCatching { URI(url).rawQuery }.getOrNull().orEmpty().split('&')
-        .filter { '=' in it }.associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+    private fun query(url: String): Map<String, String> = queryParameters(runCatching { URI(url).rawQuery }.getOrNull())
 
     // The actions
 
@@ -431,35 +428,32 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
                 write("$key.username") { string(input.username) }
                 write("$key.password") { string(input.password) }
                 write(key) { string("logged_in") }
-                if (host != null && "handle_basic_login" in host.exports) {
-                    val accepted = runCatching { PostcardReader(host.call("handle_basic_login", text(key), text(input.username), text(input.password))).bool() }.getOrDefault(false)
-                    if (!accepted) {
-                        signOut(item)
-                        throw SourceFormException.refused()
-                    }
-                }
+                askSource(item, host, "handle_basic_login", text(key), text(input.username), text(input.password))
             }
             type == "login" && input is FormInput.Web -> {
                 val names = input.cookies.keys.sorted()
-                write("$key.keys") { list(names) { string(it) } }
-                write("$key.values") { list(names.map { input.cookies[it].orEmpty() }) { string(it) } }
+                val keys = PostcardWriter.write { list(names) { string(it) } }
+                val values = PostcardWriter.write { list(names.map { input.cookies[it].orEmpty() }) { string(it) } }
+                defaults["$key.keys"] = keys
+                defaults["$key.values"] = values
                 for ((name, value) in input.storage) write("$key.ls.$name") { string(value) }
                 write(key) { string("logged_in") }
-                if (host != null && "handle_web_login" in host.exports) {
-                    val keys = PostcardWriter.write { list(names) { string(it) } }
-                    val values = PostcardWriter.write { list(names.map { input.cookies[it].orEmpty() }) { string(it) } }
-                    val accepted = runCatching { PostcardReader(host.call("handle_web_login", text(key), keys, values)).bool() }.getOrDefault(false)
-                    if (!accepted) {
-                        signOut(item)
-                        throw SourceFormException.refused()
-                    }
-                }
+                askSource(item, host, "handle_web_login", text(key), keys, values)
             }
             type == "login" && input is FormInput.Callback -> write(key) { string(token ?: input.url) }
             type == "login" && input is FormInput.Logout -> signOut(item)
             else -> throw SourceFormException.unknownRow()
         }
         notify(item, host)
+    }
+
+    /** Gives a sign-in to the source, when the source has the export for it. A sign-in that the source refuses does not stay. */
+    private fun askSource(item: Item, host: AidokuHost?, export: String, vararg arguments: ByteArray) {
+        if (host == null || export !in host.exports) return
+        val accepted = runCatching { PostcardReader(host.call(export, *arguments)).bool() }.getOrDefault(false)
+        if (accepted) return
+        signOut(item)
+        throw SourceFormException.refused()
     }
 
     private fun signOut(item: Item) {

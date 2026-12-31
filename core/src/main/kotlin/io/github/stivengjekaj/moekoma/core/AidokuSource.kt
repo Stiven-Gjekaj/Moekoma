@@ -3,11 +3,9 @@ package io.github.stivengjekaj.moekoma.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.longOrNull
@@ -74,8 +72,6 @@ class AidokuPackage(file: File) {
     }
 
     private val info get() = manifest["info"] as? JsonObject
-    private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-    private fun JsonElement?.strings(): List<String> = (this as? JsonArray)?.mapNotNull { it.text() }.orEmpty()
 
     val languages: List<String> get() = info?.get("languages").strings()
     val multiLanguage: Boolean get() = (manifest["config"] as? JsonObject)?.get("languageSelectType").text() == "multi"
@@ -94,9 +90,8 @@ class AidokuPackage(file: File) {
         val values = HashMap<String, ByteArray>()
         values["languages"] = PostcardWriter.write { list(if (multiLanguage) languages else languages.take(1)) { string(it) } }
         baseUrl?.let { url -> values["url"] = PostcardWriter.write { string(url) } }
-        val groups = settings?.let { runCatching { Json.parseToJsonElement(String(it)) as? JsonArray }.getOrNull() }.orEmpty()
         fun visit(setting: JsonObject) {
-            (setting["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach(::visit)
+            setting["items"].objects().forEach(::visit)
             val key = setting["key"].text() ?: return
             val value = setting["default"] ?: return
             val type = setting["type"].text()
@@ -109,7 +104,7 @@ class AidokuPackage(file: File) {
                 value is JsonArray -> values[key] = PostcardWriter.write { list(value.strings()) { string(it) } }
             }
         }
-        groups.mapNotNull { it as? JsonObject }.forEach(::visit)
+        AidokuOptions.items(settings).forEach(::visit)
         return values
     }
 }
@@ -304,14 +299,15 @@ class AidokuSource private constructor(
     /** A cover or a page with the referer of the site, which many sites ask for. */
     fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to it.trimEnd('/') + "/") }.orEmpty())
 
+    /** The context of a page as an argument of an export, or -1 when the page has none. */
+    private fun argument(context: Map<String, String>?): Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
+
     /** The request of an image of the source, with `get_image_request` when the source has it. The caller is on the thread of the source. */
     private fun AidokuHost.imageRequest(url: String, context: Map<String, String>?): HttpRequest? {
         val urlBytes = PostcardWriter.write { string(url) }
-        val contextArgument: Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
-        val rid = PostcardReader(call("get_image_request", urlBytes, contextArgument)).signed().toInt()
+        val rid = PostcardReader(call("get_image_request", urlBytes, argument(context))).signed().toInt()
         try {
-            val request = item(rid) as? AidokuHost.Request ?: return null
-            return HttpRequest(request.url ?: return null, request.method, request.headers.toMap(), request.body)
+            return (item(rid) as? AidokuHost.Request)?.toHttp()
         } finally {
             destroy(rid)
         }
@@ -387,8 +383,7 @@ class AidokuSource private constructor(
                     Aidoku.writeMap(request.headers, this)
                     signed(rid)
                 }
-                val context: Any = page.context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
-                val drawn = runCatching { PostcardReader(call("process_page_image", answer, context)).signed().toInt() }.getOrNull() ?: return@run response
+                val drawn = runCatching { PostcardReader(call("process_page_image", answer, argument(page.context))).signed().toInt() }.getOrNull() ?: return@run response
                 try {
                     val png = (item(drawn) as? AidokuHost.Picture)?.fileData
                     if (png == null || platform?.decode(png) == null) response else HttpResponse(200, request.url, mapOf("content-type" to "image/png"), png)

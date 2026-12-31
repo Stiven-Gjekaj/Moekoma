@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -52,8 +51,6 @@ class LnReaderPlugin private constructor(
         /** The names of the text filters that hold the words of a search, such as the filter "search" of WTR-LAB. */
         val searchFilters = setOf("search", "keyword", "keywords", "query")
 
-        private val json = Json { ignoreUnknownKeys = true }
-
         /** The elements that show something with no text. */
         private val media = Regex("<(img|image|svg|video|audio|iframe)\\b", RegexOption.IGNORE_CASE)
 
@@ -84,8 +81,6 @@ class LnReaderPlugin private constructor(
             if (values.isEmpty()) return
             runtime.invoke("(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }", listOf(JsonObject(values).toString()))
         }
-
-        private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull?.takeIf { this !is JsonNull }
     }
 
     val canShowLatest: Boolean get() = true
@@ -93,16 +88,16 @@ class LnReaderPlugin private constructor(
     /** A cover can be a path of the site. */
     private fun cover(text: String?): String? {
         if (text.isNullOrEmpty()) return null
-        if (text.startsWith("http://") || text.startsWith("https://")) return LnReaderIndex.lenient(text)
+        if (isWebUrl(text)) return LnReaderIndex.lenient(text)
         if (text.startsWith("//")) return "https:$text"
         val base = site ?: return null
         return runCatching { URI(base).resolve(LnReaderIndex.lenient(text)).toString() }.getOrNull()
     }
 
     private fun page(answer: String): OnlinePage {
-        val items = (json.parseToJsonElement(answer) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { item ->
-            val path = item["path"].text() ?: return@mapNotNull null
-            OnlineSeries(path, item["name"].text() ?: path, cover(item["cover"].text()))
+        val items = Json.parseToJsonElement(answer).objects().mapNotNull { item ->
+            val path = item["path"].content() ?: return@mapNotNull null
+            OnlineSeries(path, item["name"].content() ?: path, cover(item["cover"].content()))
         }
         // A plugin gives an empty page at the end of its list.
         return OnlinePage(items, items.isNotEmpty())
@@ -112,28 +107,26 @@ class LnReaderPlugin private constructor(
     suspend fun latest(page: Int) = page(runtime.invoke("(page) => plugin.popularNovels(page, { showLatestNovels: true, filters: __filters() })", listOf(page)))
     suspend fun search(query: String, page: Int) = page(runtime.invoke("(q, page) => plugin.searchNovels(q, page)", listOf(query, page)))
 
-    private fun chapters(list: JsonElement?): List<JsonObject> = (list as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-
     suspend fun details(series: OnlineSeries): OnlineDetails {
-        val novel = json.parseToJsonElement(runtime.invoke("(path) => plugin.parseNovel(path)", listOf(series.id))).jsonObject
-        var chapters = chapters(novel["chapters"])
+        val novel = Json.parseToJsonElement(runtime.invoke("(path) => plugin.parseNovel(path)", listOf(series.id))).jsonObject
+        var chapters = novel["chapters"].objects()
         // A paged plugin gives the chapters of one page at a time.
         val total = (novel["totalPages"] as? JsonPrimitive)?.doubleOrNull?.toInt()
         if (paged && total != null && (total > 1 || chapters.isEmpty())) {
             chapters = (1..maxOf(total, 1)).flatMap { number ->
-                chapters(json.parseToJsonElement(runtime.invoke("(path, page) => plugin.parsePage(path, page)", listOf(series.id, number.toString()))).jsonObject["chapters"])
+                Json.parseToJsonElement(runtime.invoke("(path, page) => plugin.parsePage(path, page)", listOf(series.id, number.toString()))).jsonObject["chapters"].objects()
             }
         }
-        val genres = novel["genres"].text().orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val genres = novel["genres"].content().orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         return OnlineDetails(
-            series = OnlineSeries(series.id, novel["name"].text() ?: series.title, cover(novel["cover"].text()) ?: series.cover),
-            author = novel["author"].text()?.ifBlank { null }, summary = novel["summary"].text()?.trim()?.ifEmpty { null },
-            status = novel["status"].text()?.ifBlank { null }, genres = genres,
+            series = OnlineSeries(series.id, novel["name"].content() ?: series.title, cover(novel["cover"].content()) ?: series.cover),
+            author = novel["author"].content()?.ifBlank { null }, summary = novel["summary"].content().nonEmpty(),
+            status = novel["status"].content()?.ifBlank { null }, genres = genres,
             chapters = chapters.mapIndexedNotNull { index, chapter ->
-                val path = chapter["path"].text() ?: return@mapIndexedNotNull null
+                val path = chapter["path"].content() ?: return@mapIndexedNotNull null
                 OnlineChapter(
-                    id = path, title = chapter["name"].text()?.ifBlank { null } ?: "Chapter ${index + 1}",
-                    number = (chapter["chapterNumber"] as? JsonPrimitive)?.doubleOrNull, date = chapter["releaseTime"].text(),
+                    id = path, title = chapter["name"].content()?.ifBlank { null } ?: "Chapter ${index + 1}",
+                    number = (chapter["chapterNumber"] as? JsonPrimitive)?.doubleOrNull, date = chapter["releaseTime"].content(),
                 )
             },
             isNovel = true,
@@ -154,25 +147,25 @@ class LnReaderPlugin private constructor(
     // Filters and settings
 
     private suspend fun specs(function: String): List<JsonObject> =
-        runCatching { json.parseToJsonElement(runtime.invoke(function)).jsonArray.mapNotNull { it as? JsonObject } }.getOrDefault(emptyList())
+        runCatching { Json.parseToJsonElement(runtime.invoke(function)).objects() }.getOrDefault(emptyList())
 
-    private fun choices(spec: JsonObject) = (spec["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map {
-        SourceOption.Choice(it["label"].text().orEmpty(), it["value"].text().orEmpty())
+    private fun choices(spec: JsonObject) = spec["options"].objects().map {
+        SourceOption.Choice(it["label"].content().orEmpty(), it["value"].content().orEmpty())
     }
 
-    private fun strings(value: JsonElement?) = (value as? JsonArray).orEmpty().mapNotNull { it.text() }
+    private fun strings(value: JsonElement?) = (value as? JsonArray).orEmpty().mapNotNull { it.content() }
 
     suspend fun filterOptions(): List<SourceOption> = specs("__filterSpec").mapNotNull { spec ->
-        val key = spec["key"].text() ?: return@mapNotNull null
-        val type = spec["type"].text() ?: return@mapNotNull null
-        val title = spec["label"].text() ?: key
+        val key = spec["key"].content() ?: return@mapNotNull null
+        val type = spec["type"].content() ?: return@mapNotNull null
+        val title = spec["label"].content() ?: key
         val value = spec["value"]
         val choices = choices(spec)
         when (type) {
-            "Text" -> SourceOption(key, title, SourceOption.Kind.Text(null), OptionValue.Text(value.text().orEmpty()), type)
+            "Text" -> SourceOption(key, title, SourceOption.Kind.Text(null), OptionValue.Text(value.content().orEmpty()), type)
             "Switch" -> SourceOption(key, title, SourceOption.Kind.Toggle, OptionValue.Toggle((value as? JsonPrimitive)?.booleanOrNull ?: false), type)
             "Picker" -> if (choices.isEmpty()) null
-                else SourceOption(key, title, SourceOption.Kind.Select(choices), OptionValue.Select(value.text() ?: choices[0].value), type)
+                else SourceOption(key, title, SourceOption.Kind.Select(choices), OptionValue.Select(value.content() ?: choices[0].value), type)
             "Checkbox" -> SourceOption(key, title, SourceOption.Kind.Multi(choices, false), OptionValue.Multi(strings(value)), type)
             "XCheckbox" -> {
                 val both = value as? JsonObject
@@ -183,17 +176,9 @@ class LnReaderPlugin private constructor(
     }
 
     /** The value of an option in the form that a plugin reads. */
-    private fun javaScript(value: OptionValue, raw: String): JsonElement = when (value) {
-        is OptionValue.Text -> JsonPrimitive(value.text)
-        is OptionValue.Toggle -> JsonPrimitive(value.on)
-        is OptionValue.Select -> JsonPrimitive(value.choice)
-        is OptionValue.Multi -> if (raw == "XCheckbox") {
-            JsonObject(mapOf("include" to JsonArray(value.included.map(::JsonPrimitive)), "exclude" to JsonArray(value.excluded.map(::JsonPrimitive))))
-        } else {
-            JsonArray(value.included.map(::JsonPrimitive))
-        }
-        is OptionValue.Sort -> JsonPrimitive(value.index)
-        is OptionValue.Range -> JsonObject(mapOf("from" to (value.from?.let(::JsonPrimitive) ?: JsonNull), "to" to (value.to?.let(::JsonPrimitive) ?: JsonNull)))
+    private fun javaScript(value: OptionValue, raw: String): JsonElement = value.toJson { multi ->
+        val included = JsonArray(multi.included.map(::JsonPrimitive))
+        if (raw == "XCheckbox") JsonObject(mapOf("include" to included, "exclude" to JsonArray(multi.excluded.map(::JsonPrimitive)))) else included
     }
 
     /**
@@ -212,9 +197,9 @@ class LnReaderPlugin private constructor(
     }
 
     suspend fun settingOptions(): List<SourceOption> = specs("__settingSpec").mapNotNull { spec ->
-        val key = spec["key"].text() ?: return@mapNotNull null
-        val type = spec["type"].text() ?: "Text"
-        val title = spec["label"].text() ?: key
+        val key = spec["key"].content() ?: return@mapNotNull null
+        val type = spec["type"].content() ?: "Text"
+        val title = spec["label"].content() ?: key
         val choices = choices(spec)
         when {
             type == "Switch" -> SourceOption(key, title, SourceOption.Kind.Toggle, OptionValue.Toggle(false), type)
@@ -225,12 +210,12 @@ class LnReaderPlugin private constructor(
     }
 
     suspend fun settingValues(): Map<String, OptionValue> = specs("__settingSpec").mapNotNull { spec ->
-        val key = spec["key"].text() ?: return@mapNotNull null
+        val key = spec["key"].content() ?: return@mapNotNull null
         val value = spec["value"]
         key to when {
             value is JsonArray -> OptionValue.Multi(strings(value))
             value is JsonPrimitive && value.booleanOrNull != null && !value.isString -> OptionValue.Toggle(value.booleanOrNull!!)
-            value is JsonPrimitive && value !is JsonNull -> if (spec["type"].text() == "Select") OptionValue.Select(value.content) else OptionValue.Text(value.content)
+            value is JsonPrimitive && value !is JsonNull -> if (spec["type"].content() == "Select") OptionValue.Select(value.content) else OptionValue.Text(value.content)
             else -> return@mapNotNull null
         }
     }.toMap()
@@ -278,11 +263,6 @@ private class LnReaderSettings(private val file: File?, secrets: SourceSecrets?)
     }
 
     private fun save() {
-        val target = file ?: return
-        target.parentFile?.mkdirs()
-        // A write that stops half way does not break the settings that the file has.
-        val part = File(target.path + ".part")
-        part.writeText(JsonObject(texts.left.mapValues { JsonPrimitive(it.value) } + plain).toString())
-        part.renameTo(target)
+        file?.replaceText(JsonObject(texts.left.mapValues { JsonPrimitive(it.value) } + plain).toString())
     }
 }

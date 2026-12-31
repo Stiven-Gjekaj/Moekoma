@@ -4,11 +4,10 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
-import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
-import java.util.zip.GZIPInputStream
 
 /**
  * A backup of Mihon, a `.tachibk` file: Protocol Buffers in gzip. The field numbers are the numbers of the backup of
@@ -101,8 +100,7 @@ object MihonBackup {
     class NotABackupException : Exception("The file is not a backup of Mihon.")
 
     private fun decode(bytes: ByteArray): File = runCatching {
-        val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
-        ProtoBuf.decodeFromByteArray(File.serializer(), data)
+        ProtoBuf.decodeFromByteArray(File.serializer(), gunzip(bytes))
     }.getOrElse { throw NotABackupException() }
 
     fun parse(bytes: ByteArray): Content {
@@ -119,13 +117,13 @@ object MihonBackup {
             Entry(
                 source = manga.source.toString(), sourceName = names[manga.source] ?: manga.source.toString(), url = manga.url, title = manga.title,
                 author = listOfNotNull(manga.author, manga.artist).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { null },
-                summary = manga.description?.trim()?.ifEmpty { null }, genres = manga.genre, cover = manga.thumbnailUrl?.ifEmpty { null },
+                summary = manga.description.nonEmpty(), genres = manga.genre, cover = manga.thumbnailUrl?.ifEmpty { null },
                 chapters = chapters.map { chapter ->
                     OnlineChapter(
                         id = chapter.url, title = chapter.name.trim().ifEmpty { "Chapter" },
                         number = chapter.chapterNumber.takeIf { it >= 0f }?.toString()?.toDouble(),
                         date = chapter.dateUpload.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() },
-                        group = chapter.scanlator?.trim()?.ifEmpty { null },
+                        group = chapter.scanlator.nonEmpty(),
                     )
                 },
                 read = chapters.indices.filter { chapters[it].url in read }.toSet(),
@@ -153,9 +151,9 @@ object MihonBackup {
         }
         val book = Book(
             title = entry.title, author = entry.author, summary = entry.summary, format = BookFormat.Series, fileName = sourceName,
-            pageCount = novel.chapters.size, added = (entry.added ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+            pageCount = novel.chapters.size, added = (entry.added ?: now()).truncatedTo(ChronoUnit.SECONDS),
             // The user can start a series and finish no chapter.
-            lastRead = if (last != null || entry.lastRead != null) (entry.lastRead ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS) else null,
+            lastRead = if (last != null || entry.lastRead != null) (entry.lastRead ?: now()).truncatedTo(ChronoUnit.SECONDS) else null,
             page = page, position = if (finished) 1.0 else 0.0, finished = finished,
             origin = BookOrigin(list, entry.source, entry.url), listed = entry.favorite,
             categories = entry.categories.mapNotNull { name -> categories.firstOrNull { it.name == name }?.id },

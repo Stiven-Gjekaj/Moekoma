@@ -20,13 +20,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.Closeable
+import java.net.HttpCookie
+import java.net.URI
 import java.nio.charset.Charset
 import java.util.concurrent.ConcurrentHashMap
 
@@ -96,7 +100,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
         fun quote(text: String): String = JsonPrimitive(text).toString()
 
         private fun toJson(value: Any?): JsonElement = when (value) {
-            null -> kotlinx.serialization.json.JsonNull
+            null -> JsonNull
             is JsonElement -> value
             is String -> JsonPrimitive(value)
             is Number -> JsonPrimitive(value)
@@ -110,9 +114,9 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
         /** The cookies of the Set-Cookie headers of an answer, as host.js reads them: a name, a value, a domain, a path, and the end in milliseconds. */
         internal fun cookies(response: HttpResponse): JsonArray {
             val headers = response.setCookies.ifEmpty { listOfNotNull(response.headers["set-cookie"]) }
-            val host = runCatching { java.net.URI(response.url).host }.getOrNull().orEmpty()
+            val host = runCatching { URI(response.url).host }.getOrNull().orEmpty()
             val now = System.currentTimeMillis()
-            return JsonArray(headers.flatMap { header -> runCatching { java.net.HttpCookie.parse("set-cookie: $header") }.getOrDefault(emptyList()) }.map { cookie ->
+            return JsonArray(headers.flatMap { header -> runCatching { HttpCookie.parse("set-cookie: $header") }.getOrDefault(emptyList()) }.map { cookie ->
                 val item = linkedMapOf<String, JsonElement>(
                     "name" to JsonPrimitive(cookie.name), "value" to JsonPrimitive(cookie.value),
                     "domain" to JsonPrimitive(cookie.domain?.removePrefix(".") ?: host), "path" to JsonPrimitive(cookie.path ?: "/"),
@@ -224,7 +228,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
     }
 
     /** Calls a function and decodes its answer. */
-    suspend fun <T> invoke(serializer: kotlinx.serialization.KSerializer<T>, function: String, args: List<Any?> = emptyList()): T {
+    suspend fun <T> invoke(serializer: KSerializer<T>, function: String, args: List<Any?> = emptyList()): T {
         val text = invoke(function, args)
         return try {
             json.decodeFromString(serializer, text)

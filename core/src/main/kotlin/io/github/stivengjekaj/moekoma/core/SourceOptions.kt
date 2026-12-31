@@ -1,5 +1,9 @@
 package io.github.stivengjekaj.moekoma.core
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 /** A filter or a setting of a source, in one form for all kinds of source. As in Asabunko. */
 data class SourceOption(
     val id: String,
@@ -34,4 +38,14 @@ sealed interface OptionValue {
     data class Multi(val included: List<String>, val excluded: List<String> = emptyList()) : OptionValue
     data class Sort(val index: Int, val ascending: Boolean) : OptionValue
     data class Range(val from: Double?, val to: Double?) : OptionValue
+}
+
+/** The value for the script of a source. Each kind of source has its own form for some choices of a list. */
+internal inline fun OptionValue.toJson(multi: (OptionValue.Multi) -> JsonElement): JsonElement = when (this) {
+    is OptionValue.Text -> JsonPrimitive(text)
+    is OptionValue.Toggle -> JsonPrimitive(on)
+    is OptionValue.Select -> JsonPrimitive(choice)
+    is OptionValue.Multi -> multi(this)
+    is OptionValue.Sort -> JsonPrimitive(index)
+    is OptionValue.Range -> JsonObject(mapOf("from" to JsonPrimitive(from), "to" to JsonPrimitive(to)))
 }

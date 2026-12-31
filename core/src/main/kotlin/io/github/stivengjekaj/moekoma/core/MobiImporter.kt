@@ -86,6 +86,11 @@ object MobiImporter {
         return mobi6(db, first, fallbackTitle)
     }
 
+    private fun book(header: MobiHeader, fallbackTitle: String, parts: List<String>, images: Resources, styles: List<Pair<String, ByteArray>>) = Book(
+        header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
+        header.exth.language, parts, images.files, styles, images.cover,
+    )
+
     // MOBI 6
 
     private fun mobi6(db: PalmDb, header: MobiHeader, fallbackTitle: String): Book {
@@ -105,10 +110,7 @@ object MobiImporter {
             .filter { EpubImporter.stripTags(it).isNotEmpty() || "<img" in it }
         if (pieces.isEmpty()) throw MobiException.NoText()
         val parts = pieces.map { piece -> document(heading("<body>$piece"), piece) }
-        return Book(
-            header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
-            header.exth.language, parts, images.files, emptyList(), images.cover,
-        )
+        return book(header, fallbackTitle, parts, images, emptyList())
     }
 
     /** The parts of a PalmDOC book of plain text, or null when the text is HTML. */
@@ -162,10 +164,7 @@ object MobiImporter {
         val parts = pieces.map { inlineSvg(links(decodeText(it, header.encoding), images, styleNames), svgs) }
             .filter { html -> EpubImporter.stripTags(body(html)).isNotEmpty() || "<img" in html || "<svg" in html }
         if (parts.isEmpty()) throw MobiException.NoText()
-        return Book(
-            header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
-            header.exth.language, parts, images.files, styles, images.cover,
-        )
+        return book(header, fallbackTitle, parts, images, styles)
     }
 
     data class Skeleton(val fragments: Int, val start: Int, val length: Int)
@@ -341,15 +340,12 @@ object MobiImporter {
         return result
     }
 
-    fun imageKind(data: ByteArray): String? {
-        fun starts(vararg bytes: Int) = data.size >= bytes.size && bytes.indices.all { data[it].toInt() and 0xFF == bytes[it] }
-        return when {
-            starts(0xFF, 0xD8, 0xFF) -> "jpg"
-            starts(0x89, 0x50, 0x4E, 0x47) -> "png"
-            starts(0x47, 0x49, 0x46, 0x38) -> "gif"
-            starts(0x42, 0x4D) -> "bmp"
-            else -> null
-        }
+    fun imageKind(data: ByteArray): String? = when {
+        data.has(0xFF, 0xD8, 0xFF) -> "jpg"
+        data.has(0x89, 0x50, 0x4E, 0x47) -> "png"
+        data.has(0x47, 0x49, 0x46, 0x38) -> "gif"
+        data.has(0x42, 0x4D) -> "bmp"
+        else -> null
     }
 
     // Text helpers
