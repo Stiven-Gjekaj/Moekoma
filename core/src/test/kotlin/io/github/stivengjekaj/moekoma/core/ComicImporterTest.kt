@@ -74,4 +74,13 @@ class ComicImporterTest {
     @Test fun keepsTheNameOfAFileWithNoExtension() {
         assertEquals("README", ComicImporter.title("README"))
     }
+
+    @Test fun aFaultOfTheMemoryLeavesNoFolder() {
+        val files = ComicFiles { throw OutOfMemoryError("full") }
+        for (import in listOf<(File) -> Unit>({ ComicImporter.importComic(files, "a.cbz", it) }, { EpubImporter.importBook(files, "a.epub", it) }, { guarded(it) { files.forEach { _, _ -> } } })) {
+            val folder = File(temporaryFolder(), "book")
+            assertThrows(OutOfMemoryError::class.java) { import(folder) }
+            assertFalse(folder.exists())
+        }
+    }
 }

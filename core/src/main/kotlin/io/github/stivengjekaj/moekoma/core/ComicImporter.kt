@@ -70,7 +70,7 @@ object ComicImporter {
             staging.deleteRecursively()
             val title = info?.displayTitle ?: title(fromFileName = fileName)
             return ImportedComic(title, order.size, info)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             folder.deleteRecursively()
             throw e
         }

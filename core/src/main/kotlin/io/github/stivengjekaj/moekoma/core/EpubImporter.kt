@@ -36,7 +36,7 @@ object EpubImporter {
             val (novel, cover) = readPackage(content, ComicImporter.title(fileName))
             novel.save(folder)
             return ImportedNovel(novel, cover?.let { File(content, it) }?.takeIf { it.exists() })
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             folder.deleteRecursively()
             throw e
         }

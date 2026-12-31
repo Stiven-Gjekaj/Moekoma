@@ -149,10 +149,10 @@ object Fb2Importer {
     }
 }
 
-/** On a fault, the folder of the book does not stay. */
+/** On a fault, the folder of the book does not stay. A damaged file can also fill the memory, which is not an Exception. */
 internal inline fun <T> guarded(folder: File, body: () -> T): T = try {
     body()
-} catch (e: Exception) {
+} catch (e: Throwable) {
     folder.deleteRecursively()
     throw e
 }
