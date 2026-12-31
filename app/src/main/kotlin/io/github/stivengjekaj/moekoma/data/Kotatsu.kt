@@ -336,12 +336,7 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
         }
         // Kotatsu sends the site as the referer of an image, and many sites refuse an image with no referer.
         val request = Request.Builder().url(url).header("Referer", "https://${parser.domain}/").tag(MangaSource::class.java, parser.source).build()
-        val response = client.newCall(request).execute()
-        if (!response.isSuccessful) {
-            response.close()
-            throw IOException("The image did not load (HTTP ${response.code}).")
-        }
-        response
+        client.imageResponse(request)
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

@@ -55,12 +55,7 @@ class PaperbackSource(private val installed: InstalledSource, val extension: Pap
 
     override suspend fun image(image: RemoteImage): Response = withContext(Dispatchers.IO) {
         val request = image.item as? HttpRequest ?: (image.item as? String)?.let(extension::imageRequest) ?: throw IOException("The image is not of this source.")
-        val response = client.newCall(Request.Builder().url(request.url).headers(request.headers.toHeaders()).build()).execute()
-        if (!response.isSuccessful) {
-            response.close()
-            throw IOException("The image did not load (HTTP ${response.code}).")
-        }
-        response
+        client.imageResponse(Request.Builder().url(request.url).headers(request.headers.toHeaders()).build())
     }
 }
 

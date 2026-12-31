@@ -142,13 +142,7 @@ class AidokuOnlineSource(
             else -> {
                 val request = item as? HttpRequest ?: (item as? String)?.let(source::plainRequest) ?: throw IOException("The image is not of this source.")
                 val body = request.body?.toRequestBody()
-                val call = Request.Builder().url(request.url).headers(request.headers.toHeaders()).method(request.method, body).build()
-                val response = client.newCall(call).execute()
-                if (!response.isSuccessful) {
-                    response.close()
-                    throw IOException("The image did not load (HTTP ${response.code}).")
-                }
-                response
+                client.imageResponse(Request.Builder().url(request.url).headers(request.headers.toHeaders()).method(request.method, body).build())
             }
         }
     }

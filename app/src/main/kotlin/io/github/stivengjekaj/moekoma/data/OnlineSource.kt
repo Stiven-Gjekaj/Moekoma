@@ -29,6 +29,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import okio.FileSystem
 
@@ -38,6 +40,16 @@ sealed interface ChapterContent {
     data class Pages(val pages: List<RemoteImage>) : ChapterContent
 
     data class Html(val html: String) : ChapterContent
+}
+
+/** The answer of the server of an image. The caller closes it. */
+internal fun OkHttpClient.imageResponse(request: Request): Response {
+    val response = newCall(request).execute()
+    if (!response.isSuccessful) {
+        response.close()
+        throw IOException("The image did not load (HTTP ${response.code}).")
+    }
+    return response
 }
 
 /** A source that the app has loaded, such as a Mihon extension. */

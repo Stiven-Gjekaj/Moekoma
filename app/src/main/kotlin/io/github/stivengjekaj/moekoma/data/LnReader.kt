@@ -59,12 +59,7 @@ class LnReaderSource(private val installed: InstalledSource, val plugin: LnReade
 
     override suspend fun image(image: RemoteImage): Response = withContext(Dispatchers.IO) {
         val url = image.item as? String ?: throw IOException("The image is not of this source.")
-        val response = client.newCall(Request.Builder().url(url).headers(plugin.imageHeaders.toHeaders()).build()).execute()
-        if (!response.isSuccessful) {
-            response.close()
-            throw IOException("The image did not load (HTTP ${response.code}).")
-        }
-        response
+        client.imageResponse(Request.Builder().url(url).headers(plugin.imageHeaders.toHeaders()).build())
     }
 }
 
