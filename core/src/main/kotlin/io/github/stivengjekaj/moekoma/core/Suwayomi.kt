@@ -145,12 +145,12 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
      * The filters of the source as options. The ID of an option is the position of its filter, and "3.1" is the filter
      * 1 in the group 3. A group of checks is one choice of many values.
      */
-    suspend fun filterOptions(): List<SourceOption> {
-        val reply = runCatching {
-            server.query(Filters.serializer(), """
-                query (${'$'}id: LongString!) { source(id: ${'$'}id) { filters { $FILTER_FIELDS ... on GroupFilter { name filters { $FILTER_FIELDS } } } } }
-            """.trimIndent(), buildJsonObject { put("id", info.id) })
-        }.getOrNull() ?: return emptyList()
+    suspend fun filterOptions(): List<SourceOption> = runCatching { loadFilters() }.getOrDefault(emptyList())
+
+    private suspend fun loadFilters(): List<SourceOption> {
+        val reply = server.query(Filters.serializer(), """
+            query (${'$'}id: LongString!) { source(id: ${'$'}id) { filters { $FILTER_FIELDS ... on GroupFilter { name filters { $FILTER_FIELDS } } } } }
+        """.trimIndent(), buildJsonObject { put("id", info.id) })
         val options = mutableListOf<SourceOption>()
         reply.source.filters.forEachIndexed { index, filter ->
             if (filter.type == "GroupFilter") {
@@ -198,7 +198,7 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
 
     suspend fun browse(page: Int, query: String, filters: Map<String, OptionValue>): OnlinePage {
         if (filters.isEmpty()) return if (query.isEmpty()) popular(page) else search(query, page)
-        return list("SEARCH", page, query, changes(filters, filterOptions()))
+        return list("SEARCH", page, query, changes(filters, loadFilters()))
     }
 
     // The settings

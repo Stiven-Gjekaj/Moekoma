@@ -121,4 +121,15 @@ class SuwayomiTest {
         assertEquals(2, change["position"]!!.jsonPrimitive.content.toInt())
         assertEquals("a", change["listState"]!!.jsonPrimitive.content)
     }
+
+    private fun source(vararg answers: Pair<String, String>) = SuwayomiSource(info, SuwayomiServer("http://pc.local:4567", graphQL(mapOf(*answers))))
+
+    @Test fun givesAFaultWhenTheFiltersOfTheUserCannotGo() {
+        val source = source(
+            "fetchSourceManga" to """{"data":{"fetchSourceManga":{"hasNextPage":false,"mangas":[]}}}""",
+            "filters {" to """{"errors":[{"message":"busy"}]}""",
+        )
+        val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.browse(1, "", mapOf("0" to OptionValue.Toggle(true))) } }
+        assertEquals("The Suwayomi server answered: busy", error.message)
+    }
 }
