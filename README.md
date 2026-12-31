@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="assets/brand/logo-full.png" alt="Moekoma" width="320">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/logo-full-light.svg">
+  <img src="assets/brand/logo-full.svg" alt="Moekoma" width="320">
+</picture>
 
 ### A calm reader for manga, comics, and light novels on Android
 
