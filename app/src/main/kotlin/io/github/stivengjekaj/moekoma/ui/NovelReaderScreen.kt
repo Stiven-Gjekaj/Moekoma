@@ -81,7 +81,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.stivengjekaj.moekoma.R
-import io.github.stivengjekaj.moekoma.VolumeKeys
 import io.github.stivengjekaj.moekoma.core.BookMark
 import io.github.stivengjekaj.moekoma.core.Novel
 import io.github.stivengjekaj.moekoma.core.NovelSearch
@@ -92,7 +91,6 @@ import io.github.stivengjekaj.moekoma.data.Settings
 import io.github.stivengjekaj.moekoma.data.TextStyle
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
-import io.github.stivengjekaj.moekoma.ui.theme.Palette
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -480,11 +478,7 @@ private fun ChapterView(
         }
     }
 
-    DisposableEffect(Unit) {
-        val handler: (Boolean) -> Unit = { forward -> view?.let { screen(it, forward) } }
-        VolumeKeys.handler = handler
-        onDispose { if (VolumeKeys.handler === handler) VolumeKeys.handler = null }
-    }
+    VolumeHandler { forward -> view?.let { screen(it, forward) } }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
