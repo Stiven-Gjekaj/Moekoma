@@ -749,4 +749,7 @@ the form of a function before you write it again here. Do not guess it.
   banner".
 - `assets/brand/render.swift` makes each image and each launcher icon from
   it. The script `banner.swift` and the image `logo-asabunko.png` are gone.
+- On a light page the logo has a black word and a transparent background, with
+  no card behind it. A thin black line closes the pale edges of the mark,
+  because cream does not show on white.
 - Reason: the images had a glow that looked dirty on a light page.
