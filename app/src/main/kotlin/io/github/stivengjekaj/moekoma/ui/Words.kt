@@ -41,7 +41,12 @@ object Words {
     /** True when the screen shows English. */
     val english: Boolean get() = active == null
 
-    fun tr(text: String): String = active?.of(text) ?: text
+    /** A message can have some parts, with an empty line between them. Each part has its own translation. */
+    fun tr(text: String): String {
+        val table = active ?: return text
+        val whole = table.of(text)
+        return if (whole == text && "\n\n" in text) text.split("\n\n").joinToString("\n\n", transform = table::of) else whole
+    }
 }
 
 /** The words of [text] in the language of the screen. A text that is not in the table stays as it is. */

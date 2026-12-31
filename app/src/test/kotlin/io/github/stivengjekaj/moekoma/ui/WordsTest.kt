@@ -1,0 +1,41 @@
+package io.github.stivengjekaj.moekoma.ui
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The words of the local screens and of their faults in Japanese. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [36])
+class WordsTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Before fun japanese() { Words.use(app, "ja") }
+
+    @After fun english() { Words.use(app, "en") }
+
+    @Test
+    fun eachTextOfALocalScreenHasATranslation() {
+        val texts = listOf(
+            "1 book moved.", "3 books moved.", "Source A did not load.", "Tea did not move: No network", "Tea · 1 chapter", "Tea · 4 chapters",
+            "1 chapter", "1 chapter on the device", "12 chapters on the device", "AniList has no title with these words.",
+            "1 new book", "2 new books", "3 did not import", "Moekoma cannot open Books, Comics", "Look again",
+            "4 series came into the library.", "These series come in when their source installs: en.tea (3).",
+            "The book was not shared: No space", "The book was not downloaded: No network", "The library was not saved: No space",
+            "The file cannot be read or saved: No space", "tea.epub cannot be opened.",
+        )
+        assertEquals(emptyList<String>(), texts.filter { tr(it) == it })
+    }
+
+    /** A message can have some parts, with an empty line between them. */
+    @Test
+    fun eachPartOfAMessageHasItsTranslation() {
+        assertEquals(tr("The library has 2 books now.") + "\n\n" + tr("No new books"), tr("The library has 2 books now.\n\nNo new books"))
+    }
+}

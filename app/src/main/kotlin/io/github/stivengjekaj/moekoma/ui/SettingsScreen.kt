@@ -245,7 +245,8 @@ private fun SettingsRoot(container: AppContainer, newer: String?, open: (Setting
                             if (result.added == 0) "No new books" else "${result.added} new book${if (result.added == 1) "" else "s"}",
                             result.failed.size.takeIf { it > 0 }?.let { "$it did not import" },
                             result.missing.takeIf { it.isNotEmpty() }?.let { "Moekoma cannot open ${it.joinToString(", ")}" },
-                        ).joinToString(". ") + ". Look again"
+                            "Look again",
+                        ).joinToString(". ", transform = ::tr)
                     }
                 }
                 LinkRow(status) { if (!scanning) scope.launch { container.folders.scan() } }
