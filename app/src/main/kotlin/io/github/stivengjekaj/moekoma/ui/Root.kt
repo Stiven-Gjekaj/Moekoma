@@ -74,6 +74,7 @@ fun MoekomaRoot(container: AppContainer) {
     val context = LocalContext.current
     remember(language) { Words.use(context, language) }
     MoekomaTheme(prefs.appearance) {
+        SystemBarIcons()
         var tab by rememberSaveable { mutableStateOf(Tab.Library) }
         var reading by rememberSaveable { mutableStateOf<String?>(null) }
         var remote by remember { mutableStateOf<RemoteBook?>(null) }

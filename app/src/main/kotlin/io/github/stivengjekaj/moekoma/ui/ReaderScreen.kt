@@ -599,6 +599,20 @@ fun KeepScreenOn(on: Boolean) {
     }
 }
 
+/** The icons of the system bars are dark on a light look and light on a dark look. The look of the device can be different. */
+@Composable
+fun SystemBarIcons() {
+    val view = LocalView.current
+    val window = (view.context as? Activity)?.window ?: return
+    val light = !LocalPalette.current.isDark
+    DisposableEffect(light) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = light
+        onDispose { }
+    }
+}
+
 /** The bars of the system show with the bars of the reader. */
 @Composable
 fun SystemBars(visible: Boolean) {
