@@ -116,4 +116,17 @@ class OnlineSeriesScreenTest : ScreenTest() {
         show { OnlineSeriesScreen(container, route(made.id), {}, {}) }
         waitFor("the reason") { has("the server is off") }
     }
+
+    @Test fun theMarksOfTheChaptersStayWhenTheSourceChangesTheirMemo() {
+        val source = FakeSource("a")
+        val made = install(source)
+        fun list(memo: Int) = chapters("c1", "c2", "c3").map { it.copy(id = it.id + "\n{\"v\":$memo}") }
+        val book = runBlocking { container.sources.add(OnlineDetails(series, chapters = list(1)), made, true) }
+        container.model.update(book.id) { it.read(chapter = 1, position = 0.0) }
+        source.onDetails = { OnlineDetails(it, chapters = list(2)) }
+        show { OnlineSeriesScreen(container, route(made.id), {}, {}) }
+        waitFor("the chapters") { has("3 chapters") }
+        rest(500)
+        assertEquals(1, rule.onAllNodes(hasContentDescription("You read here"), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
 }

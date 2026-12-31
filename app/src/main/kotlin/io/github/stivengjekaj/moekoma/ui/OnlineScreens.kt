@@ -299,10 +299,8 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
     }
 
     // The place of each chapter of the source in the book. A row finds its place with no search.
-    val places = remember(book?.id, book?.pageCount, book?.origin) {
-        val made = mutableMapOf<String, Int>()
-        book?.let { container.model.novel(it) }?.chapters?.forEachIndexed { index, chapter -> chapter.remote?.let { made.putIfAbsent(it, index) } }
-        made
+    val places = remember(book?.id, book?.pageCount, book?.origin, details) {
+        book?.let { container.model.novel(it) }?.places(details?.chapters.orEmpty()).orEmpty()
     }
 
     /** The place in the list of the source of the chapter that the user reads. */

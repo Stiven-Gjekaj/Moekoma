@@ -99,6 +99,13 @@ data class Novel(
         return chapters.indexOfFirst { it.path == path }.takeIf { it >= 0 }
     }
 
+    /** The place in this novel of each chapter of the source that the novel has, by the ID in the list of the source. */
+    fun places(online: List<OnlineChapter>): Map<String, Int> {
+        val indices = mutableMapOf<String, Int>()
+        chapters.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(stableId(it), index) } }
+        return online.mapNotNull { chapter -> indices[stableId(chapter.id)]?.let { chapter.id to it } }.toMap()
+    }
+
     fun save(folder: File) {
         File(folder, FILE_NAME).writeText(json.encodeToString(serializer(), this))
     }
