@@ -116,6 +116,12 @@ class Sources(
         val links = model.saveSources(text)
         val kept = links.map { it.id }.toSet()
         for ((gone, kind) in before) if (gone.list !in kept) removeCode(gone, kind)
+        startSetUp(links)
+        return links
+    }
+
+    /** Stops the setup and the update that run, and then sets up the lists. */
+    private fun startSetUp(links: List<SourceLink>) {
         val previous = setUpJob
         val update = updateJob
         setUpJob = scope.launch {
@@ -125,18 +131,11 @@ class Sources(
             // A series of a Mihon backup comes in when its source installs.
             runCatching { importPendingMihon() }
         }
-        return links
     }
 
     /** Brings one list up to date, such as a line whose kind the app just found. A setup that runs does this line too. */
     fun setUpList(link: SourceLink) {
-        if (isSettingUp) return
-        val update = updateJob
-        setUpJob = scope.launch {
-            update?.cancelAndJoin()
-            setUp(listOf(link))
-            runCatching { importPendingMihon() }
-        }
+        if (!isSettingUp) startSetUp(listOf(link))
     }
 
     /**
