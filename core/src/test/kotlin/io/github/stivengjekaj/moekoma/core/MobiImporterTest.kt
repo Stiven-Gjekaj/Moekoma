@@ -186,4 +186,10 @@ class MobiImporterTest {
         val name = "Café".toByteArray(Charsets.ISO_8859_1)
         assertEquals("Café", importFile("a.mobi", book("<p>x</p>".toByteArray(), fields = mapOf(28 to 1252L), name = name)).first.title)
     }
+
+    @Test fun readsTheEntitiesOfTheFactsOfABook() {
+        val book = importFile("a.mobi", mobiFile("<p>x</p>".toByteArray(), emptyList(), "Ann &amp; Bo", "Tom &amp; Jerry&#39;s")).first
+        assertEquals("Tom & Jerry's", book.title)
+        assertEquals("Ann & Bo", book.author)
+    }
 }

@@ -505,7 +505,7 @@ class MobiHeader(record: ByteArray) {
         if (start < 0 || start + 12 > record.size || String(record, start, 4, Charsets.ISO_8859_1) != "EXTH") return exth
         val count = record.u32(start + 8).toInt()
         var at = start + 12
-        fun text(value: ByteArray) = MobiImporter.decodeText(value, encoding).trim().ifEmpty { null }
+        fun text(value: ByteArray) = Xhtml.unescape(MobiImporter.decodeText(value, encoding)).nonEmpty()
         repeat(count) {
             if (at + 8 > record.size) return exth
             val type = record.u32(at).toInt()
@@ -514,7 +514,7 @@ class MobiHeader(record: ByteArray) {
             val value = record.copyOfRange(at + 8, at + size)
             exth = when {
                 type == 100 -> exth.copy(author = listOfNotNull(exth.author, text(value)).joinToString(", ").ifEmpty { null })
-                type == 103 -> exth.copy(summary = text(value)?.let(EpubImporter::stripTags))
+                type == 103 -> exth.copy(summary = EpubImporter.stripTags(MobiImporter.decodeText(value, encoding)).nonEmpty())
                 type == 503 -> exth.copy(title = text(value))
                 type == 524 -> exth.copy(language = text(value))
                 type == 201 && value.size >= 4 -> exth.copy(coverOffset = value.u32(0).toInt())
