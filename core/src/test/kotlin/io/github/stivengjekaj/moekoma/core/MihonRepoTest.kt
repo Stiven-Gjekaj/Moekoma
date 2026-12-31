@@ -82,4 +82,11 @@ class MihonRepoTest {
             assertEquals(name, MihonRepo.load("https://shelf.test/index.pb") { data }.name)
         }
     }
+
+    @Test fun readsTheOtherExtensionsOfAListWithAWrongEntry() {
+        val index = legacyIndex.replaceFirst("[", "[{\"name\":\"B\",\"pkg\":\"b\"},")
+        val files = mapOf("https://shelf.test/index.min.json" to index, "https://shelf.test/repo.json" to legacyRepo)
+        val store = MihonRepo.load("https://shelf.test/index.min.json") { files.getValue(it).toByteArray() }
+        assertEquals(listOf("Sunrise", "Old"), store.extensions.map { it.name })
+    }
 }

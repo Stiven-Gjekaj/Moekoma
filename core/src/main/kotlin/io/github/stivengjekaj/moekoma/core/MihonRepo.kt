@@ -6,6 +6,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import java.io.ByteArrayInputStream
@@ -62,7 +63,9 @@ object MihonRepo {
                 val repo = json.decodeFromString(LegacyRepo.serializer(), String(gunzip(fetch("$base/repo.json")), Charsets.UTF_8))
                 // A repository that moved to the new index keeps a stub in its old index.
                 repo.indexV2?.let { return load(it, fetch, depth + 1) }
-                val list = json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(LegacyExtension.serializer()), String(data, Charsets.UTF_8))
+                // An entry that is not correct does not hide the other entries.
+                val list = json.decodeFromString(JsonArray.serializer(), String(data, Charsets.UTF_8))
+                    .mapNotNull { runCatching { json.decodeFromJsonElement(LegacyExtension.serializer(), it) }.getOrNull() }
                 MihonStore(repo.meta.name, repo.meta.signingKeyFingerprint, list.map { it.extension(base) })
             }
             '{' -> {
