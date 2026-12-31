@@ -688,7 +688,10 @@ class Sources(
         return merge(load(source).details(OnlineSeries(origin.series, book.title)), book)
     }
 
-    /** One answer at a time goes into a book. Two answers with the same new chapter add it one time. */
+    /**
+     * One change of the chapters of a book runs at a time: an answer of the source, or a move to another source. Two
+     * answers with the same new chapter add it one time.
+     */
     private val merging = Mutex()
 
     /** Puts the new chapters of an answer of the source into the book. It gives the number of new chapters. */
@@ -719,7 +722,9 @@ class Sources(
      * the same number in the new source. The chapters of the old source leave the device. The caller stops the
      * downloads of the book first.
      */
-    suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) {
+    suspend fun move(book: Book, to: InstalledSource, details: OnlineDetails): Book = withContext(Dispatchers.IO) { merging.withLock { replaceChapters(book, to, details) } }
+
+    private fun replaceChapters(book: Book, to: InstalledSource, details: OnlineDetails): Book {
         // A move to a source with no chapters loses the place of the user.
         if (details.chapters.isEmpty()) throw IOException("The book has no chapters.")
         val folder = model.folder(book)
@@ -742,7 +747,7 @@ class Sources(
                 )
             }
         }
-        model.library.value.books.first { it.id == book.id }
+        return model.library.value.books.first { it.id == book.id }
     }
 
     /** The result of a check for new chapters: the new chapters, the titles of the books whose source did not answer, and each book with new chapters. */

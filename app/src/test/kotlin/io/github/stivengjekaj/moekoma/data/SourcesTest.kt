@@ -68,6 +68,27 @@ class SourcesTest : ModelTest() {
         assertEquals(listOf("new1", "new2", "new3"), container.model.novel(now)!!.chapters.map { it.remote })
     }
 
+    @Test fun aMoveWaitsForTheEndOfACheckOfTheSameBook() {
+        val old = FakeSource("old")
+        val book = addSeries(install(old), 3)
+        val target = install(FakeSource("new"))
+        old.onDetails = { OnlineDetails(it, chapters = chapters("c1", "c2", "c3", "c4")) }
+        val writing = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        // The check has the chapters of the old source in the folder, and its change of the library comes next.
+        container.sources.onChaptersMoved = { _, _ -> writing.countDown(); go.await() }
+        val check = container.scope.async { container.sources.refresh(book) }
+        until("the check") { writing.count == 0L }
+        val move = container.scope.async { container.sources.move(book, target, moved) }
+        pause(300)
+        go.countDown()
+        until("the end of the two") { check.isCompleted && move.isCompleted }
+        val now = container.model.library.value.book(book.id)!!
+        assertEquals("new", now.origin!!.source)
+        assertEquals(listOf("new1", "new2", "new3"), container.model.novel(now)!!.chapters.map { it.remote })
+        assertEquals(3, now.pageCount)
+    }
+
     @Test fun aChapterThatComesAfterAMoveLeavesNoFile() {
         val old = FakeSource("old", novels = true)
         val book = addSeries(install(old), 2)
