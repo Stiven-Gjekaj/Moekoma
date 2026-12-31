@@ -182,7 +182,7 @@
   globalThis.fetch = function (input, init = {}) {
     const request = new Request(input, init);
     const body = encodeBody(request.body, request.headers);
-    return new Promise((resolve, reject) => {
+    const answer = new Promise((resolve, reject) => {
       const signal = request.signal;
       if (signal && signal.aborted) { reject(signal.reason); return; }
       const id = nextRequest++;
@@ -191,6 +191,9 @@
       pending.set(id, { resolve, reject, done: () => { if (signal) signal.removeEventListener('abort', stop); } });
       native.fetch(id, request.url, request.method, request.headers.toObject(), body);
     });
+    // QuickJS stops the full call for a fault that nobody reads yet. The script still gets the fault when it reads the answer.
+    answer.catch(() => {});
+    return answer;
   };
   globalThis.__fetchDone = function (id, error, status, url, headers, body, cookies) {
     const p = pending.get(id);
@@ -208,7 +211,9 @@
     native.startTimers();
     try {
       const value = await fn(...args);
-      return JSON.stringify(value === undefined ? null : value);
+      const answer = JSON.stringify(value === undefined ? null : value);
+      native.answer(answer);
+      return answer;
     } finally {
       native.stopTimers();
     }

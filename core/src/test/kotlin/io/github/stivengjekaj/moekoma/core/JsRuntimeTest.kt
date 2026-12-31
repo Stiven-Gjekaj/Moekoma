@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -203,6 +204,15 @@ class JsRuntimeTest {
             """)
         }
         assertEquals("AbortError", answer)
+        runtime.close()
+    }
+
+    @Test fun aRequestThatNobodyReadsDoesNotFailTheCall() = runBlocking {
+        val runtime = JsRuntime.create { delay(if (it.url.endsWith("late")) 500 else if (it.url.endsWith("page")) 100 else 0); if (it.url.endsWith("page")) HttpResponse(200, it.url, emptyMap(), "text".toByteArray()) else throw IOException("No network") }
+        val answer = runtime.invoke(String.serializer(), "async () => { const load = async (url) => (await fetch(url)).text(); fetch('https://a.test/early'); load('https://a.test/late'); return await (await fetch('https://a.test/page')).text(); }")
+        assertEquals("text", answer)
+        assertEquals("2", runtime.invoke("() => 1 + 1"))
+        assertEquals("No", assertThrows(JsException::class.java) { runBlocking { runtime.invoke("async () => { throw new Error('No'); }") } }.message)
         runtime.close()
     }
 }

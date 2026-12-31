@@ -59,6 +59,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
     private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val running = ConcurrentHashMap<Long, Job>()
     private val wakes = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
+    @Volatile private var answer: String? = null
     var timeoutMillis = 60_000L
 
     companion object {
@@ -178,6 +179,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
         })
         // The script can wake a sleep before the coroutine of the sleep starts.
         js.defineBinding("__kt_wake", FunctionBinding { args -> wakes.getOrPut((args[0] as Number).toLong()) { CompletableDeferred() }.complete(Unit); null })
+        js.defineBinding("__kt_answer", FunctionBinding { args -> answer = args[0] as String; null })
         js.defineBinding("__kt_log", FunctionBinding { _ -> null })
         evaluate(SHIM, "shim.js")
         evaluate(resource("libraries.js"), "libraries.js")
@@ -195,7 +197,9 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
      */
     suspend fun invoke(function: String, args: List<Any?> = emptyList()): String = lock.withLock {
         val call = "await __invoke(($function), ...JSON.parse(${quote(toJson(args).toString())}))"
-        run { js.evaluate<String>(call, "invoke.js", false) }
+        answer = null
+        // QuickJS gives the fault of a promise that nobody reads, such as a task that the script does not wait for. The answer is still correct.
+        run { try { js.evaluate<String>(call, "invoke.js", false) } catch (e: QuickJsException) { answer ?: throw e } }
     }
 
     /** Calls a function and decodes its answer. */
@@ -269,6 +273,7 @@ private val SHIM = """
     clearTimer(id) { wake(waiting.get(id)); waiting.delete(id); },
     startTimers() { calls = true; for (const id of waiting.keys()) sleep(id); },
     stopTimers() { calls = false; waiting.forEach(wake); },
+    answer(text) { __kt_answer(text); },
     log(message) { __kt_log(String(message)); },
   };
 })();
