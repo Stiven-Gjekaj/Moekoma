@@ -90,8 +90,11 @@ object ComicImporter {
 
     internal fun pageName(index: Int, extension: String) = "%04d.%s".format(Locale.ROOT, index + 1, extension.lowercase())
 
+    /** The extension of the file at the end of a path, in small letters. */
+    internal fun extension(path: String): String = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+
     fun isPage(path: String): Boolean =
-        !isHidden(path) && path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in imageExtensions
+        !isHidden(path) && extension(path) in imageExtensions
 
     fun isComicInfo(path: String): Boolean =
         !isHidden(path) && path.substringAfterLast('/').equals("ComicInfo.xml", ignoreCase = true)

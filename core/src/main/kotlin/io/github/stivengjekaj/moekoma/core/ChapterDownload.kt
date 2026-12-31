@@ -3,7 +3,6 @@ package io.github.stivengjekaj.moekoma.core
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
-import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -37,10 +36,9 @@ object ChapterDownload {
             "image/avif" -> "avif"
             "image/heic" -> "heic"
             "image/jpeg", "image/jpg" -> "jpg"
-            else -> url.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('.', "").lowercase()
-                .takeIf { it in ComicImporter.imageExtensions } ?: "jpg"
+            else -> ComicImporter.extension(url.substringBefore('?').substringBefore('#')).takeIf { it in ComicImporter.imageExtensions } ?: "jpg"
         }
-        return "%04d.%s".format(Locale.ROOT, index + 1, ext)
+        return ComicImporter.pageName(index, ext)
     }
 
     /** True when the bytes start as an image: JPEG, PNG, GIF, WebP, BMP, or an AVIF or HEIC file. A page of HTML is not one. */

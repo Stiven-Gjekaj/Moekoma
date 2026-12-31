@@ -115,7 +115,7 @@ object Opds {
             "application/vnd.amazon.mobi8-ebook", "application/vnd.amazon.ebook" -> "azw3"
             else -> {
                 val path = runCatching { URI(url).path }.getOrNull() ?: url
-                path.substringAfterLast('/').substringAfterLast('.', "").lowercase().takeIf { it in BookImporter.supportedExtensions }
+                ComicImporter.extension(path).takeIf { it in BookImporter.supportedExtensions }
             }
         }
     }
