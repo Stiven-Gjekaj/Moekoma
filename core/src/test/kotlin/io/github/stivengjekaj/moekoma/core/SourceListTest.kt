@@ -130,4 +130,12 @@ class SourceListTest {
         assertEquals(SourceKind.Suwayomi, lines.first().link.kind)
         assertEquals("http://my_server:4567/...", lines.first().link.shortAddress)
     }
+
+    @Test fun knowsACatalogWithTheNameOfAnotherKind() {
+        assertEquals(SourceKind.Opds, SourceKind.guess("https://aidoku.home.test/opds/v1.2/catalog"))
+        assertEquals(SourceKind.Opds, SourceKind.guess("https://books.test/paperback/opds"))
+        assertEquals(SourceKind.Paperback, SourceKind.guess("https://paperback.test/list"))
+        assertEquals(SourceKind.LnReader, SourceKind.guess("https://books.test/opds/plugins.min.json"))
+        assertEquals(SourceKind.Mihon, SourceKind.guess("https://x.test/keiyoushi/index.min.json"))
+    }
 }

@@ -52,12 +52,19 @@ enum class SourceKind(val label: String) {
             val uri = runCatching { URI(url) }.getOrNull() ?: return null
             val text = url.lowercase()
             val path = (uri.rawPath ?: "").lowercase()
-            if (path.endsWith(".jar") || "kotatsu" in text || "gekkoushi" in text) return Kotatsu
-            if (path.endsWith("/repo.json") || path.endsWith("index.pb") || "keiyoushi" in text || "tachiyomi" in text || "mihon" in text) return Mihon
-            if (path.endsWith("plugins.min.json") || path.endsWith("plugins.json") || "lnreader" in text) return LnReader
-            if (path.endsWith("versioning.json") || "paperback" in text || "inkdex" in text) return Paperback
-            if (path.endsWith("index.min.json") || "aidoku" in text) return Aidoku
+            val mihon = "keiyoushi" in text || "tachiyomi" in text || "mihon" in text
+            // The name of a file tells the kind first. Then a catalog keeps its kind on a server with the name of another kind.
+            if (path.endsWith(".jar")) return Kotatsu
+            if (path.endsWith("/repo.json") || path.endsWith("index.pb")) return Mihon
+            if (path.endsWith("plugins.min.json") || path.endsWith("plugins.json")) return LnReader
+            if (path.endsWith("versioning.json")) return Paperback
+            if (path.endsWith("index.min.json")) return if (mihon) Mihon else Aidoku
             if ("/opds" in path) return Opds
+            if ("kotatsu" in text || "gekkoushi" in text) return Kotatsu
+            if (mihon) return Mihon
+            if ("lnreader" in text) return LnReader
+            if ("paperback" in text || "inkdex" in text) return Paperback
+            if ("aidoku" in text) return Aidoku
             if ("suwayomi" in text || "tachidesk" in text || (uri.rawAuthority ?: "").endsWith(":4567") || path.endsWith("/api/graphql")) return Suwayomi
             return null
         }
