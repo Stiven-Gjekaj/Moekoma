@@ -174,22 +174,9 @@ class SafNode(
 ) : TreeNode {
     override val id: String get() = DocumentsContract.buildDocumentUriUsingTree(tree, document).toString()
 
-    override fun children(): List<TreeNode> {
-        if (!isFolder) return emptyList()
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, document)
-        val columns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-        )
-        val children = mutableListOf<TreeNode>()
-        context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                children += SafNode(context, tree, cursor.getString(0), cursor.getString(1) ?: "", cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR)
-            }
-        }
-        return children
-    }
+    override fun children(): List<TreeNode> =
+        if (!isFolder) emptyList()
+        else treeChildren(context.contentResolver, tree, document).map { SafNode(context, tree, it.id, it.name, it.isFolder) }
 }
 
 /** The scan of the folders in the background. */
