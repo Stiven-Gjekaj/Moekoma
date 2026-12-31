@@ -141,4 +141,10 @@ class SuwayomiTest {
         val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.setSetting("0", OptionValue.Toggle(true)) } }
         assertEquals("The Suwayomi server answered: No", error.message)
     }
+
+    @Test fun givesTheMessageOfAnAnswerWithDataThatIsNotComplete() {
+        val source = source("fetchManga" to """{"errors":[{"message":"HTTP error 403"}],"data":{"fetchManga":null,"fetchChapters":null}}""")
+        val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.details(OnlineSeries("7", "A")) } }
+        assertEquals("The Suwayomi server answered: HTTP error 403", error.message)
+    }
 }
