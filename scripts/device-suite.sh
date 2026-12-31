@@ -33,10 +33,12 @@ for path in glob.glob(sys.argv[1] + "/*.xml"):
     for case in E.parse(path).iter("testcase"):
         name = case.get("classname") + "." + case.get("name")
         seen.add(name)
-        if case.find("failure") is not None or case.find("error") is not None:
-            failed.add(name)
-        elif case.find("skipped") is not None:
+        fault = case.find("failure") if case.find("failure") is not None else case.find("error")
+        # A test whose condition is not true, such as no answer of GitHub, comes as a failure in the file.
+        if case.find("skipped") is not None or fault is not None and "AssumptionViolatedException" in (fault.text or "").split("\n")[0]:
             skipped.add(name)
+        elif fault is not None:
+            failed.add(name)
 print(f"{len(seen)} tests, {len(seen - failed - skipped)} passed, {len(failed)} failed, {len(skipped)} skipped")
 for name in sorted(failed):
     print("FAILED " + name)
