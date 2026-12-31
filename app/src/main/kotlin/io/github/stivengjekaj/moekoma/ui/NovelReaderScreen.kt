@@ -280,6 +280,7 @@ fun NovelReaderScreen(
             ready != opened -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
             else -> ChapterView(
                 folder = folder,
+                online = book.origin != null,
                 path = current.chapters[chapter.coerceIn(current.chapters.indices)].path,
                 page = opened,
                 css = css,
@@ -429,12 +430,13 @@ private fun Color.hex() = "#%06X".format(toArgb() and 0xFFFFFF)
  * Content Security Policy that blocks them. A frame of another site does not have this policy, so no frame loads.
  * The scripts of the app run with evaluateJavascript:
  * they apply the style, keep the place, and report taps. [page] is the number of the page, so that a new number loads
- * the chapter again, and each report names its page.
+ * the chapter again, and each report names its page. Only a chapter of a source is [online]: its images can be on a
+ * server. A book from a file has all its files, so the page asks no server.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ChapterView(
-    folder: File, path: String, page: Int, css: String, start: ChapterPlace, eInk: Boolean, background: Color,
+    folder: File, online: Boolean, path: String, page: Int, css: String, start: ChapterPlace, eInk: Boolean, background: Color,
     onPosition: (page: Int, Double) -> Unit, onTap: () -> Unit, onLink: (path: String, element: String?) -> Unit, onEnd: (page: Int, forward: Boolean) -> Unit,
     control: ChapterControl, onLoaded: (page: Int) -> Unit, onHighlight: (ChapterPlace) -> Unit,
 ) {
@@ -511,7 +513,10 @@ private fun ChapterView(
                     @SuppressLint("ResourceType")
                     override fun shouldInterceptRequest(web: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val url = request.url
-                        if (url.host != BOOK_HOST) return null
+                        if (url.host != BOOK_HOST) {
+                            val web = url.scheme == "http" || url.scheme == "https"
+                            return if (online || !web) null else WebResourceResponse("text/plain", "utf-8", 403, "Not in the book", emptyMap(), null)
+                        }
                         if (url.path == "/__app/karla.ttf") {
                             return WebResourceResponse("font/ttf", null, context.resources.openRawResource(R.font.karla))
                         }

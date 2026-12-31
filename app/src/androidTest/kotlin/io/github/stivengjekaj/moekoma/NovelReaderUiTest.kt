@@ -372,4 +372,22 @@ class NovelReaderUiTest {
         }
         assertEquals("[]", asked.toString())
     }
+
+    @Test fun onlyABookOfASourceAsksAServerForAnImage() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        server(asked) { address ->
+            val book = novel("<html><body><p>Text</p><img src=\"$address/image.png\"></body></html>")
+            var open by mutableStateOf(true)
+            compose.setContent { if (open) NovelReaderScreen(container.model, container.settings, book.id) {} }
+            waitPage()
+            settle(2000)
+            assertEquals("[]", asked.toString())
+            open = false
+            compose.waitForIdle()
+            container.model.update(book.id) { it.copy(origin = BookOrigin(UUID.randomUUID(), "source", "series")) }
+            open = true
+            waitPage()
+            compose.waitUntil(5_000) { asked.isNotEmpty() }
+        }
+    }
 }
