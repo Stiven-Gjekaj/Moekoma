@@ -4,6 +4,7 @@ import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.chapters
 import io.github.stivengjekaj.moekoma.core.InstalledSource
+import io.github.stivengjekaj.moekoma.core.LibraryStore
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
 import io.github.stivengjekaj.moekoma.core.SourceKind
@@ -358,6 +359,12 @@ class SourcesTest : ModelTest() {
         val (made, _) = updateSignedIn(extension("new")) { source -> runBlocking(Dispatchers.Main) { container.sources.uninstall(source) } }
         assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
         assertNull(container.model.secrets.secret("source." + made.id))
+    }
+
+    @Test fun theNewVersionIsOnTheDiskBeforeTheOldCodeGoes() = withKeyStore {
+        val (_, fault) = updateSignedIn(extension("new"))
+        assertEquals(null, fault)
+        assertEquals("2", LibraryStore.load(File(temp.root, "Moekoma/library.json")).installed.single().info.version)
     }
 
     /** Runs [body] with a key store that has one key in memory, because the JVM has no key store of Android. */

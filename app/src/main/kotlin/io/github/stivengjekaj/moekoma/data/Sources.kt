@@ -465,6 +465,8 @@ class Sources(
         } finally {
             // The old file goes when no source uses it, and so does a new file that did not load.
             withContext(NonCancellable + Dispatchers.IO) {
+                // After a stop of the app, the library must not name a file that is gone.
+                model.flush()?.join()
                 val inUse = installed.map { it.info }
                 for (info in (old.map { it.info } + infos).distinctBy { it.code }) when (link.kind) {
                     SourceKind.Mihon -> mihon.uninstall(info, inUse)
