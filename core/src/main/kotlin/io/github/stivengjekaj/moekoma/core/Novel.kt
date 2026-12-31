@@ -91,6 +91,14 @@ data class Novel(
         return Merged(copy(chapters = all), added, places)
     }
 
+    /** The place in this novel of a chapter of an older copy, such as the copy of an open reader. A merge keeps the path of each chapter. */
+    fun place(index: Int, from: Novel): Int? {
+        val path = from.chapters.getOrNull(index)?.path ?: return null
+        // Two chapters of a file can have the same path, and then their places do not move.
+        if (chapters.getOrNull(index)?.path == path) return index
+        return chapters.indexOfFirst { it.path == path }.takeIf { it >= 0 }
+    }
+
     /** The part of a chapter ID that stays the same. A Mihon source puts a memo that can change after the first line. */
     private fun key(id: String) = id.substringBefore('\n')
 

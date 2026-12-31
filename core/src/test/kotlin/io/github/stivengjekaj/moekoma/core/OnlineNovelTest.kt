@@ -41,4 +41,12 @@ class OnlineNovelTest {
         assertEquals(emptyList<Int>(), merged.added)
         assertEquals("The source needs its last memo.", listOf("/1\n{\"v\":2}", "/2"), merged.novel.chapters.map { it.remote })
     }
+
+    @Test fun findsTheChapterOfAnOlderCopy() {
+        val old = novel("a", "b")
+        val now = old.merge(online("first", "a", "a5", "b")).novel
+        assertEquals(listOf(1, 3, null), listOf(0, 1, 2).map { now.place(it, old) })
+        val file = Novel("x", chapters = listOf(Novel.Chapter("One", "a.xhtml"), Novel.Chapter("Two", "a.xhtml")))
+        assertEquals("Two chapters of a file can have one path.", 1, file.place(1, file))
+    }
 }
