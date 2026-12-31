@@ -28,8 +28,11 @@ class MihonLiveTest {
 
     @Test fun runsAnExtensionOfKeiyoushi() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("live") == "1")
-        val store = MihonRepo.load("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json") { url ->
-            http.newCall(Request.Builder().url(url).build()).execute().use { it.body.bytes() }
+        val store = MihonRepo.load("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb") { url ->
+            http.newCall(Request.Builder().url(url).build()).execute().use {
+                check(it.isSuccessful) { "$url answered ${it.code}." }
+                it.body.bytes()
+            }
         }
         val info = MihonRepo.sourceInfos(store).first { it.name == "MangaDex" && it.language == "en" }
         val host = MihonHost(app, http)

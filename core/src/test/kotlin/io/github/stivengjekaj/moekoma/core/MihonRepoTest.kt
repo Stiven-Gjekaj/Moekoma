@@ -65,7 +65,7 @@ class MihonRepoTest {
 
     @Test fun readsTheRealRepositoryOfKeiyoushi() {
         assumeTrue(System.getenv("MOEKOMA_LIVE") == "1")
-        val store = MihonRepo.load("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json") { URI(it).toURL().readBytes() }
+        val store = MihonRepo.load("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb") { URI(it).toURL().readBytes() }
         val infos = MihonRepo.sourceInfos(store)
         println("Keiyoushi: ${store.extensions.size} extensions, ${infos.size} sources, key ${store.signingKey}")
         assertEquals("9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2", store.signingKey)
