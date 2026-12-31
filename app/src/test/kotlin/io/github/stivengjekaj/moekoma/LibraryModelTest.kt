@@ -120,6 +120,16 @@ class LibraryModelTest : ModelTest() {
         assertEquals(1, runCatching { saved().books.size }.getOrDefault(0))
     }
 
+    @Test fun aRestoreIsOnTheDiskBeforeTheFilesOfTheOldBooksGo() {
+        val gone = Book(title = "Gone", fileName = "g.cbz", pageCount = 1)
+        model.change { Library(books = listOf(gone)) }
+        settle("the old library in the file") { runCatching { saved().books.size }.getOrDefault(0) == 1 }
+        model.folder(gone).mkdirs()
+        main { model.restore(Backup(library = Library())) }
+        assertEquals(emptyList<String>(), folders())
+        assertEquals(emptyList<Book>(), saved().books)
+    }
+
     @Test fun aFileThatDoesNotOpenIsNotADamagedArchive() {
         documents()
         model.importDocuments(listOf(FakeDocuments.uri("gone.txt")))

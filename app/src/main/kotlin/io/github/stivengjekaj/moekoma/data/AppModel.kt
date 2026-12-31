@@ -135,6 +135,8 @@ class AppModel(
             lockedState.value = false
             change { plan.library }
         }
+        // The old library on the disk still has the removed books, so the new one comes first.
+        flush()?.join()
         // The dialog of the restore named these books.
         for (book in removed) folder(book).deleteRecursively()
         plan
