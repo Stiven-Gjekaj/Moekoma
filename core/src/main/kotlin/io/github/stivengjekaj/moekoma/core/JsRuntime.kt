@@ -140,6 +140,9 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
 
         /** Decodes bytes with the label of an encoding, such as "utf-8", "gbk", or "shift_jis". The text has no byte order mark, because JSON.parse refuses the mark. */
         fun decode(bytes: ByteArray, label: String): String = String(bytes, charset(label)).removePrefix("\uFEFF")
+
+        /** The bytes of a text, with a question mark for a character that the encoding does not have. */
+        fun encode(text: String, label: String): ByteArray = text.toByteArray(charset(label))
     }
 
     private suspend fun start() {
@@ -174,6 +177,7 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
             ))
         })
         js.defineBinding("__kt_stopFetch", FunctionBinding { args -> running[(args[0] as Number).toLong()]?.cancel(); null })
+        js.defineBinding("__kt_encode", FunctionBinding { args -> encode(args[0] as String, args[1] as String) })
         js.defineBinding("__kt_decode", FunctionBinding { args -> decode(args[0] as? ByteArray ?: ByteArray(0), args[1] as? String ?: "") })
         // The answer is true when the time ended, and false when the script does not need the timer now.
         js.defineBinding("__kt_sleep", AsyncFunctionBinding { args ->
@@ -277,6 +281,7 @@ private val SHIM = """
     },
     stopFetch(id) { __kt_stopFetch(id); },
     decode(bytes, label) { return __kt_decode(signed(bytes), label); },
+    encode(text, label) { return unsigned(__kt_encode(text, label)); },
     timer(id, ms) { waiting.set(id, { end: Date.now() + ms }); if (calls) sleep(id); },
     clearTimer(id) { wake(waiting.get(id)); waiting.delete(id); },
     startTimers() { calls = true; for (const id of waiting.keys()) sleep(id); },

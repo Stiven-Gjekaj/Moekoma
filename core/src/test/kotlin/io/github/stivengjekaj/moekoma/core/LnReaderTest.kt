@@ -271,4 +271,16 @@ class LnReaderTest {
         println("LIVE ${popular.items[0].title}: ${details.chapters.size} chapters, ${text.length} characters in the first")
         source.close()
     }
+
+    @Test fun encodesTheWordsOfASearchInTheEncodingOfTheSite() = runBlocking {
+        val code = """
+            const urlencode = require('urlencode');
+            exports.default = { id: 'g', name: 'G', site: 'https://g.test/', version: '1', async popularNovels() { return []; },
+              async searchNovels(term) { return [urlencode.encode(term, 'gbk'), urlencode.decode('%C4%E3a%BA%C3', 'gbk'), urlencode.encode(term), urlencode.decode('%E4%BD%A0', 'utf-8')].map((path) => ({ name: 'x', path })); },
+              async parseNovel(path) { return { path, name: 'N', chapters: [] }; }, async parseChapter() { return ''; } };
+        """
+        val source = LnReaderPlugin.load(SourceInfo("g", "G", "Chinese", "1", code = "https://x.test/g.js", novels = true), code, fixedFetcher(emptyMap()))
+        assertEquals(listOf("%C4%E3%BA%C3", "你a好", "%E4%BD%A0%E5%A5%BD", "你"), source.search("你好", 1).items.map { it.id })
+        source.close()
+    }
 }
