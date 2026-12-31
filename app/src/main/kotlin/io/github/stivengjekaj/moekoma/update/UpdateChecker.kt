@@ -44,8 +44,8 @@ class UpdateChecker(private val http: OkHttpClient) {
 
     companion object {
         private const val DAY = 24 * 60 * 60 * 1000L
-        const val REPOSITORY = "https://github.com/Stiven-Gjekaj/Moekoma"
-        const val LATEST_API = "https://api.github.com/repos/Stiven-Gjekaj/Moekoma/releases/latest"
+        const val REPOSITORY = "https://github.com/ZeroWarnings/Moekoma"
+        const val LATEST_API = "https://api.github.com/repos/ZeroWarnings/Moekoma/releases/latest"
         const val DOWNLOAD_URL = "$REPOSITORY/releases/latest/download/Moekoma.apk"
         const val KOFI = "https://ko-fi.com/stivengjekaj"
     }
