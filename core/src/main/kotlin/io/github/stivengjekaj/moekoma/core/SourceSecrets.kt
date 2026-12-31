@@ -3,9 +3,16 @@ package io.github.stivengjekaj.moekoma.core
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicReference
 
 /** The place of the secret values of one source, as one text. The app gives an entry of its key store. As in Asabunko. */
-class SourceSecrets(val read: () -> String?, val write: (String?) -> Unit)
+class SourceSecrets(val read: () -> String?, val write: (String?) -> Unit) {
+    /** The same values in memory. A change of the copy does not go to the device. */
+    fun copy(): SourceSecrets {
+        val text = AtomicReference(read())
+        return SourceSecrets(text::get, text::set)
+    }
+}
 
 /**
  * The secret values of one source. They stay in the secrets of the device. [old] are the values in the file of an older
