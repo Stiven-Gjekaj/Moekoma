@@ -56,7 +56,7 @@ class SuwayomiServer(base: String, private val fetcher: Fetcher) {
     /** A path of the server, such as "/api/v1/manga/1/thumbnail", as a full URL. */
     fun absolute(path: String?): String? {
         if (path.isNullOrEmpty()) return null
-        if (path.startsWith("http://") || path.startsWith("https://")) return path
+        if (isWebUrl(path)) return path
         return base + (if (path.startsWith("/")) "" else "/") + path
     }
 

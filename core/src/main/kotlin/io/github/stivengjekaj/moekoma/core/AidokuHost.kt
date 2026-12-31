@@ -510,7 +510,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         define("net", "set_url", listOf(i32, i32, i32), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
             val text = string(a, 1)
-            if (!text.startsWith("http://") && !text.startsWith("https://")) return@define result(-4)
+            if (!isWebUrl(text)) return@define result(-4)
             request.url = text.replace(" ", "%20")
             result(0)
         }

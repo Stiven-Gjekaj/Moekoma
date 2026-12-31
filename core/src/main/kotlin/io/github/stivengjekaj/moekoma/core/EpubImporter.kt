@@ -1,7 +1,6 @@
 package io.github.stivengjekaj.moekoma.core
 
 import java.io.File
-import java.net.URLDecoder
 
 /** A novel that an importer wrote, and the image for its cover, when the book has one. */
 data class ImportedNovel(val novel: Novel, val cover: File?)
@@ -62,7 +61,7 @@ object EpubImporter {
          */
         fun resolve(href: String, folder: String): String {
             val link = href.substringBefore('#')
-            val path = normalize("$folder/${decode(link)}")
+            val path = normalize("$folder/${percentDecode(link)}")
             if (path in known) return path
             // Some tools also write the name of the file in the archive with percent signs.
             val raw = normalize("$folder/$link")
@@ -157,8 +156,6 @@ object EpubImporter {
         }
         return parts.joinToString("/")
     }
-
-    private fun decode(text: String): String = runCatching { URLDecoder.decode(text.replace("+", "%2B"), "UTF-8") }.getOrDefault(text)
 
     /** The text of HTML on one line, with no tags and no entities. */
     internal fun stripTags(html: String): String = Xhtml.unescape(html.replace(Regex("<[^>]+>"), " ")).onOneLine()

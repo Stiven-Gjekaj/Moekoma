@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.net.URI
-import java.net.URLEncoder
 import java.util.Locale
 
 /** A page of an OPDS catalog: OPDS 1.2 in Atom, or OPDS 2.0 in JSON. */
@@ -123,7 +122,7 @@ object Opds {
 
     /** The URL of a search, from a template with {searchTerms} (OPDS 1) or {?query} (OPDS 2). */
     fun searchUrl(template: String, query: String): String {
-        val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
+        val encoded = percentEncode(query)
         return FIELD.replace(template) { match ->
             val field = match.value.drop(1).dropLast(1)
             // "{?query,title}" is a list of parameters. The app fills in only the words of the search.
@@ -149,7 +148,7 @@ object Opds {
 
     /** Makes a link absolute as text. A template keeps its braces, which a URI does not take. */
     fun absolute(href: String, base: String): String {
-        if (href.startsWith("http://") || href.startsWith("https://")) return href
+        if (isWebUrl(href)) return href
         // Each field in braces gets a plain word while the URI resolves the link.
         val fields = FIELD.findAll(href).map { it.value }.toList()
         var word = 0
@@ -163,7 +162,7 @@ object Opds {
 
     /** Makes a link absolute that a URI does not take. */
     private fun join(href: String, base: String): String {
-        if (href.startsWith("http://") || href.startsWith("https://")) return href
+        if (isWebUrl(href)) return href
         val uri = URI(base)
         val origin = "${uri.scheme ?: "https"}://${uri.rawAuthority ?: ""}"
         if (href.startsWith("/")) return origin + href

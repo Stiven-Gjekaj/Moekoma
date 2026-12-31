@@ -14,8 +14,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.net.URI
-import java.net.URLDecoder
-import java.net.URLEncoder
 
 /** The name of a tracker for the user. */
 val TrackerKind.label: String get() = when (this) {
@@ -67,12 +65,12 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
      */
     suspend fun token(callback: String, verifier: String, state: String): String {
         val uri = URI(callback)
-        val given = parameters(uri.rawQuery)["state"] ?: parameters(uri.rawFragment)["state"]
+        val given = queryParameters(uri.rawQuery)["state"] ?: queryParameters(uri.rawFragment)["state"]
         if (given != if (kind == TrackerKind.AniList) null else state) throw TrackerException.Refused("another sign-in")
         return when (kind) {
-            TrackerKind.AniList -> parameters(uri.rawFragment)["access_token"] ?: throw TrackerException.Refused("no token")
+            TrackerKind.AniList -> queryParameters(uri.rawFragment)["access_token"] ?: throw TrackerException.Refused("no token")
             TrackerKind.MyAnimeList -> {
-                val code = parameters(uri.rawQuery)["code"] ?: throw TrackerException.Refused("no code")
+                val code = queryParameters(uri.rawQuery)["code"] ?: throw TrackerException.Refused("no code")
                 val body = form(
                     mapOf("client_id" to clientId, "code" to code, "code_verifier" to verifier, "grant_type" to "authorization_code", "redirect_uri" to kind.redirect),
                 )
@@ -221,13 +219,9 @@ class Tracker(val kind: TrackerKind, val clientId: String, val token: String?, p
         fun form(values: Map<String, String>, sorted: Boolean = true): String =
             (if (sorted) values.toSortedMap() else values).entries.joinToString("&") { (name, value) -> "$name=${encode(value)}" }
 
-        private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
-
-        private fun parameters(text: String?): Map<String, String> = text.orEmpty().split('&').filter { '=' in it }
-            .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        private fun encode(value: String) = percentEncode(value).replace("*", "%2A").replace("%7E", "~")
 
         private fun JsonElement?.int(): Int? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.intOrNull
-
     }
 }
 

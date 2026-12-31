@@ -1,6 +1,8 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.serialization.Serializable
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.UUID
 
 /** The online source of a book, so that the app can get its new chapters. */
@@ -74,3 +76,16 @@ data class OnlineDetails(
 
 /** One page of the results of a list or a search. */
 data class OnlinePage(val items: List<OnlineSeries>, val hasMore: Boolean)
+
+/** True for a full URL of the web, and false for a path. */
+internal fun isWebUrl(text: String): Boolean = text.startsWith("http://") || text.startsWith("https://")
+
+/** A text as a part of a URL. A space becomes %20 and not +, because [percentDecode] keeps a + as a +. */
+internal fun percentEncode(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+
+/** The text of a part of a URL. A text with a wrong percent sign stays as it is. */
+internal fun percentDecode(text: String): String = runCatching { URLDecoder.decode(text.replace("+", "%2B"), "UTF-8") }.getOrDefault(text)
+
+/** The parameters of a query or of a form, such as "a=1&b=2". */
+internal fun queryParameters(text: String?): Map<String, String> = text.orEmpty().split('&').filter { '=' in it }
+    .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }

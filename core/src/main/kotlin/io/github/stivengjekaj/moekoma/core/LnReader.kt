@@ -88,7 +88,7 @@ class LnReaderPlugin private constructor(
     /** A cover can be a path of the site. */
     private fun cover(text: String?): String? {
         if (text.isNullOrEmpty()) return null
-        if (text.startsWith("http://") || text.startsWith("https://")) return LnReaderIndex.lenient(text)
+        if (isWebUrl(text)) return LnReaderIndex.lenient(text)
         if (text.startsWith("//")) return "https:$text"
         val base = site ?: return null
         return runCatching { URI(base).resolve(LnReaderIndex.lenient(text)).toString() }.getOrNull()
