@@ -145,4 +145,12 @@ class EpubImporterTest {
             .map { (name, data) -> name.replace("OEBPS", "oebps") to data }
         assertEquals("content/oebps/a.xhtml", Novel.load(importZip("a.epub", files).second).chapters.single().path)
     }
+
+    @Test fun refusesAnEncryptedChapterWithAnyName() {
+        fun files(link: String) = listOf("a.xml" to ByteArray(50) { 7 }, "font.otf" to ByteArray(50), "META-INF/encryption.xml" to
+            "<encryption><EncryptedData><CipherData><CipherReference URI=\"$link\"/></CipherData></EncryptedData></encryption>".toByteArray())
+        val item = "<item id=\"x\" href=\"a.xml\" media-type=\"application/xhtml+xml\"/>"
+        assertThrows(NovelException.Encrypted::class.java) { chapters(item, "<itemref idref=\"x\"/>", files = files("a.xml")) }
+        assertEquals(2, chapters(item, "<itemref idref=\"x\"/>", files = files("font.otf")).first.size)
+    }
 }

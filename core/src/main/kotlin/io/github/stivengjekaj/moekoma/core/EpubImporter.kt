@@ -136,6 +136,7 @@ object EpubImporter {
             chapters += Novel.Chapter(title = titles[path], path = "content/$path")
         }
         if (chapters.isEmpty()) throw NovelException.NoChapters()
+        if (encrypted.any { link -> chapters.any { it.path == "content/" + resolve(link, "") } }) throw NovelException.Encrypted()
 
         // The cover: EPUB 3 marks it, EPUB 2 names it in the metadata.
         val coverId = manifest.entries.firstOrNull { "cover-image" in it.value.properties.split(' ') }?.key
