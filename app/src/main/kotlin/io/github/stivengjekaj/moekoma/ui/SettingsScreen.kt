@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.ui
 
 import android.Manifest
 import android.os.Build
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import io.github.stivengjekaj.moekoma.data.ChapterChecks
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +71,20 @@ fun SettingsScreen(
     read: (UUID) -> Unit, onRead: (RemoteBook) -> Unit,
 ) {
     val open: (SettingsRoute) -> Unit = { setStack(stack + it) }
-    val back: () -> Unit = { setStack(stack.dropLast(1)) }
+    val places = rememberSaveableStateHolder()
+    val back: () -> Unit = {
+        places.removeState(stack.size)
+        setStack(stack.dropLast(1))
+    }
+    // A screen keeps its place while another screen covers it.
+    places.SaveableStateProvider(stack.size) { SettingsPage(container, newer, stack, setStack, open, back, read, onRead) }
+}
+
+@Composable
+private fun SettingsPage(
+    container: AppContainer, newer: String?, stack: List<SettingsRoute>, setStack: (List<SettingsRoute>) -> Unit,
+    open: (SettingsRoute) -> Unit, back: () -> Unit, read: (UUID) -> Unit, onRead: (RemoteBook) -> Unit,
+) {
     when (val route = stack.lastOrNull()) {
         null -> SettingsRoot(container, newer, open)
         SettingsRoute.Sources -> SourcesHomeScreen(container, open, back)
@@ -79,12 +93,12 @@ fun SettingsScreen(
         is SettingsRoute.SourceList -> SourceListScreen(container, route.link, back)
         SettingsRoute.Installed -> InstalledSourcesScreen(container, open, back)
         is SettingsRoute.Source -> key(route) {
-            OnlineSourceScreen(container, route.source, { open(SettingsRoute.Title(it)) }, { open(SettingsRoute.SourceSettings(route.source)) }, back)
+            OnlineSourceScreen(container, route.source, { open(SettingsRoute.Title(it)) }, { open(SettingsRoute.SourceSettings(route.source)) }, back, route.state)
         }
         is SettingsRoute.SourceSettings -> SourceSettingsScreen(container, route.source, open, back)
         is SettingsRoute.SourceForm -> key(route) { SourceFormScreen(container, route.source, route.form, route.title, open, back) }
         is SettingsRoute.Title -> key(stack.size, route) { OnlineSeriesScreen(container, route.route, read, back) }
-        is SettingsRoute.Feed -> key(route) { OpdsFeedScreen(container, route.source, route.url, route.title, open, back) }
+        is SettingsRoute.Feed -> key(route) { OpdsFeedScreen(container, route.source, route.url, route.title, open, back, route.state) }
         is SettingsRoute.Publication -> PublicationScreen(container, route.source, route.publication, onRead, back)
         SettingsRoute.Storage -> StorageScreen(container, back)
         SettingsRoute.MoveBooks -> MoveBooksScreen(container, back)

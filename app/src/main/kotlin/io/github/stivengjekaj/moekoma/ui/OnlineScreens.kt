@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -631,25 +632,34 @@ private fun VolumeCard(
     }
 }
 
+/** The list of one source on the screen. The route of the screen keeps it, so Back from a title shows the same list. */
+class SourceListState {
+    var latest by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var searching by mutableStateOf("")
+    /** The values of the filters that the user applied. Empty means the list of the source with no filters. */
+    var applied by mutableStateOf<Map<String, OptionValue>>(emptyMap())
+    var canLatest by mutableStateOf(false)
+    val scroll = LazyGridState()
+    // Many sites give one title two times, on one page or on two pages.
+    val pages = PageLoader<List<OnlineSeries>, Int> { list, more -> (list + more).distinctBy { it.id }.takeIf { it.size > list.size } }
+    /** The list, the search, and the filters of [pages]. */
+    var loaded: Any? = null
+}
+
 /** One installed source: its popular and latest lists, its search, its filters, and its settings. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineSourceScreen(
     container: AppContainer, installed: InstalledSource, openTitle: (TitleRoute) -> Unit, openSettings: () -> Unit, onBack: () -> Unit,
+    state: SourceListState = remember { SourceListState() },
 ) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var latest by rememberSaveable { mutableStateOf(false) }
-    var canLatest by remember { mutableStateOf(false) }
-    // Many sites give one title two times, on one page or on two pages.
-    val pages = remember {
-        PageLoader<List<OnlineSeries>, Int> { list, more -> (list + more).distinctBy { it.id }.takeIf { it.size > list.size } }
-    }
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf("") }
+    val scope = container.scope
+    val pages = state.pages
+    val searching = state.searching
+    val applied = state.applied
     var filters by remember { mutableStateOf<List<SourceOption>>(emptyList()) }
-    /** The values of the filters that the user applied. Empty means the list of the source with no filters. */
-    var applied by remember { mutableStateOf<Map<String, OptionValue>>(emptyMap()) }
     var showFilters by remember { mutableStateOf(false) }
     var hasSettings by remember { mutableStateOf(false) }
     LaunchedEffect(installed.id) {
@@ -660,16 +670,21 @@ fun OnlineSourceScreen(
 
     suspend fun answer(number: Int): PageLoader.Page<List<OnlineSeries>, Int> {
         val source = container.sources.load(installed)
-        canLatest = source.canShowLatest
+        state.canLatest = source.canShowLatest
         val result = when {
             applied.isNotEmpty() -> source.browse(number, searching, applied)
             searching.isNotEmpty() -> source.search(searching, number)
-            latest && source.canShowLatest -> source.latest(number)
+            state.latest && source.canShowLatest -> source.latest(number)
             else -> source.popular(number)
         }
         return PageLoader.Page(result.items.distinctBy { it.id }, (number + 1).takeIf { result.hasMore && result.items.isNotEmpty() })
     }
-    LaunchedEffect(latest, searching, applied) { pages.load(scope) { answer(1) } }
+    LaunchedEffect(state.latest, searching, applied) {
+        val list = Triple(state.latest, searching, applied)
+        if (state.loaded == list) return@LaunchedEffect
+        state.loaded = list
+        pages.load(scope) { answer(1) }
+    }
     // A passed browser check asks again for the page that failed.
     val passes by BrowserChecks.passes.collectAsState()
     LaunchedEffect(passes) { pages.tryAgain() }
@@ -682,27 +697,27 @@ fun OnlineSourceScreen(
     }) {
         if (showFilters) {
             ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = palette.surface) {
-                FilterSheet(filters, applied) { values -> applied = values; showFilters = false }
+                FilterSheet(filters, applied) { values -> state.applied = values; showFilters = false }
             }
         }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(108.dp),
+            columns = GridCells.Adaptive(108.dp), state = state.scroll,
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedTextField(
-                    value = query, onValueChange = { query = it; if (it.isEmpty() && searching.isNotEmpty()) searching = "" }, singleLine = true,
+                    value = state.query, onValueChange = { state.query = it; if (it.isEmpty()) state.searching = "" }, singleLine = true,
                     placeholder = { Text("Search ${installed.info.name}") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { searching = query.trim() }),
+                    keyboardActions = KeyboardActions(onSearch = { state.searching = state.query.trim() }),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, cursorColor = palette.accent),
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            if (searching.isEmpty() && applied.isEmpty() && canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
-                Chips(listOf("Popular", "Latest"), if (latest) 1 else 0, { latest = it == 1 })
+            if (searching.isEmpty() && applied.isEmpty() && state.canLatest) item(span = { GridItemSpan(maxLineSpan) }) {
+                Chips(listOf("Popular", "Latest"), if (state.latest) 1 else 0, { state.latest = it == 1 })
             }
             if (pages.content?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyArt("Nothing here", if (searching.isEmpty()) "The source gave no books." else "No results for \"$searching\".")

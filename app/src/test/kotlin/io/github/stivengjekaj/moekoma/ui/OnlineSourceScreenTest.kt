@@ -1,7 +1,13 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.core.OnlinePage
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
@@ -74,5 +80,28 @@ class OnlineSourceScreenTest : ScreenTest() {
         waitFor("page 2") { has("Title 2") }
         assertTrue(has("Title 1"))
         assertEquals(listOf(1, 2, 2), asked.toList())
+    }
+
+    @Test fun backFromATitleShowsTheSamePagesAndTheSameSearch() {
+        val source = FakeSource("a")
+        val made = install(source)
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        source.onSearch = { query, page ->
+            asked += "$query $page"
+            OnlinePage(listOf(OnlineSeries("p$page", "Title $page")), page < 3)
+        }
+        var stack by mutableStateOf(listOf<SettingsRoute>(SettingsRoute.Source(made)))
+        show { SettingsScreen(container, null, stack, { stack = it }, {}, {}) }
+        waitFor("the field") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetTextAction()).run { performTextReplacement("tea"); performImeAction() }
+        waitFor("page 1") { has("Title 1") }
+        rule.onNodeWithText("Load more").performClick()
+        waitFor("page 2") { has("Title 2") }
+        rule.onNodeWithText("Title 2").performClick()
+        waitFor("the title page") { stack.size == 2 }
+        rule.runOnIdle { stack = stack.dropLast(1) }
+        rest(300)
+        assertTrue(has("Title 1") && has("Title 2") && has("tea"))
+        assertEquals(listOf("tea 1", "tea 2"), asked.toList())
     }
 }

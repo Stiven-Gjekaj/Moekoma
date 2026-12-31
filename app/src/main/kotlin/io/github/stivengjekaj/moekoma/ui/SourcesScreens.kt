@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -100,7 +101,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 sealed interface SettingsRoute {
     data object Sources : SettingsRoute
     data object EditSources : SettingsRoute
-    data class Feed(val source: SourceLink, val url: String, val title: String) : SettingsRoute
+    data class Feed(val source: SourceLink, val url: String, val title: String) : SettingsRoute {
+        val state = FeedState()
+    }
     data class Publication(val source: SourceLink, val publication: OpdsPublication) : SettingsRoute
     data class Detect(val source: SourceLink) : SettingsRoute
     data class SourceList(val link: SourceLink) : SettingsRoute
@@ -108,7 +111,9 @@ sealed interface SettingsRoute {
     data class SourceSettings(val source: InstalledSource) : SettingsRoute
     /** A form of the settings of a source, such as a page of the settings of an Aidoku source. */
     data class SourceForm(val source: InstalledSource, val form: String, val title: String) : SettingsRoute
-    data class Source(val source: InstalledSource) : SettingsRoute
+    data class Source(val source: InstalledSource) : SettingsRoute {
+        val state = SourceListState()
+    }
     data class Title(val route: TitleRoute) : SettingsRoute
     data object Storage : SettingsRoute
     data object MoveBooks : SettingsRoute
@@ -294,23 +299,33 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
     }
 }
 
+/** A feed of a catalog on the screen. The route of the screen keeps it, so Back from a book shows the same feed. */
+class FeedState {
+    val catalog = feedPages()
+    val results = feedPages()
+    /** True from the search until the user clears the field. */
+    var searched by mutableStateOf(false)
+    var query by mutableStateOf("")
+    val scroll = LazyGridState()
+}
+
 /** One page of an OPDS catalog. */
 @Composable
-fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, title: String, open: (SettingsRoute) -> Unit, onBack: () -> Unit) {
+fun OpdsFeedScreen(
+    container: AppContainer, source: SourceLink, url: String, title: String, open: (SettingsRoute) -> Unit, onBack: () -> Unit,
+    state: FeedState = remember { FeedState() },
+) {
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    val catalog = remember { feedPages() }
-    val results = remember { feedPages() }
-    /** True from the search until the user clears the field. */
-    var searched by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    val pages = if (searched) results else catalog
+    val scope = container.scope
+    val catalog = state.catalog
+    val results = state.results
+    val pages = if (state.searched) results else catalog
 
     suspend fun fetch(address: String) =
         Opds.parse(container.model.fetch(address, source), address).let { PageLoader.Page(it, it.next) }
 
     LaunchedEffect(url) {
-        catalog.load(scope) {
+        if (catalog.content == null && catalog.fault == null && !catalog.loading) catalog.load(scope) {
             fetch(url).also { if (url == source.url) container.model.learn(source.id, SourceKind.Opds, it.content.title) }
         }
     }
@@ -319,9 +334,9 @@ fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, tit
 
     fun search() {
         val search = catalog.content?.search ?: return
-        val words = query
+        val words = state.query
         if (words.isBlank()) return
-        searched = true
+        state.searched = true
         results.load(scope) {
             val template = when (search) {
                 is OpdsSearch.Template -> search.text
@@ -331,9 +346,9 @@ fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, tit
         }
     }
 
-    SubScreen(if (searched) "Results" else catalog.content?.title ?: title, onBack) {
+    SubScreen(if (state.searched) "Results" else catalog.content?.title ?: title, onBack) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp),
+            columns = GridCells.Adaptive(112.dp), state = state.scroll,
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -341,11 +356,11 @@ fun OpdsFeedScreen(container: AppContainer, source: SourceLink, url: String, tit
             if (catalog.content?.search != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     OutlinedTextField(
-                        value = query,
+                        value = state.query,
                         onValueChange = {
-                            query = it
+                            state.query = it
                             if (it.isEmpty()) {
-                                searched = false
+                                state.searched = false
                                 results.clear()
                             }
                         },
