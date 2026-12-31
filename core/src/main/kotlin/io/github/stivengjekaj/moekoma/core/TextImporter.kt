@@ -139,13 +139,16 @@ object Fb2Importer {
 
         // Each section with text is a chapter. A section that only holds sections gives its title to the first of them.
         val chapters = mutableListOf<Pair<String?, String>>()
+        fun add(name: String?, heading: String?, body: String) {
+            chapters += name to ((heading?.let { "<h2>${Xhtml.escape(it)}</h2>\n" } ?: "") + body)
+        }
         fun walk(section: XmlElement, inherited: String?) {
             val own = section.child("title")?.allText.nonEmpty()
             val body = content(section)
             val subsections = section.children("section")
             val joined = listOfNotNull(inherited, own).joinToString(": ").nonEmpty()
             if (body.isNotBlank() || subsections.isEmpty()) {
-                chapters += joined to ((own?.let { "<h2>${Xhtml.escape(it)}</h2>\n" } ?: "") + body)
+                add(joined, own, body)
                 subsections.forEach { walk(it, null) }
             } else {
                 subsections.forEachIndexed { index, sub -> walk(sub, if (index == 0) joined else null) }
@@ -153,6 +156,11 @@ object Fb2Importer {
         }
         for (body in root.children("body")) {
             if (body["name"] == "notes") continue
+            // The text before the first section, such as the epigraph of the book, is a chapter.
+            content(body).nonEmpty()?.let { start ->
+                val name = body.child("title")?.allText.nonEmpty()
+                add(name, name, start)
+            }
             body.children("section").forEach { walk(it, null) }
         }
         if (chapters.isEmpty()) throw NovelException.NoChapters()

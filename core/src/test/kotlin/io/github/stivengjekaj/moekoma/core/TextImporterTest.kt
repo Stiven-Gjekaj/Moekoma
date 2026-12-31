@@ -132,4 +132,11 @@ class TextImporterTest {
         )) assertTrue(part + "\n" + text, part in text)
         assertTrue(text, "<p></p>" !in text)
     }
+
+    @Test fun makesAChapterOfTheTextBeforeTheFirstSectionOfAnFb2() {
+        val (chapters, texts) = fb2("""<body><title><p>The book</p></title><epigraph><p>A quote</p></epigraph>
+            <section><p>Text.</p></section></body><body name="notes"><p>Notes</p><section><p>A note.</p></section></body>""")
+        assertEquals(listOf("The book", null), chapters.map { it.title })
+        assertTrue(texts[0], "<h2>The book</h2>\n<blockquote><p>A quote</p></blockquote>" in texts[0])
+    }
 }
