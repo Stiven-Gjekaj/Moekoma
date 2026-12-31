@@ -89,6 +89,8 @@ object MobiImporter {
 
     private fun mobi6(db: PalmDb, header: MobiHeader, fallbackTitle: String): Book {
         val raw = text(db, header, 0)
+        val plain = if (db.type == "TEXtREAd") plainParts(raw) else null
+        if (plain != null) return Book(fallbackTitle, null, null, null, plain, emptyList(), emptyList(), null)
         var html = decodeText(raw, header.encoding)
         val images = resources(db, header, 0)
         // <img recindex="00003"> points to the third image record.
@@ -106,6 +108,13 @@ object MobiImporter {
             header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
             header.exth.language, parts, images.files, emptyList(), images.cover,
         )
+    }
+
+    /** The parts of a PalmDOC book of plain text, or null when the text is HTML. */
+    private fun plainParts(raw: ByteArray): List<String>? {
+        val text = TextDecoding.decode(raw)
+        if (text.isBlank() || Regex("</?[a-z][^<>]*>", RegexOption.IGNORE_CASE) in text) return null
+        return TextImporter.split(text).map { (title, words) -> document(title, TextImporter.body(title, words)) }
     }
 
     // KF8
@@ -400,9 +409,12 @@ class PalmDb(private val data: ByteArray) {
     val records: List<IntRange>
     val size get() = data.size
 
+    /** "BOOKMOBI", or "TEXtREAd" for a PalmDOC book. */
+    val type: String
+
     init {
         if (data.size < 78) throw MobiException.NotMobi()
-        val type = String(data, 60, 8, Charsets.ISO_8859_1)
+        type = String(data, 60, 8, Charsets.ISO_8859_1)
         if (type != "BOOKMOBI" && type != "TEXtREAd") throw MobiException.NotMobi()
         val count = data.u16(76)
         if (data.size < 78 + count * 8) throw MobiException.NotMobi()

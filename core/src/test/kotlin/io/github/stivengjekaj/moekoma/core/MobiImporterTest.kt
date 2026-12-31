@@ -170,4 +170,15 @@ class MobiImporterTest {
         )) assertTrue("Hello" in File(importFile("a.azw3", file).second, "text/00001.html").readText())
         assertThrows(MobiException.NotMobi::class.java) { importFile("a.azw3", book(text, listOf(far), mapOf(36 to 8L, 0xF8 to 2L, 0xFC to 2L))) }
     }
+
+    @Test fun makesChaptersAndParagraphsOfAPlainPalmDocText() {
+        fun chapters(words: String): List<String> {
+            val folder = importFile("a.prc", book(words.toByteArray(), fields = null)).second
+            return Novel.load(folder).chapters.map { "${it.title} " + File(folder, it.path).readText() }
+        }
+        val plain = chapters("Café one, 1 < 2.\n\nLine two.\n")
+        assertTrue(plain[0], "<p>Café one, 1 &lt; 2.</p>\n<p>Line two.</p>" in plain[0])
+        assertEquals(listOf("Chapter 1", "Chapter 2"), chapters("Chapter 1\nOne.\nChapter 2\nTwo.\n").map { it.take(9) })
+        assertTrue("<h1>Title</h1>" in chapters("<h1>Title</h1><p>x</p>")[0])
+    }
 }

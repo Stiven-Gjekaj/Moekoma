@@ -63,12 +63,15 @@ object TextImporter {
         return parts
     }
 
+    /** The heading and the paragraphs of a chapter of plain text. */
+    internal fun body(title: String?, text: String): String =
+        (title?.let { "<h2>${Xhtml.escape(it)}</h2>\n" } ?: "") + Xhtml.paragraphs(text)
+
     internal fun write(chapters: List<Pair<String?, String>>, title: String, author: String? = null, summary: String? = null, language: String? = null, folder: File): Novel {
         val dir = File(folder, "chapters").apply { mkdirs() }
         val list = chapters.mapIndexed { index, (chapterTitle, text) ->
             val name = "%04d.xhtml".format(index + 1)
-            val head = chapterTitle?.let { "<h2>${Xhtml.escape(it)}</h2>\n" } ?: ""
-            File(dir, name).writeText(Xhtml.document(chapterTitle, head + Xhtml.paragraphs(text), language))
+            File(dir, name).writeText(Xhtml.document(chapterTitle, body(chapterTitle, text), language))
             Novel.Chapter(title = chapterTitle, path = "chapters/$name")
         }
         val novel = Novel(title = title, author = author, summary = summary, language = language, chapters = list)
