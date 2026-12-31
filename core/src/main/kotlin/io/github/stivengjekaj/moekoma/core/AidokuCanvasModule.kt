@@ -3,6 +3,7 @@ package io.github.stivengjekaj.moekoma.core
 import com.dylibso.chicory.wasm.types.ValType
 import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.float
 import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.result
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -51,7 +52,7 @@ internal fun AidokuHost.installCanvas(define: Define) {
         // The part of the image has whole pixels, as CGRect.integral gives.
         val x = floor(float(a[2]))
         val y = floor(float(a[3]))
-        val source = AidokuRect(x, y, kotlin.math.ceil(float(a[2]) + float(a[4])) - x, kotlin.math.ceil(float(a[3]) + float(a[5])) - y)
+        val source = AidokuRect(x, y, ceil(float(a[2]) + float(a[4])) - x, ceil(float(a[3]) + float(a[5])) - y)
         if (source.width <= 0 || source.height <= 0 || source.x >= image.width || source.y >= image.height) return@define result(-4)
         val done = canvas.draw(image, source, AidokuRect(float(a[6]), float(a[7]), float(a[8]), float(a[9])))
         result(if (done) 0 else -4)

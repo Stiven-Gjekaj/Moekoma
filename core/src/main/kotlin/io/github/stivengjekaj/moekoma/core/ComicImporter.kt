@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 
@@ -48,7 +49,7 @@ object ComicImporter {
     /** Imports the files of a comic into [folder], which must not exist. On a fault, [folder] does not stay. */
     fun importComic(files: ComicFiles, fileName: String, folder: File, isFolder: Boolean = false): ImportedComic = guarded(folder) {
         val staging = File(folder, ".staging")
-        if (!staging.mkdirs()) throw java.io.IOException("The folder of the book was not made.")
+        if (!staging.mkdirs()) throw IOException("The folder of the book was not made.")
         val staged = mutableListOf<Pair<String, File>>()
         var info: ComicInfo? = null
         var infoDepth = Int.MAX_VALUE
@@ -73,7 +74,7 @@ object ComicImporter {
         val order = staged.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
         order.forEachIndexed { index, (path, file) ->
             val target = File(folder, pageName(index, path.substringAfterLast('.', "")))
-            if (!file.renameTo(target)) throw java.io.IOException("A page was not moved.")
+            if (!file.renameTo(target)) throw IOException("A page was not moved.")
         }
         staging.deleteRecursively()
         val title = info?.displayTitle ?: title(fileName, isFolder)

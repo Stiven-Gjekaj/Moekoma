@@ -20,6 +20,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -419,7 +420,7 @@ object LibraryStore {
         temporary.writeText(json.encodeToString(Library.serializer(), library))
         if (!temporary.renameTo(file)) {
             file.delete()
-            if (!temporary.renameTo(file)) throw java.io.IOException("The library file was not written.")
+            if (!temporary.renameTo(file)) throw IOException("The library file was not written.")
         }
     }
 }

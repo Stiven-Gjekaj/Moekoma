@@ -1,8 +1,10 @@
 package io.github.stivengjekaj.moekoma.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -54,11 +56,11 @@ object ChapterDownload {
     suspend fun download(
         count: Int, chapter: Novel.Chapter, book: File, fetch: suspend (Int) -> Page, progress: (Int, Int) -> Unit = { _, _ -> },
     ) {
-        if (count == 0) throw java.io.IOException("The chapter has no pages.")
+        if (count == 0) throw IOException("The chapter has no pages.")
         val folder = folder(chapter, book)
         val staging = staging(chapter, book)
         staging.deleteRecursively()
-        if (!staging.mkdirs()) throw java.io.IOException("The folder of the chapter cannot be made.")
+        if (!staging.mkdirs()) throw IOException("The folder of the chapter cannot be made.")
         try {
             for (index in 0 until count) {
                 coroutineContext.ensureActive()
@@ -68,9 +70,9 @@ object ChapterDownload {
                     try {
                         val got = fetch(index)
                         // A site can answer with a page of HTML, such as a check or a refusal of hotlinks.
-                        if (!isImage(got.bytes)) throw java.io.IOException("Page ${index + 1} is not an image.")
+                        if (!isImage(got.bytes)) throw IOException("Page ${index + 1} is not an image.")
                         page = got
-                    } catch (e: kotlinx.coroutines.CancellationException) {
+                    } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         attempt++
@@ -83,7 +85,7 @@ object ChapterDownload {
             }
             File(staging, COMPLETE).writeBytes(ByteArray(0))
             folder.deleteRecursively()
-            if (!staging.renameTo(folder)) throw java.io.IOException("The chapter was not saved.")
+            if (!staging.renameTo(folder)) throw IOException("The chapter was not saved.")
         } catch (e: Throwable) {
             staging.deleteRecursively()
             throw e

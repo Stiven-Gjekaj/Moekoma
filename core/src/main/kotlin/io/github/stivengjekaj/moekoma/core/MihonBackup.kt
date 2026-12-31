@@ -6,6 +6,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -150,9 +151,9 @@ object MihonBackup {
         }
         val book = Book(
             title = entry.title, author = entry.author, summary = entry.summary, format = BookFormat.Series, fileName = sourceName,
-            pageCount = novel.chapters.size, added = (entry.added ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+            pageCount = novel.chapters.size, added = (entry.added ?: now()).truncatedTo(ChronoUnit.SECONDS),
             // The user can start a series and finish no chapter.
-            lastRead = if (last != null || entry.lastRead != null) (entry.lastRead ?: now()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS) else null,
+            lastRead = if (last != null || entry.lastRead != null) (entry.lastRead ?: now()).truncatedTo(ChronoUnit.SECONDS) else null,
             page = page, position = if (finished) 1.0 else 0.0, finished = finished,
             origin = BookOrigin(list, entry.source, entry.url), listed = entry.favorite,
             categories = entry.categories.mapNotNull { name -> categories.firstOrNull { it.name == name }?.id },

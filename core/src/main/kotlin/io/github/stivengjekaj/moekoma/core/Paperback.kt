@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Entities
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -188,7 +189,7 @@ class PaperbackExtension private constructor(
                 val data = runCatching { Base64.getDecoder().decode(clean) }.getOrNull() ?: return@defineBinding null
                 // A text comes back as a string, and other bytes as an ArrayBuffer, as the Paperback app does.
                 val decoder = Charsets.UTF_8.newDecoder()
-                runCatching { decoder.decode(java.nio.ByteBuffer.wrap(data)).toString() }.getOrNull() ?: data
+                runCatching { decoder.decode(ByteBuffer.wrap(data)).toString() }.getOrNull() ?: data
             }
             runtime.defineBinding("pb_digest") { args ->
                 val bytes = PaperbackCrypto.digest(args[0] as String, args[1] as? ByteArray ?: ByteArray(0))

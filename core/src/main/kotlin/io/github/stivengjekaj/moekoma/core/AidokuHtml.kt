@@ -12,6 +12,7 @@ import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.select.Elements
 import java.io.ByteArrayInputStream
+import java.nio.charset.Charset
 
 /**
  * The html module of aidoku-rs, with jsoup, which the sources expect. As in Asabunko, which uses SwiftSoup.
@@ -22,7 +23,7 @@ internal object AidokuHtml {
     fun parse(response: HttpResponse): Document {
         val charset = response.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
             ?.let { CHARSET.find(it)?.groupValues?.get(1) }
-            ?.takeIf { runCatching { java.nio.charset.Charset.forName(it) }.isSuccess }
+            ?.takeIf { runCatching { Charset.forName(it) }.isSuccess }
         return Jsoup.parse(ByteArrayInputStream(response.body), charset, response.url)
     }
 

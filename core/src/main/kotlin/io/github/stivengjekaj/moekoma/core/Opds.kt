@@ -63,7 +63,7 @@ data class OpdsPublication(
          * it needs no call.
          */
         fun komgaProgress(page: Int): HttpRequest? {
-            val uri = runCatching { java.net.URI(template.replace("{pageNumber}", "0").replace("{maxWidth}", "0")) }.getOrNull() ?: return null
+            val uri = runCatching { URI(template.replace("{pageNumber}", "0").replace("{maxWidth}", "0")) }.getOrNull() ?: return null
             val path = uri.rawPath?.split('/') ?: return null
             val books = path.lastIndexOf("books")
             if (books < 0 || books + 2 >= path.size || path[books + 2] != "pages") return null

@@ -1,5 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
+import java.io.ByteArrayOutputStream
+
 /**
  * Reads the title and the author of a PDF from its Info dictionary. The renderer of Android does not
  * give them. A PDF that keeps its Info dictionary in a compressed object stream gives nothing, and the
@@ -51,7 +53,7 @@ object PdfMetadata {
 
     /** A string such as (Night \(1\) Notes), with its escapes and its nested parentheses. */
     private fun literal(text: String, open: Int): String? {
-        val bytes = java.io.ByteArrayOutputStream()
+        val bytes = ByteArrayOutputStream()
         var depth = 0
         var i = open
         while (i < text.length) {
