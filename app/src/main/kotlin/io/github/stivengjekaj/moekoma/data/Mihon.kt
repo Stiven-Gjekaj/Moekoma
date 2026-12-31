@@ -61,10 +61,21 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
         setUpInjekt(context.applicationContext as Application)
     }
 
-    /** The file of the APK of a source. Two sources of one extension have the same file. */
+    /**
+     * The file of the APK of a source. Two sources of one extension have the same file. The name starts with the hash of
+     * the URL, because two repositories can have an APK with the same name.
+     */
     private fun apkFile(info: SourceInfo): File {
-        val name = info.code.substringBefore('?').substringAfterLast('/').ifEmpty { "extension.apk" }
-        return File(folder, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        val name = info.code.substringBefore('?').substringAfterLast('/').ifEmpty { "extension.apk" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val hash = MessageDigest.getInstance("SHA-256").digest(info.code.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        return File(folder, "$hash-$name")
+    }
+
+    /** The file of an installed APK. Moekoma 2.1.0 and older gave it the name of the URL only, and such a file stays in use. */
+    private fun installedFile(info: SourceInfo): File {
+        val file = apkFile(info)
+        if (file.isFile) return file
+        return File(folder, file.name.substringAfter('-')).takeIf { it.isFile } ?: file
     }
 
     /**
@@ -73,7 +84,8 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
      */
     suspend fun install(info: SourceInfo, signingKey: String) = withContext(Dispatchers.IO) {
         val target = apkFile(info)
-        if (target.isFile) return@withContext
+        // Another line of the source list can have the same APK and a different key.
+        if (target.isFile) return@withContext check(target, signingKey)
         folder.mkdirs()
         val part = File(folder, target.name + ".part")
         http.newCall(Request.Builder().url(info.code).build()).execute().use { response ->
@@ -92,8 +104,8 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
 
     /** Removes the APK of a source when no other installed source uses it. */
     fun uninstall(info: SourceInfo, others: List<SourceInfo>) {
-        val file = apkFile(info)
-        if (others.any { apkFile(it) == file }) return
+        val file = installedFile(info)
+        if (others.any { installedFile(it) == file }) return
         synchronized(loaded) { loaded.remove(file.path) }
         file.setWritable(true)
         file.delete()
@@ -145,7 +157,7 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
 
     /** Loads the source of an installation. The classes of one APK load one time. */
     suspend fun load(installed: InstalledSource): OnlineSource = withContext(Dispatchers.IO) {
-        val file = apkFile(installed.info)
+        val file = installedFile(installed.info)
         if (!file.isFile) throw MihonException("The extension of ${installed.info.name} is not on this device. Save the source list again.")
         val sources = synchronized(loaded) { loaded[file.path] } ?: loadApk(file).also { synchronized(loaded) { loaded[file.path] = it } }
         val source = sources.firstOrNull { it.id.toString() == installed.info.id } as? CatalogueSource
