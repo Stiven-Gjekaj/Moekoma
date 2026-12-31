@@ -46,6 +46,7 @@ import io.github.stivengjekaj.moekoma.data.BrowserChecks
 import io.github.stivengjekaj.moekoma.AppContainer
 import io.github.stivengjekaj.moekoma.core.OnlineChapter
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import io.github.stivengjekaj.moekoma.core.place
 import io.github.stivengjekaj.moekoma.data.ChapterContent
 import io.github.stivengjekaj.moekoma.ui.theme.Gutter
 import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
@@ -59,7 +60,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     val library by container.model.library.collectAsState()
     val prefs by container.settings.preferences.collectAsState()
     val book = library.books.firstOrNull { it.id == bookId } ?: return
-    val novel = remember(bookId, book.pageCount) { container.model.novel(book) }
+    var novel by remember { mutableStateOf(container.model.novel(book)) }
     var chapter by remember { mutableIntStateOf(book.page.coerceIn(0, maxOf((novel?.chapters?.size ?: 1) - 1, 0))) }
     // The number of the chapters that the user opened.
     var opened by remember { mutableIntStateOf(0) }
@@ -70,6 +71,15 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     var showChapters by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val count = novel?.chapters?.size ?: 0
+
+    // A check for new chapters can put one before the open chapter, which then has a new place. The pages stay.
+    LaunchedEffect(book.pageCount) {
+        val old = novel ?: return@LaunchedEffect
+        if (old.chapters.size == book.pageCount) return@LaunchedEffect
+        val new = container.model.novel(book) ?: return@LaunchedEffect
+        chapter = new.place(chapter, old) ?: return@LaunchedEffect
+        novel = new
+    }
 
     // The reader of pages takes Back when the pages show.
     BackHandler(onBack = onClose)
@@ -154,8 +164,8 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
                 }
             }
         }
-        if (showChapters && novel != null) {
-            ChapterList(novel.chapters.map { it.title }, chapter, onPick = { go(it); showChapters = false }, onClose = { showChapters = false })
+        if (showChapters) {
+            ChapterList(novel?.chapters.orEmpty().map { it.title }, chapter, onPick = { go(it); showChapters = false }, onClose = { showChapters = false })
         }
     }
 }

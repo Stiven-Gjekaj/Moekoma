@@ -119,4 +119,23 @@ class SeriesReaderTest : ScreenTest() {
         waitFor("the first page") { has("1 of 3") }
         assertEquals(0.0, now(book).position, 0.0)
     }
+
+    @Test
+    fun theReaderStaysAtItsChapterWhenANewChapterComesBeforeIt() {
+        val asked = mutableListOf<String>()
+        source.onContent = { asked += it.id; pages(3) }
+        val book = open(2) { it.copy(page = 1, position = 1.0) }
+        waitFor("the last page") { has("3 of 3") }
+        val folder = container.model.folder(book)
+        val old = Novel.load(folder)
+        old.copy(chapters = listOf(Novel.Chapter("Chapter 0", "chapters/00003.html", "c0")) + old.chapters).save(folder)
+        rule.runOnUiThread { container.model.update(book.id) { it.copy(pageCount = 3, page = 2) } }
+        rest(300)
+        assertTrue(texts().toString(), has("Chapter 2"))
+        assertTrue(has("3 of 3"))
+        tap("Previous chapter")
+        waitFor("the chapter before it") { has("1 of 3") }
+        assertEquals(1, now(book).page)
+        assertEquals(listOf("c2", "c1"), asked)
+    }
 }
