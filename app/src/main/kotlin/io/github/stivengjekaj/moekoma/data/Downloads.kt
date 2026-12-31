@@ -106,7 +106,12 @@ class Downloads(private val context: Context, private val model: AppModel, priva
     fun cancel(book: UUID, end: Int = Int.MAX_VALUE) {
         val active = state.value.queue.active
         change { state -> state.copy(queue = state.queue.cancel(book, end), failed = state.failed.filterKeys { it.book != book || it.chapter >= end }) }
-        if (active != null && state.value.queue.active != active) current?.cancel()
+        if (active != null && state.value.queue.active == null) current?.cancel()
+    }
+
+    /** Moves the downloads of a book to the new places of its chapters. [places] has the new place of each old chapter. */
+    fun moveChapters(book: UUID, places: List<Int>) = change { state ->
+        state.copy(queue = state.queue.move(book, places), failed = state.failed.mapKeys { it.key.moved(book, places) }, changes = state.changes + 1)
     }
 
     /** Downloads the chapters of a book that did not download, again. */
@@ -135,7 +140,7 @@ class Downloads(private val context: Context, private val model: AppModel, priva
                 }
                 current = work
                 // The user can stop the chapter before the download has its coroutine.
-                if (state.value.queue.active != job) work.cancel()
+                if (state.value.queue.active == null) work.cancel()
                 work.join()
                 current = null
                 val failure = fault
@@ -143,10 +148,10 @@ class Downloads(private val context: Context, private val model: AppModel, priva
                 if (book != null && model.library.value.books.none { it.id == book.id }) withContext(Dispatchers.IO) { model.folder(book).deleteRecursively() }
                 change { state ->
                     // A chapter that the user stopped has no fault.
-                    val stopped = state.queue.active != job
+                    val ended = state.queue.active
                     state.copy(
                         queue = state.queue.finish(), progress = null, changes = state.changes + 1,
-                        failed = if (failure != null && !stopped) state.failed + (job to failure) else state.failed,
+                        failed = if (failure != null && ended != null) state.failed + (ended to failure) else state.failed,
                     )
                 }
             }

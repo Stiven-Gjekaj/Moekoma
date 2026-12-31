@@ -3,6 +3,7 @@ package io.github.stivengjekaj.moekoma.data
 import io.github.stivengjekaj.moekoma.FakeSource
 import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.core.DownloadQueue
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -70,5 +71,27 @@ class DownloadsTest : ModelTest() {
         container.downloads.downloadChapters(book)
         container.downloads.remove(book, end = 2)
         assertEquals(listOf(2, 3), container.downloads.state.value.queue.jobs.map { it.chapter })
+    }
+
+    @Test fun theDownloadsOfABookMoveToTheNewPlacesOfItsChapters() {
+        val source = FakeSource("n", novels = true)
+        val made = install(source)
+        val book = addSeries(made, 3)
+        val other = addSeries(made, 3, series = "o", title = "Other")
+        val answer = CompletableDeferred<Unit>()
+        source.onContent = { answer.await(); throw IOException("the server is off") }
+        container.downloads.enqueue(listOf(DownloadQueue.Job(book.id, 1), DownloadQueue.Job(book.id, 2), DownloadQueue.Job(other.id, 2)))
+        val run = container.scope.launch { container.downloads.run { _, _, _ -> } }
+        until("the first download") { container.downloads.state.value.queue.active != null }
+        // A new chapter comes after the first one.
+        container.downloads.moveChapters(book.id, listOf(0, 2, 3))
+        assertEquals(listOf(2, 3, 2), container.downloads.state.value.queue.jobs.map { it.chapter })
+        container.downloads.cancel(other.id)
+        container.downloads.cancel(book.id, end = 0)
+        answer.complete(Unit)
+        until("the end of the queue") { run.isCompleted }
+        assertEquals(true, DownloadQueue.Job(book.id, 2) in container.downloads.state.value.failed)
+        container.downloads.moveChapters(book.id, listOf(0, 1, 3, 4))
+        assertEquals(true, DownloadQueue.Job(book.id, 3) in container.downloads.state.value.failed)
     }
 }

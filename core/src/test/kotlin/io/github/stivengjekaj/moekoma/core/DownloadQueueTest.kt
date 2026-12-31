@@ -27,6 +27,12 @@ class DownloadQueueTest {
         assertEquals(listOf(Job(other, 0)) + jobs(0, 1), stopped.add(jobs(0, 1)).finish().jobs)
     }
 
+    @Test fun aMoveGivesTheChaptersOfOneBookTheirNewPlaces() {
+        val queue = DownloadQueue().add(jobs(0, 1) + Job(other, 1)).start().move(book, listOf(1, 3))
+        assertEquals(Job(book, 1), queue.active)
+        assertEquals(listOf(Job(book, 3), Job(other, 1)), queue.waiting)
+    }
+
     @Test fun aCancelBeforeAChapterKeepsTheChaptersFromThatOne() {
         assertEquals(jobs(2, 3), DownloadQueue().add(jobs(0, 1, 2, 3)).start().cancel(book, end = 2).jobs)
     }

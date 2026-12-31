@@ -12,7 +12,10 @@ data class DownloadQueue(
 ) {
     /** A chapter of a book, by its place in the book. */
     @Serializable
-    data class Job(@Serializable(with = UuidSerializer::class) val book: UUID, val chapter: Int)
+    data class Job(@Serializable(with = UuidSerializer::class) val book: UUID, val chapter: Int) {
+        /** The same chapter after new chapters came between the chapters of [book]. */
+        fun moved(book: UUID, places: List<Int>): Job = if (this.book == book) copy(chapter = places.getOrElse(chapter) { chapter }) else this
+    }
 
     /** Each chapter that did not finish, in order. */
     val jobs: List<Job> get() = listOfNotNull(active) + waiting
@@ -34,4 +37,7 @@ data class DownloadQueue(
         fun leaves(job: Job) = job.book == book && job.chapter < end
         return DownloadQueue(waiting.filterNot(::leaves), active?.takeUnless(::leaves))
     }
+
+    /** Moves the chapters of a book to their new places. [places] has the new place of each old chapter. */
+    fun move(book: UUID, places: List<Int>): DownloadQueue = DownloadQueue(waiting.map { it.moved(book, places) }, active?.moved(book, places))
 }
