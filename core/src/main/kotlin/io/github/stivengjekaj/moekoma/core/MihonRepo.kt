@@ -101,9 +101,6 @@ object MihonRepo {
         }
     }
 
-    private fun gunzip(data: ByteArray): ByteArray =
-        if (data.size > 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(data)).readBytes() else data
-
     @Serializable
     private class LegacyRepo(@SerialName("index_v2") val indexV2: String? = null, val meta: Meta) {
         @Serializable
@@ -168,3 +165,7 @@ object MihonRepo {
         @ProtoNumber(4) val homeUrl: String = "",
     )
 }
+
+/** The bytes of a file that can be in gzip. */
+internal fun gunzip(data: ByteArray): ByteArray =
+    if (data.size > 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(data)).readBytes() else data

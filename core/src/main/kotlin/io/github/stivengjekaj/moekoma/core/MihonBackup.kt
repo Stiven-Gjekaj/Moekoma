@@ -4,11 +4,9 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
-import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
-import java.util.zip.GZIPInputStream
 
 /**
  * A backup of Mihon, a `.tachibk` file: Protocol Buffers in gzip. The field numbers are the numbers of the backup of
@@ -101,8 +99,7 @@ object MihonBackup {
     class NotABackupException : Exception("The file is not a backup of Mihon.")
 
     private fun decode(bytes: ByteArray): File = runCatching {
-        val data = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(bytes)).readBytes() else bytes
-        ProtoBuf.decodeFromByteArray(File.serializer(), data)
+        ProtoBuf.decodeFromByteArray(File.serializer(), gunzip(bytes))
     }.getOrElse { throw NotABackupException() }
 
     fun parse(bytes: ByteArray): Content {
