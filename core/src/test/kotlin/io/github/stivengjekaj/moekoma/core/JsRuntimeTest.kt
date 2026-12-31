@@ -122,4 +122,12 @@ class JsRuntimeTest {
         assertEquals("中文", runtime.invoke(String.serializer(), "async () => await (await fetch('https://a.test/')).text()"))
         runtime.close()
     }
+
+    @Test fun readsTextWithAByteOrderMark() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(mapOf("https://a.test/api" to Triple(200, "application/json", "\uFEFF{\"a\":1}"))))
+        assertEquals("1", runtime.invoke("async () => (await (await fetch('https://a.test/api')).json()).a"))
+        assertEquals("A", JsRuntime.decode(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x41, 0), "utf-16le"))
+        assertEquals("A", JsRuntime.decode(byteArrayOf(0xFE.toByte(), 0xFF.toByte(), 0, 0x41), "utf-16be"))
+        runtime.close()
+    }
 }

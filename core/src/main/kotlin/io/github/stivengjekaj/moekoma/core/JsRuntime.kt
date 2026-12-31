@@ -117,8 +117,8 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
             return runCatching { Charset.forName(wide) }.getOrDefault(Charsets.UTF_8)
         }
 
-        /** Decodes bytes with the label of an encoding, such as "utf-8", "gbk", or "shift_jis". */
-        fun decode(bytes: ByteArray, label: String): String = String(bytes, charset(label))
+        /** Decodes bytes with the label of an encoding, such as "utf-8", "gbk", or "shift_jis". The text has no byte order mark, because JSON.parse refuses the mark. */
+        fun decode(bytes: ByteArray, label: String): String = String(bytes, charset(label)).removePrefix("\uFEFF")
     }
 
     private suspend fun start() {
