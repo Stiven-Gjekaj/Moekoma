@@ -13,8 +13,10 @@ object TextImporter {
         RegexOption.IGNORE_CASE,
     )
 
-    fun importText(data: ByteArray, fileName: String, folder: File): ImportedNovel =
-        guarded(folder) { ImportedNovel(write(split(TextDecoding.decode(data)), ComicImporter.title(fileName), folder = folder), null) }
+    fun importText(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
+        val text = TextDecoding.decode(data).nonEmpty() ?: throw NovelException.NoChapters()
+        ImportedNovel(write(split(text), ComicImporter.title(fileName), folder = folder), null)
+    }
 
     fun importHtml(data: ByteArray, fileName: String, folder: File): ImportedNovel = guarded(folder) {
         folder.mkdirs()

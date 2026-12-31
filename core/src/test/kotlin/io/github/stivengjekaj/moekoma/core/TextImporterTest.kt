@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.charset.Charset
 import java.util.Base64
+import org.junit.Assert.assertThrows
 
 class TextImporterTest {
     @Test fun splitsAtTheHeadingsOfTheChapters() {
@@ -146,5 +147,11 @@ class TextImporterTest {
         val page = chapterOf("novel.txt", "Chapter 1\n\nThe sun came up.\nShe read.\nHe slept.\n\n\nChapter 2\n\nNoon.\nLunch.\n")
         assertTrue(page, "<p>The sun came up.</p>\n<p>She read.</p>\n<p>He slept.</p>" in page)
         assertEquals("<p>A b</p>\n<p>C</p>", Xhtml.paragraphs("\r\nA\r\nb\r\n\r\nC\r\n"))
+    }
+
+    @Test fun refusesATextFileWithNoText() {
+        for (text in listOf("", " \n\t\r\n")) {
+            assertThrows(NovelException.NoChapters::class.java) { importFile("e.txt", text.toByteArray()) }
+        }
     }
 }
