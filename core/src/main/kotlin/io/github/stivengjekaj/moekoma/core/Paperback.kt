@@ -297,14 +297,7 @@ class PaperbackExtension private constructor(
     suspend fun browse(page: Int, query: String, filters: Map<String, OptionValue>): OnlinePage {
         if (filters.isEmpty()) return if (query.isEmpty()) popular(page) else search(query, page)
         val values = JsonObject(filters.mapValues { (_, value) ->
-            when (value) {
-                is OptionValue.Text -> JsonPrimitive(value.text)
-                is OptionValue.Select -> JsonPrimitive(value.choice)
-                is OptionValue.Multi -> JsonObject(value.included.associateWith { JsonPrimitive("included") } + value.excluded.associateWith { JsonPrimitive("excluded") })
-                is OptionValue.Toggle -> JsonPrimitive(value.on)
-                is OptionValue.Sort -> JsonPrimitive(value.index)
-                is OptionValue.Range -> JsonObject(mapOf("from" to (value.from?.let(::JsonPrimitive) ?: JsonNull), "to" to (value.to?.let(::JsonPrimitive) ?: JsonNull)))
-            }
+            value.toJson { multi -> JsonObject(multi.included.associateWith { JsonPrimitive("included") } + multi.excluded.associateWith { JsonPrimitive("excluded") }) }
         })
         return page("__paperback.browse", listOf(query, values.toString(), page))
     }

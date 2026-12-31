@@ -51,8 +51,6 @@ class LnReaderPlugin private constructor(
         /** The names of the text filters that hold the words of a search, such as the filter "search" of WTR-LAB. */
         val searchFilters = setOf("search", "keyword", "keywords", "query")
 
-        private val json = Json { ignoreUnknownKeys = true }
-
         /** The elements that show something with no text. */
         private val media = Regex("<(img|image|svg|video|audio|iframe)\\b", RegexOption.IGNORE_CASE)
 
@@ -97,7 +95,7 @@ class LnReaderPlugin private constructor(
     }
 
     private fun page(answer: String): OnlinePage {
-        val items = json.parseToJsonElement(answer).objects().mapNotNull { item ->
+        val items = Json.parseToJsonElement(answer).objects().mapNotNull { item ->
             val path = item["path"].content() ?: return@mapNotNull null
             OnlineSeries(path, item["name"].content() ?: path, cover(item["cover"].content()))
         }
@@ -110,13 +108,13 @@ class LnReaderPlugin private constructor(
     suspend fun search(query: String, page: Int) = page(runtime.invoke("(q, page) => plugin.searchNovels(q, page)", listOf(query, page)))
 
     suspend fun details(series: OnlineSeries): OnlineDetails {
-        val novel = json.parseToJsonElement(runtime.invoke("(path) => plugin.parseNovel(path)", listOf(series.id))).jsonObject
+        val novel = Json.parseToJsonElement(runtime.invoke("(path) => plugin.parseNovel(path)", listOf(series.id))).jsonObject
         var chapters = novel["chapters"].objects()
         // A paged plugin gives the chapters of one page at a time.
         val total = (novel["totalPages"] as? JsonPrimitive)?.doubleOrNull?.toInt()
         if (paged && total != null && (total > 1 || chapters.isEmpty())) {
             chapters = (1..maxOf(total, 1)).flatMap { number ->
-                json.parseToJsonElement(runtime.invoke("(path, page) => plugin.parsePage(path, page)", listOf(series.id, number.toString()))).jsonObject["chapters"].objects()
+                Json.parseToJsonElement(runtime.invoke("(path, page) => plugin.parsePage(path, page)", listOf(series.id, number.toString()))).jsonObject["chapters"].objects()
             }
         }
         val genres = novel["genres"].content().orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -149,7 +147,7 @@ class LnReaderPlugin private constructor(
     // Filters and settings
 
     private suspend fun specs(function: String): List<JsonObject> =
-        runCatching { json.parseToJsonElement(runtime.invoke(function)).jsonArray.mapNotNull { it as? JsonObject } }.getOrDefault(emptyList())
+        runCatching { Json.parseToJsonElement(runtime.invoke(function)).objects() }.getOrDefault(emptyList())
 
     private fun choices(spec: JsonObject) = spec["options"].objects().map {
         SourceOption.Choice(it["label"].content().orEmpty(), it["value"].content().orEmpty())
@@ -178,17 +176,9 @@ class LnReaderPlugin private constructor(
     }
 
     /** The value of an option in the form that a plugin reads. */
-    private fun javaScript(value: OptionValue, raw: String): JsonElement = when (value) {
-        is OptionValue.Text -> JsonPrimitive(value.text)
-        is OptionValue.Toggle -> JsonPrimitive(value.on)
-        is OptionValue.Select -> JsonPrimitive(value.choice)
-        is OptionValue.Multi -> if (raw == "XCheckbox") {
-            JsonObject(mapOf("include" to JsonArray(value.included.map(::JsonPrimitive)), "exclude" to JsonArray(value.excluded.map(::JsonPrimitive))))
-        } else {
-            JsonArray(value.included.map(::JsonPrimitive))
-        }
-        is OptionValue.Sort -> JsonPrimitive(value.index)
-        is OptionValue.Range -> JsonObject(mapOf("from" to (value.from?.let(::JsonPrimitive) ?: JsonNull), "to" to (value.to?.let(::JsonPrimitive) ?: JsonNull)))
+    private fun javaScript(value: OptionValue, raw: String): JsonElement = value.toJson { multi ->
+        val included = JsonArray(multi.included.map(::JsonPrimitive))
+        if (raw == "XCheckbox") JsonObject(mapOf("include" to included, "exclude" to JsonArray(multi.excluded.map(::JsonPrimitive)))) else included
     }
 
     /**
