@@ -53,15 +53,12 @@ internal fun AidokuHost.installHtml(define: Define) {
         val element = element(rid) ?: return@withString -6
         if (runCatching { body(element, value) }.isSuccess) 0 else -6
     }
+    fun parse(name: String, body: (String, String) -> Document) = define("html", name, listOf(i32, i32, i32, i32), listOf(i32)) { a ->
+        result(runCatching { body(string(a, 0), string(a, 2)) }.getOrNull()?.let(::add) ?: -3)
+    }
 
-    define("html", "parse", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-        val document = runCatching { Jsoup.parse(string(a, 0), string(a, 2)) }.getOrNull()
-        result(if (document == null) -3 else add(document))
-    }
-    define("html", "parse_fragment", listOf(i32, i32, i32, i32), listOf(i32)) { a ->
-        val document = runCatching { Jsoup.parseBodyFragment(string(a, 0), string(a, 2)) }.getOrNull()
-        result(if (document == null) -3 else add(document))
-    }
+    parse("parse") { html, base -> Jsoup.parse(html, base) }
+    parse("parse_fragment") { html, base -> Jsoup.parseBodyFragment(html, base) }
     define("html", "escape", listOf(i32, i32), listOf(i32)) { a -> result(addString(Entities.escape(string(a, 0)))) }
     define("html", "unescape", listOf(i32, i32), listOf(i32)) { a ->
         val raw = string(a, 0)

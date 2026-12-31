@@ -338,6 +338,12 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         return true
     }
 
+    /** Writes the start of the data for an import. The pointer and the count are its second and its third argument. */
+    private fun copy(data: ByteArray, a: LongArray): Boolean {
+        val count = a[2].toInt()
+        return count in 0..data.size && write(data.copyOf(count), a[1].toInt())
+    }
+
     fun int32(pointer: Int): Int {
         if (pointer < 0 || pointer.toLong() + 4 > byteCount()) return 0
         return memory!!.readInt(pointer)
@@ -455,8 +461,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         define("std", "buffer_len", listOf(i32), listOf(i32)) { a -> result((item(a[0].toInt()) as? ByteArray)?.size ?: -1) }
         define("std", "read_buffer", listOf(i32, i32, i32), listOf(i32)) { a ->
             val data = item(a[0].toInt()) as? ByteArray ?: return@define result(-1)
-            val count = a[2].toInt()
-            if (count < 0 || count > data.size || !write(data.copyOf(count), a[1].toInt())) result(-3) else result(0)
+            result(if (copy(data, a)) 0 else -3)
         }
         define("std", "current_date", emptyList(), listOf(ValType.F64)) {
             longArrayOf(java.lang.Double.doubleToRawLongBits((System.currentTimeMillis() / 1000).toDouble()))
@@ -537,8 +542,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         define("net", "data_len", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.body?.size ?: -8) }
         define("net", "read_data", listOf(i32, i32, i32), listOf(i32)) { a ->
             val response = response(a[0]) ?: return@define result(-8)
-            val count = a[2].toInt()
-            if (count < 0 || count > response.body.size || !write(response.body.copyOf(count), a[1].toInt())) result(-11) else result(0)
+            result(if (copy(response.body, a)) 0 else -11)
         }
         define("net", "get_status_code", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.status ?: -8) }
         define("net", "get_url", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.let { addString(it.url) } ?: -8) }

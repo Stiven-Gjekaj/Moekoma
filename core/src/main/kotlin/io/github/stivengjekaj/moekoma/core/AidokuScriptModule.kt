@@ -40,13 +40,9 @@ internal fun AidokuHost.installScript(define: Define) {
     fun web(rid: Long) = item(rid.toInt()) as? AidokuWebView
 
     define("js", "context_create", emptyList(), listOf(i32)) { result(runCatching { add(AidokuScript.create()) }.getOrDefault(-1)) }
-    define("js", "context_eval", listOf(i32, i32, i32), listOf(i32)) { a ->
+    for ((name, async) in listOf("context_eval" to false, "context_eval_async" to true)) define("js", name, listOf(i32, i32, i32), listOf(i32)) { a ->
         val script = script(a[0]) ?: return@define result(-2)
-        result(script.evaluate(string(a, 1), async = false)?.let(::addString) ?: -1)
-    }
-    define("js", "context_eval_async", listOf(i32, i32, i32), listOf(i32)) { a ->
-        val script = script(a[0]) ?: return@define result(-2)
-        result(script.evaluate(string(a, 1), async = true)?.let(::addString) ?: -1)
+        result(script.evaluate(string(a, 1), async)?.let(::addString) ?: -1)
     }
     define("js", "context_get", listOf(i32, i32, i32), listOf(i32)) { a ->
         val script = script(a[0]) ?: return@define result(-2)
@@ -74,13 +70,9 @@ internal fun AidokuHost.installScript(define: Define) {
         val view = web(a[0]) ?: return@define result(-2)
         result(if (view.waitForLoad()) 0 else -1)
     }
-    define("js", "webview_eval", listOf(i32, i32, i32), listOf(i32)) { a ->
+    for ((name, async) in listOf("webview_eval" to false, "webview_eval_async" to true)) define("js", name, listOf(i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
-        result(view.evaluate(string(a, 1), async = false)?.let(::addString) ?: -1)
-    }
-    define("js", "webview_eval_async", listOf(i32, i32, i32), listOf(i32)) { a ->
-        val view = web(a[0]) ?: return@define result(-2)
-        result(view.evaluate(string(a, 1), async = true)?.let(::addString) ?: -1)
+        result(view.evaluate(string(a, 1), async)?.let(::addString) ?: -1)
     }
     define("js", "webview_add_user_script", listOf(i32, i32, i32, i32, i32), listOf(i32)) { a ->
         val view = web(a[0]) ?: return@define result(-2)
