@@ -24,6 +24,8 @@ _Your files and the sources of the community, in one warm app, on a phone, a tab
   <img src="https://img.shields.io/badge/license-GPL--3.0-17130F?style=flat-square" alt="GPL 3.0 License"/>
 </p>
 
+English · [简体中文](README.zh-Hans.md)
+
 </div>
 
 ---
@@ -97,7 +99,7 @@ Moekoma has no sources in it. Your books stay on your device.
   the History, private reading, the Storage page, and the move of many books
 - "Share the file" of a book, a Home Screen widget of Continue reading,
   and a light tap at the end of a chapter
-- English and Japanese
+- English, Japanese, and Simplified Chinese
 - A layout for phones, and a side bar for tablets
 - The app downloads and installs its own updates
 
