@@ -295,4 +295,23 @@ class PaperbackTest {
         assertEquals(listOf("u"), source.latest(1).items.map { it.id })
         source.close()
     }
+
+    @Test fun asksAgainForTheHeadersOfTheCovers() = runBlocking {
+        val code = """
+            let asked = 0;
+            var source = { Quiet: {
+              async initialise() { Application.registerInterceptor('r', Application.Selector(this, 'out'), Application.Selector(this, 'back')); },
+              async out(request) { asked += 1; if (asked === 1) throw new Error('No network'); return { ...request, headers: { referer: 'https://quiet.test/' } }; },
+              async back(request, response, data) { return data; },
+              async getDiscoverSections() { return []; },
+              async getSearchResults() { return { items: [{ mangaId: 'm', title: 'M', imageUrl: 'https://quiet.test/c.jpg' }] }; }
+            } };
+        """
+        val source = PaperbackExtension.load(info, code, null, "Test", fixedFetcher(emptyMap()))
+        source.search("a", 1)
+        assertEquals(null, source.imageRequest("https://quiet.test/c.jpg").headers["referer"])
+        source.search("a", 1)
+        assertEquals("https://quiet.test/", source.imageRequest("https://quiet.test/c.jpg").headers["referer"])
+        source.close()
+    }
 }

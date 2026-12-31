@@ -236,7 +236,8 @@ class PaperbackExtension private constructor(
         val page = runtime.invoke(Page.serializer(), function, args)
         // The headers of the covers come from the interceptors of the extension, such as a referer.
         if (coverHeaders == null) page.items.firstNotNullOfOrNull { it.cover }?.let { first ->
-            coverHeaders = runCatching { runtime.invoke(MapSerializer(String.serializer(), String.serializer()), "__paperback.imageHeaders", listOf(first)) }.getOrDefault(emptyMap())
+            // After a fault, the next page asks again.
+            coverHeaders = runCatching { runtime.invoke(MapSerializer(String.serializer(), String.serializer()), "__paperback.imageHeaders", listOf(first)) }.getOrNull()
         }
         return OnlinePage(page.items.map { OnlineSeries(it.id, cleanTitle(it.title), it.cover) }, page.hasMore)
     }
