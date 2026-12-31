@@ -165,7 +165,7 @@ private fun SettingsRoot(container: AppContainer, newer: String?, open: (Setting
         Text("Settings", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
 
         if (locked) {
-            Section("The library did not load", footer = "Moekoma does not save while the library file cannot be read, so the file stays as it is. Start a new, empty library. A copy of the old file stays next to it.") {
+            Section("The library did not load", footer = "Moekoma does not save while the library file cannot be read, so the file stays as it is. Restore a backup below, or start a new, empty library. A copy of the old file stays next to it.") {
                 LinkRow("Restore a backup", bold = true, color = palette.accent) { readBackup.launch(arrayOf("application/json", "*/*")) }
                 Divider()
                 LinkRow("Start a new library", bold = true, color = palette.danger) { startingOver = true }

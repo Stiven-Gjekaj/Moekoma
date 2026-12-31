@@ -93,7 +93,7 @@ class AppModel(
             lockedState.value = true
             val copy = runCatching { LibraryStore.keepBroken(libraryFile) }.getOrNull()
             fault.value = "The library file cannot be read. Moekoma does not change it" + (copy?.let { ", and keeps a copy as ${it.name}" } ?: "") +
-                ". Start a new library in Settings."
+                ". Restore a backup, or start a new library in Settings."
         }
     }
 
