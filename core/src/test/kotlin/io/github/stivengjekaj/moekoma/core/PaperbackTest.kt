@@ -278,4 +278,10 @@ class PaperbackTest {
         plain.close()
         indexed.close()
     }
+
+    @Test fun showsAChapterWithAHugeNumber() = runBlocking {
+        val source = small(chapters("[{ chapterId: 'a', sourceManga: manga, chapNum: 1e20, volume: 2 }]"))
+        assertEquals("Vol. 2 Ch. 1.0E20", source.details(OnlineSeries("a", "A")).chapters[0].title)
+        source.close()
+    }
 }

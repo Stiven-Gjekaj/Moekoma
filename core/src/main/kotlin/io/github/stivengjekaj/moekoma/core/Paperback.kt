@@ -198,7 +198,7 @@ class PaperbackExtension private constructor(
             return chapters.reversed()
         }
 
-        private fun number(value: Double) = if (value == Math.rint(value)) value.toLong().toString() else value.toString()
+        private fun number(value: Double) = if (value == Math.rint(value) && Math.abs(value) < Long.MAX_VALUE) value.toLong().toString() else value.toString()
 
         private fun title(chapter: Chapter): String {
             val head = listOfNotNull(
