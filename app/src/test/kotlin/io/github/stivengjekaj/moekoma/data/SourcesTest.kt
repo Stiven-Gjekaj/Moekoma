@@ -5,6 +5,8 @@ import io.github.stivengjekaj.moekoma.ModelTest
 import io.github.stivengjekaj.moekoma.chapters
 import io.github.stivengjekaj.moekoma.core.OnlineDetails
 import io.github.stivengjekaj.moekoma.core.OnlineSeries
+import java.io.File
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
@@ -44,5 +46,23 @@ class SourcesTest : ModelTest() {
         answer.complete(Unit)
         until("the end of the download") { open.isCompleted }
         assertEquals(emptySet<Int>(), container.downloads.downloaded(container.model.library.value.book(book.id)!!))
+    }
+
+    @Test fun aLineThatTheUserRemovesDuringTheInstallInstallsNoSource() {
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        lateinit var base: String
+        base = serve(
+            "/list/plugins.min.json" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"1.0.0","url":"$base/code.js","iconUrl":""}]""".toByteArray() },
+            "/code.js" to { _ -> asked.countDown(); answer.await(); "code".toByteArray() },
+        )
+        container.sources.save("$base/list/plugins.min.json")
+        until("the download of the code") { asked.count == 0L }
+        container.sources.save("")
+        answer.countDown()
+        until("the end of the setup") { container.sources.setup.value == null }
+        pause(500)
+        assertEquals(emptyList<String>(), container.model.library.value.installed.map { it.info.id })
+        assertEquals(emptyList<String>(), File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toList())
     }
 }

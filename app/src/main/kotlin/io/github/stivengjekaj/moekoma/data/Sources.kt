@@ -28,6 +28,7 @@ import io.github.stivengjekaj.moekoma.core.SourceLanguages
 import io.github.stivengjekaj.moekoma.core.SuwayomiServer
 import io.github.stivengjekaj.moekoma.core.SuwayomiSource
 import io.github.stivengjekaj.moekoma.core.SourceLink
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -35,7 +36,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,16 +92,16 @@ class Sources(
 
     /**
      * Replaces the source list and brings each list up to date. The sources of a line that the user removed go too.
-     * A save waits for the save before it, so a source does not install two times.
+     * A save stops the save before it and waits for its end, so a source does not install two times.
      */
     fun save(text: String): List<SourceLink> {
         val before = installed
         val links = model.saveSources(text)
         val kept = links.map { it.id }.toSet()
-        for (gone in before.filter { it.list !in kept }) removeCode(gone)
+        for (gone in before.filter { it.list !in kept }) removeCode(gone, kind(gone))
         val previous = setUpJob
         setUpJob = scope.launch {
-            previous?.join()
+            previous?.cancelAndJoin()
             setUp(links)
             // A series of a Mihon backup comes in when its source installs.
             runCatching { importPendingMihon() }
@@ -181,6 +185,7 @@ class Sources(
     private suspend fun setUp(links: List<SourceLink>) {
         val failed = mutableListOf<String>()
         for (start in links) {
+            currentCoroutineContext().ensureActive()
             var link = start
             if (link.kind == null) {
                 val kind = runCatching { SourceKind.detect(model.fetch(link.url, link)) }.getOrNull()
@@ -194,6 +199,8 @@ class Sources(
             if (link.kind == SourceKind.Opds || link.kind == null) continue
             val infos = try {
                 sources(link)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 failed += link.name ?: link.shortAddress
                 continue
@@ -271,6 +278,14 @@ class Sources(
     private suspend fun installAll(infos: List<SourceInfo>, link: SourceLink) {
         if (infos.isEmpty()) return
         setupState.value = SourceSetup(0, infos.size)
+        try {
+            installEach(infos, link)
+        } finally {
+            setupState.value = null
+        }
+    }
+
+    private suspend fun installEach(infos: List<SourceInfo>, link: SourceLink) {
         // The sources of one APK install one after the other, so that the APK downloads one time.
         val byApk = infos.groupBy { it.code }.values.toList()
         var done = 0
@@ -280,6 +295,7 @@ class Sources(
                 async {
                     gate.withPermit {
                         for (info in group) {
+                            ensureActive()
                             runCatching { install(info, link) }
                             synchronized(this@Sources) { done++ }
                             setupState.value = SourceSetup(done, infos.size)
@@ -288,11 +304,24 @@ class Sources(
                 }
             }.forEach { it.await() }
         }
-        setupState.value = null
     }
 
     /** Downloads the code of a source and keeps it on the device. */
     suspend fun install(info: SourceInfo, link: SourceLink) {
+        val made = InstalledSource(link.id, info)
+        try {
+            download(info, link)
+            LoadedSources.remove(made.id)
+            model.change { library ->
+                if (library.sources.none { it.id == link.id }) library else library.copy(installed = library.installed.filter { it.id != made.id } + made)
+            }
+        } finally {
+            // The user can remove the line while the code downloads. Then the source does not come in, and its code goes.
+            if (model.library.value.sources.none { it.id == link.id }) removeCode(made, link.kind)
+        }
+    }
+
+    private suspend fun download(info: SourceInfo, link: SourceLink) {
         when (link.kind) {
             SourceKind.Mihon -> {
                 val key = synchronized(keys) { keys[link.id] } ?: store(link).signingKey
@@ -304,20 +333,18 @@ class Sources(
             SourceKind.Suwayomi -> {}
             else -> throw MihonException("Moekoma cannot install this kind of source yet.")
         }
-        val made = InstalledSource(link.id, info)
-        LoadedSources.remove(made.id)
-        model.change { library -> library.copy(installed = library.installed.filter { it.id != made.id } + made) }
     }
 
     fun uninstall(source: InstalledSource) {
         model.change { library -> library.copy(installed = library.installed.filter { it.id != source.id }) }
-        removeCode(source)
+        removeCode(source, kind(source))
     }
 
-    private fun removeCode(source: InstalledSource) {
+    /** [kind] comes from the caller, because the line of the source can be gone already. */
+    private fun removeCode(source: InstalledSource, kind: SourceKind?) {
         LoadedSources.remove(source.id)
         val others = installed.filter { it.id != source.id }.map { it.info }
-        when (kind(source)) {
+        when (kind) {
             SourceKind.Kotatsu -> kotatsu.uninstall(source.info, others)
             SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.remove(source)
             SourceKind.Mihon, null -> mihon.uninstall(source.info, others)
