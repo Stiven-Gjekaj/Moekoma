@@ -48,11 +48,29 @@ class XmlElement(val name: String, val attributes: Map<String, String>) {
         fun parse(data: ByteArray): XmlElement? {
             // The parser gets characters, so the declaration with the encoding of the file goes.
             val text = TextDecoding.decodeMarkup(data).replace(Regex("""^\s*<\?xml[^>]*\?>"""), "")
-            val known = Regex("&([A-Za-z][A-Za-z0-9]*);").replace(text) { match ->
-                val value = if (match.groupValues[1] in xmlEntities) match.value else Xhtml.unescape(match.value)
+            val own = ownEntities(text)
+            val known = Regex("&([A-Za-z][A-Za-z0-9._-]*);").replace(text) { match ->
+                val name = match.groupValues[1]
+                val value = if (name in xmlEntities) match.value else own[name] ?: Xhtml.unescape(match.value)
                 if (value == match.value) value else Xhtml.escape(value)
             }
             return build(InputSource(StringReader(known)))
+        }
+
+        /**
+         * The short texts that the DOCTYPE of the document gives a name. The parser of Android leaves them out.
+         * A long text, or one with an element or with another entity, stays for the parser.
+         */
+        private fun ownEntities(text: String): Map<String, String> {
+            val start = text.indexOf("<!DOCTYPE")
+            if (start < 0) return emptyMap()
+            val end = text.indexOf("]>", start)
+            if (end < 0) return emptyMap()
+            return Regex("""<!ENTITY\s+([A-Za-z][A-Za-z0-9._-]*)\s+(?:"([^"<%]{0,200})"|'([^'<%]{0,200})')\s*>""")
+                .findAll(text.substring(start, end))
+                .map { it.groupValues[1] to Xhtml.unescape(it.groupValues[2] + it.groupValues[3]) }
+                .filter { (_, value) -> !Regex("&[A-Za-z]").containsMatchIn(value) }
+                .toList().asReversed().toMap()
         }
 
         private val xmlEntities = setOf("amp", "lt", "gt", "quot", "apos")

@@ -33,4 +33,8 @@ class XmlTreeTest {
             assertEquals(text, found)
         }
     }
+
+    @Test fun readsTheOtherFormsOfAnEntityOfTheDocument() {
+        assertEquals("(c) 2026 A & B", parse("<!DOCTYPE p [<!ENTITY copy '(c)'> <!ENTITY pub.a \"A &#38; B\">]><p>&copy; 2026 &pub.a;</p>").text)
+    }
 }
