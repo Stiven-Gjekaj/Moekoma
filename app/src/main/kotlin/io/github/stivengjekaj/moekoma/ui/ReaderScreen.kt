@@ -230,6 +230,17 @@ private fun MenuLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = LocalPalette.current.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
 }
 
+/** A choice in a menu. A check marks a choice that is on, and [state] tells it to a screen reader. */
+@Composable
+private fun MenuChoice(title: String, on: Boolean, state: String, icon: ImageVector? = null, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(title) },
+        leadingIcon = icon?.let { { Icon(it, null) } },
+        trailingIcon = { if (on) Icon(Icons.Outlined.Check, contentDescription = tr(state), Modifier.size(18.dp)) },
+        onClick = onClick,
+    )
+}
+
 @Composable
 private fun Chrome(
     title: String, page: Int, count: Int, pageLabel: String, mode: ReadingMode, layout: PageLayout,
@@ -254,37 +265,17 @@ private fun Chrome(
                 DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
                     MenuLabel("Fit")
                     PageFit.entries.forEach { fit ->
-                        DropdownMenuItem(
-                            text = { Text(fit.label) },
-                            trailingIcon = { if (fit == layout.fit) Icon(Icons.Outlined.Check, contentDescription = tr("Chosen"), Modifier.size(18.dp)) },
-                            onClick = { layoutMenu = false; onLayout(layout.copy(fit = fit)) },
-                        )
+                        MenuChoice(fit.label, fit == layout.fit, "Chosen") { layoutMenu = false; onLayout(layout.copy(fit = fit)) }
                     }
-                    DropdownMenuItem(
-                        text = { Text("Crop the borders") },
-                        trailingIcon = { if (layout.crop) Icon(Icons.Outlined.Check, contentDescription = tr("On"), Modifier.size(18.dp)) },
-                        onClick = { layoutMenu = false; onLayout(layout.copy(crop = !layout.crop)) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Two pages on a wide screen") },
-                        trailingIcon = { if (layout.spreads) Icon(Icons.Outlined.Check, contentDescription = tr("On"), Modifier.size(18.dp)) },
-                        onClick = { layoutMenu = false; onLayout(layout.copy(spreads = !layout.spreads)) },
-                    )
+                    MenuChoice("Crop the borders", layout.crop, "On") { layoutMenu = false; onLayout(layout.copy(crop = !layout.crop)) }
+                    MenuChoice("Two pages on a wide screen", layout.spreads, "On") { layoutMenu = false; onLayout(layout.copy(spreads = !layout.spreads)) }
                     if (layout.spreads) {
-                        DropdownMenuItem(
-                            text = { Text("Move the pairs by one page") },
-                            trailingIcon = { if (layout.shift) Icon(Icons.Outlined.Check, contentDescription = tr("On"), Modifier.size(18.dp)) },
-                            onClick = { layoutMenu = false; onLayout(layout.copy(shift = !layout.shift)) },
-                        )
+                        MenuChoice("Move the pairs by one page", layout.shift, "On") { layoutMenu = false; onLayout(layout.copy(shift = !layout.shift)) }
                     }
                     HorizontalDivider()
                     MenuLabel("Taps at the edges")
                     TapZones.entries.forEach { taps ->
-                        DropdownMenuItem(
-                            text = { Text(taps.label) },
-                            trailingIcon = { if (taps == layout.taps) Icon(Icons.Outlined.Check, contentDescription = tr("Chosen"), Modifier.size(18.dp)) },
-                            onClick = { layoutMenu = false; onLayout(layout.copy(taps = taps)) },
-                        )
+                        MenuChoice(taps.label, taps == layout.taps, "Chosen") { layoutMenu = false; onLayout(layout.copy(taps = taps)) }
                     }
                 }
             }
@@ -292,12 +283,7 @@ private fun Chrome(
                 IconButton(onClick = { modes = true }) { Icon(mode.icon, contentDescription = tr("Reading mode, ${tr(mode.label)}")) }
                 DropdownMenu(expanded = modes, onDismissRequest = { modes = false }) {
                     ReadingMode.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            leadingIcon = { Icon(option.icon, null) },
-                            trailingIcon = { if (option == mode) Icon(Icons.Outlined.Check, contentDescription = tr("Chosen"), Modifier.size(18.dp)) },
-                            onClick = { modes = false; onMode(option) },
-                        )
+                        MenuChoice(option.label, option == mode, "Chosen", option.icon) { modes = false; onMode(option) }
                     }
                 }
             }
