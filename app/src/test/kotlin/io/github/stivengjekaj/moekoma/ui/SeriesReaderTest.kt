@@ -97,4 +97,14 @@ class SeriesReaderTest : ScreenTest() {
         assertEquals(2, loads)
         assertTrue("The stopped load gave a fault: ${texts()}", has("1 of 2"))
     }
+
+    @Test
+    fun theOpenChapterInTheListOpensAtItsStart() {
+        source.onContent = { pages(3) }
+        val book = open(2) { it.copy(position = 1.0) }
+        waitFor("the last page") { has("3 of 3") }
+        chooseInTheList("Chapter 1")
+        waitFor("the first page") { has("1 of 3") }
+        assertEquals(0.0, now(book).position, 0.0)
+    }
 }

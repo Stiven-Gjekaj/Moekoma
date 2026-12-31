@@ -61,6 +61,8 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     val book = library.books.firstOrNull { it.id == bookId } ?: return
     val novel = remember(bookId, book.pageCount) { container.model.novel(book) }
     var chapter by remember { mutableIntStateOf(book.page.coerceIn(0, maxOf((novel?.chapters?.size ?: 1) - 1, 0))) }
+    // The number of the chapters that the user opened.
+    var opened by remember { mutableIntStateOf(0) }
     var pages by remember { mutableStateOf<List<Any>?>(null) }
     var start by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(0) }
@@ -73,7 +75,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
     BackHandler(onBack = onClose)
 
     val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(chapter, attempt, passes) {
+    LaunchedEffect(opened, attempt, passes) {
         pages = null
         fault = null
         val item = novel?.chapters?.getOrNull(chapter)
@@ -106,6 +108,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
         if (to !in 0 until count) return
         container.model.update(bookId) { it.read(chapter = to, position = 0.0) }
         chapter = to
+        opened++
     }
 
     Box(Modifier.fillMaxSize().background(palette.background)) {
@@ -120,7 +123,7 @@ fun SeriesReaderScreen(container: AppContainer, bookId: UUID, onClose: () -> Uni
                 }
             }
             shown == null -> CircularProgressIndicator(color = palette.accent, modifier = Modifier.align(Alignment.Center))
-            else -> key(chapter) {
+            else -> key(opened) {
                 val title = novel?.chapters?.getOrNull(chapter)?.title?.let { "${book.title} · $it" } ?: book.title
                 PageReader(
                     title, shown, start, library.mode(book), prefs,
