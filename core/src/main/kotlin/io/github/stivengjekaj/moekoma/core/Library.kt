@@ -76,6 +76,8 @@ data class Book(
     val mode: ReadingMode? = null,
     /** The online source of the book, or null for a book from a file. */
     val origin: BookOrigin? = null,
+    /** The entry of an OPDS catalog that gave the file, or null. Its series is the ID of the entry. The book itself is a file. */
+    val publication: BookOrigin? = null,
     /**
      * True when the book is in the read list. A series that the user only opened is not.
      * Before the read list, the user added each book on purpose, so a book with no value is listed.
@@ -155,6 +157,9 @@ data class Library(
 ) {
     /** The book of a series or a novel of a source, when the library has it. */
     fun book(origin: BookOrigin): Book? = books.firstOrNull { it.origin == origin }
+
+    /** True when a book came from this entry of a catalog. */
+    fun hasBook(publication: BookOrigin): Boolean = books.any { it.publication == publication }
 
     /**
      * Links each book of a list that left the source list to an installed source with the same ID. A line that the

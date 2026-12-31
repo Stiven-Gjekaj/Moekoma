@@ -293,4 +293,14 @@ class LibraryTest {
         assertEquals(listOf(7), library.books.single().tracking.map { it.id })
         assertEquals(listOf("Bookmark"), library.marks.map { it.text })
     }
+
+    @Test fun knowsTheEntryOfACatalogThatGaveABook() {
+        val entry = BookOrigin(UUID.randomUUID(), "", "urn:book:1")
+        val file = File(temporaryFolder(), "library.json")
+        LibraryStore.save(Library(books = listOf(Book(title = "A", fileName = "a.epub", pageCount = 1, publication = entry))), file)
+        val library = LibraryStore.load(file)
+        assertTrue(library.hasBook(entry))
+        assertFalse(library.hasBook(entry.copy(series = "urn:book:2")))
+        assertEquals("The book is a file.", null, library.books.single().origin)
+    }
 }
