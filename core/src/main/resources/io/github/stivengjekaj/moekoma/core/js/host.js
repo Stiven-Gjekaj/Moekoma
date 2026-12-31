@@ -13,7 +13,7 @@
     native.timer(id, Math.max(0, Number(ms) || 0));
     return id;
   };
-  globalThis.clearTimeout = function (id) { timers.delete(id); };
+  globalThis.clearTimeout = function (id) { timers.delete(id); native.clearTimer(id); };
   globalThis.setInterval = function (fn, ms, ...args) {
     const id = nextTimer++;
     const wait = Math.max(10, Number(ms) || 0);
@@ -190,7 +190,12 @@
 
   // Runs a function that can give a promise, and gives its result as JSON.
   globalThis.__invoke = async function (fn, ...args) {
-    const value = await fn(...args);
-    return JSON.stringify(value === undefined ? null : value);
+    native.startTimers();
+    try {
+      const value = await fn(...args);
+      return JSON.stringify(value === undefined ? null : value);
+    } finally {
+      native.stopTimers();
+    }
   };
 })();

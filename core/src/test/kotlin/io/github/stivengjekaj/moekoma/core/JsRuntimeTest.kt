@@ -6,8 +6,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import kotlin.system.measureTimeMillis
 
 /** A fetcher with fixed answers, by URL: the status, the type, and the text. */
 fun fixedFetcher(pages: Map<String, Triple<Int, String, String>>, seen: MutableList<HttpRequest>? = null): Fetcher = { request ->
@@ -160,6 +162,24 @@ class JsRuntimeTest {
             })
         """)
         assertEquals("ticks: 2", answer)
+        runtime.close()
+    }
+
+    @Test fun aTimerDoesNotHoldTheAnswerOfACall() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        val time = measureTimeMillis {
+            assertEquals("fast", runtime.invoke(String.serializer(), "() => Promise.race([Promise.resolve('fast'), new Promise((resolve) => setTimeout(resolve, 20000))])"))
+            runtime.invoke("() => { clearTimeout(setTimeout(() => {}, 20000)); }")
+            runtime.evaluate("setInterval(() => {}, 20000);")
+        }
+        assertTrue("The answers came after $time ms", time < 10_000)
+        runtime.close()
+    }
+
+    @Test fun aTimerGoesOnInTheNextCall() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        runtime.invoke("() => { globalThis.later = new Promise((resolve) => setTimeout(() => resolve('later'), 50)); }")
+        assertEquals("later", runtime.invoke(String.serializer(), "() => globalThis.later"))
         runtime.close()
     }
 }

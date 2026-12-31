@@ -6,12 +6,13 @@ import com.dokar.quickjs.binding.AsyncFunctionBinding
 import com.dokar.quickjs.binding.FunctionBinding
 import com.dokar.quickjs.binding.JsObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.Closeable
 import java.nio.charset.Charset
+import java.util.concurrent.ConcurrentHashMap
 
 /** A request of a JavaScript source. */
 class HttpRequest(val url: String, val method: String = "GET", val headers: Map<String, String> = emptyMap(), val body: ByteArray? = null)
@@ -47,6 +49,7 @@ class JsException(message: String) : Exception(message) {
 class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
     private val js = QuickJs.create(Dispatchers.Default)
     private val lock = Mutex()
+    private val wakes = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
     var timeoutMillis = 60_000L
 
     companion object {
@@ -145,7 +148,18 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
             ))
         })
         js.defineBinding("__kt_decode", FunctionBinding { args -> decode(args[0] as? ByteArray ?: ByteArray(0), args[1] as? String ?: "") })
-        js.defineBinding("__kt_sleep", AsyncFunctionBinding { args -> delay((args[0] as Number).toLong()); null })
+        // The answer is true when the time ended, and false when the script does not need the timer now.
+        js.defineBinding("__kt_sleep", AsyncFunctionBinding { args ->
+            val sleep = (args[0] as Number).toLong()
+            val wake = wakes.getOrPut(sleep) { CompletableDeferred() }
+            try {
+                withTimeoutOrNull((args[1] as Number).toLong()) { wake.await() } == null
+            } finally {
+                wakes.remove(sleep)
+            }
+        })
+        // The script can wake a sleep before the coroutine of the sleep starts.
+        js.defineBinding("__kt_wake", FunctionBinding { args -> wakes.getOrPut((args[0] as Number).toLong()) { CompletableDeferred() }.complete(Unit); null })
         js.defineBinding("__kt_log", FunctionBinding { _ -> null })
         evaluate(SHIM, "shim.js")
         evaluate(resource("libraries.js"), "libraries.js")
@@ -208,6 +222,19 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
 private val SHIM = """
 (function () {
   const signed = (b) => b ? new Int8Array(b.buffer, b.byteOffset, b.byteLength) : null;
+  // QuickJS ends a call only when no native function runs. So a timer sleeps only during a call, and it goes on in the next call.
+  const waiting = new Map();
+  let calls = false, sleeps = 0;
+  const sleep = (id) => {
+    const timer = waiting.get(id);
+    timer.sleep = ++sleeps;
+    __kt_sleep(timer.sleep, Math.max(0, timer.end - Date.now())).then((ended) => {
+      if (!ended || !calls || waiting.get(id) !== timer) return;
+      waiting.delete(id);
+      try { __timerFire(id); } catch (e) { __kt_log(String(e)); }
+    });
+  };
+  const wake = (timer) => { if (timer && timer.sleep) __kt_wake(timer.sleep); };
   const unsigned = (b) => b ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(0);
   globalThis.__native = {
     fetch(id, url, method, headers, body) {
@@ -216,7 +243,10 @@ private val SHIM = """
         (e) => __fetchDone(id, String((e && e.message) || e)));
     },
     decode(bytes, label) { return __kt_decode(signed(bytes), label); },
-    timer(id, ms) { __kt_sleep(ms).then(() => { try { __timerFire(id); } catch (e) { __kt_log(String(e)); } }); },
+    timer(id, ms) { waiting.set(id, { end: Date.now() + ms }); if (calls) sleep(id); },
+    clearTimer(id) { wake(waiting.get(id)); waiting.delete(id); },
+    startTimers() { calls = true; for (const id of waiting.keys()) sleep(id); },
+    stopTimers() { calls = false; waiting.forEach(wake); },
     log(message) { __kt_log(String(message)); },
   };
 })();
