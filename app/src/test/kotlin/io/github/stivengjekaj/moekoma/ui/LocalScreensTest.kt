@@ -78,4 +78,11 @@ class LocalScreensTest : ScreenTest() {
         tap("Chapter 5")
         assertEquals(4 to 0.0, now(book).let { it.page to it.position })
     }
+
+    @Test
+    fun aDayHasTheFormOfItsLanguage() {
+        val day = LocalDate.of(2026, 12, 31)
+        assertEquals("Thursday, December 31", dayName(day, Locale.US))
+        assertEquals("12月31日木曜日", dayName(day, Locale.JAPAN))
+    }
 }

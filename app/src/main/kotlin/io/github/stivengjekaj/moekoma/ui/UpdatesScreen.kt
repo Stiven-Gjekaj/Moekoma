@@ -1,5 +1,6 @@
 package io.github.stivengjekaj.moekoma.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import io.github.stivengjekaj.moekoma.ui.theme.LocalPalette
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -105,5 +107,6 @@ private fun UpdateRow(update: ChapterUpdate, book: Book, model: AppModel, downlo
     }
 }
 
-/** The day of a check or a visit, such as "Saturday, October 24". */
-internal fun dayName(day: LocalDate): String = day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+/** The day of a check or a visit, such as "Saturday, October 24". Each language has its own order of the day and the month. */
+internal fun dayName(day: LocalDate, locale: Locale = Locale.getDefault()): String =
+    day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale))
