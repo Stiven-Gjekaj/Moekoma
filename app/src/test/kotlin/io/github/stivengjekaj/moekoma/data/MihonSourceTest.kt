@@ -46,4 +46,10 @@ class MihonSourceTest {
         }
         assertEquals(0, wrong)
     }
+
+    @Test fun aChapterNumberHasTheDigitsOfTheSource() {
+        val chapter = SChapter.create().apply { url = "a"; name = "a"; chapter_number = 7.1f }
+        val answer = runBlocking { withChapters(listOf(chapter)).details(OnlineSeries("s", "Tea")) }
+        assertEquals(7.1, answer.chapters.single().number!!, 0.0)
+    }
 }

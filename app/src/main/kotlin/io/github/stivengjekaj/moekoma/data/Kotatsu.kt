@@ -303,7 +303,7 @@ class KotatsuSource(private val installed: InstalledSource, private val parser: 
             chapters = manga.chapters.orEmpty().map { chapter ->
                 OnlineChapter(
                     id = chapter.url, title = chapter.title?.ifEmpty { null } ?: chapter.name,
-                    number = chapter.number.takeIf { it > 0f }?.toDouble(),
+                    number = chapter.number.takeIf { it > 0f }?.toString()?.toDouble(),
                     date = chapter.uploadDate.takeIf { it > 0 }?.let { dayOf(it) },
                     group = chapter.branch ?: chapter.scanlator,
                 )

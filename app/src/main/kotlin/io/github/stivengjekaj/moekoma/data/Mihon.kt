@@ -243,7 +243,7 @@ class MihonSource(private val installed: InstalledSource, private val source: Ca
         val chapters = update.chapters.asReversed().map { chapter ->
             OnlineChapter(
                 id = id(chapter.url, chapter.memo), title = chapter.name.trim().ifEmpty { "Chapter" },
-                number = chapter.chapter_number.takeIf { it >= 0f }?.toDouble(),
+                number = chapter.chapter_number.takeIf { it >= 0f }?.toString()?.toDouble(),
                 date = chapter.date_upload.takeIf { it > 0 }?.let { dayOf(it) },
                 group = chapter.scanlator?.trim()?.ifEmpty { null },
             )

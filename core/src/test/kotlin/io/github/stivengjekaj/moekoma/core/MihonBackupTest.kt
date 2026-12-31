@@ -37,7 +37,7 @@ class MihonBackupTest {
         val manga = Message().number(1, 4_242L).text(2, "/manga/tea").text(3, "Morning Tea").text(4, "Mina").text(5, "Mina")
             .text(6, "A shop at dawn.").text(7, "Slice of life").text(9, "https://a.test/c.jpg").number(13, 1_800_000_000_000)
             // The newest chapter comes first, with the lowest source order.
-            .message(16, chapter("/c/3", "Ch. 3", 3f, 0, read = false))
+            .message(16, chapter("/c/3", "Ch. 3.1", 3.1f, 0, read = false))
             .message(16, chapter("/c/2", "Ch. 2", 2f, 1, read = true))
             .message(16, chapter("/c/1", "Ch. 1", 1f, 2, read = true))
             .number(17, 1).number(100, 1)
@@ -96,5 +96,9 @@ class MihonBackupTest {
 
     @Test fun refusesAFileThatIsNotABackup() {
         assertThrows(MihonBackup.NotABackupException::class.java) { MihonBackup.parse("hello".toByteArray()) }
+    }
+
+    @Test fun aChapterNumberHasTheDigitsOfTheBackup() {
+        assertEquals(listOf(1.0, 2.0, 3.1), MihonBackup.parse(backup()).entries.single().chapters.map { it.number })
     }
 }

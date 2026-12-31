@@ -111,7 +111,7 @@ object MihonBackup {
                 chapters = chapters.map { chapter ->
                     OnlineChapter(
                         id = chapter.url, title = chapter.name.trim().ifEmpty { "Chapter" },
-                        number = chapter.chapterNumber.takeIf { it >= 0f }?.toDouble(),
+                        number = chapter.chapterNumber.takeIf { it >= 0f }?.toString()?.toDouble(),
                         date = chapter.dateUpload.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() },
                         group = chapter.scanlator?.trim()?.ifEmpty { null },
                     )
