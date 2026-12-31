@@ -4,13 +4,23 @@ import java.text.Normalizer
 
 /** Finds one title in many sources. Two sources can write the same title in a different form. */
 object TitleMatch {
-    private val marks = Regex("\\p{M}+")
+    private val accents = Regex("[\\u0300-\\u036F]+")
 
-    /** The title with only its letters and digits, in lowercase and with no accents. */
+    /** The marks that are a part of a letter, such as a vowel in Hindi. */
+    private val marks = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK)
+
+    /**
+     * The title with only its letters and digits, in lowercase and with no accents. A title that has none of them, such
+     * as "★★★", keeps its signs.
+     */
     fun key(title: String): String {
-        // NFKD splits a letter from its accent and makes a full-width letter a normal letter.
-        val folded = marks.replace(Normalizer.normalize(title, Normalizer.Form.NFKD), "").lowercase()
-        return folded.filter { it.isLetterOrDigit() }
+        // NFKD splits a letter from its accent and makes a full-width letter a normal letter. NFC then puts the other
+        // marks back, because "が" and "か" are two letters.
+        val plain = accents.replace(Normalizer.normalize(title, Normalizer.Form.NFKD), "")
+        val folded = Normalizer.normalize(plain, Normalizer.Form.NFC).lowercase()
+        if (folded.none { it.isLetterOrDigit() }) return folded.trim()
+        // The variation selectors only choose the look of a sign.
+        return folded.filter { it.isLetterOrDigit() || it.category in marks && it !in '\uFE00'..'\uFE0F' }
     }
 
     /**
