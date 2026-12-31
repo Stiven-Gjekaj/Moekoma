@@ -22,7 +22,7 @@ says 漫画 (manga). Moekoma has the green in place of the red of Asabunko.
 | File | Use |
 | --- | --- |
 | `logo-full.svg` | The full logo with the word "moekoma", on a transparent background. It is the source of all the other files. The banner of the README on a dark page. |
-| `logo-full-light.svg` | The full logo on a black card. The banner of the README on a light page. |
+| `logo-full-light.svg` | The full logo with a black word and a thin black line around the mark, on a transparent background. The banner of the README on a light page. |
 | `mark.svg` | The mark with no word. |
 | `logo-full.png` | The full logo as an image. |
 | `icon-1024.png`, `icon-512.png` | The icon, the mark on black. |
