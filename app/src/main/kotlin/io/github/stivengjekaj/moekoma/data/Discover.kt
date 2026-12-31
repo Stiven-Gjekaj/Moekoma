@@ -51,6 +51,16 @@ class DiscoverFeed(private val sources: Sources, private val installed: () -> Li
     val covers: List<RemoteImage>
         get() = (featuredState.value.map { it.item } + rowsState.value.flatMap { it.items }).distinctBy { it.id }.mapNotNull { it.cover }
 
+    /** The number of the browser checks that the feed knows. */
+    private var seenPasses = BrowserChecks.passes.value
+
+    /** Asks the sources again one time after a passed browser check, and not at each visit after it. */
+    fun loadAfterCheck(passes: Int) {
+        if (passes == seenPasses) return
+        seenPasses = passes
+        load(force = true)
+    }
+
     fun load(force: Boolean = false) {
         val asked = installed().take(SOURCE_LIMIT)
         val ids = asked.map { it.id }

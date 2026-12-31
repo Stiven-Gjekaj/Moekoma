@@ -66,7 +66,7 @@ fun DiscoverScreen(container: AppContainer, openTitle: (TitleRoute) -> Unit, ope
     LaunchedEffect(library.installed.map { it.id }) { feed.load() }
     // A passed browser check asks the sources again.
     val passes by BrowserChecks.passes.collectAsState()
-    LaunchedEffect(passes) { if (passes > 0) feed.load(force = true) }
+    LaunchedEffect(passes) { feed.loadAfterCheck(passes) }
 
     fun open(item: DiscoverFeed.Item) = openTitle(TitleRoute(listOf(item.hit), findOthers = true))
 
