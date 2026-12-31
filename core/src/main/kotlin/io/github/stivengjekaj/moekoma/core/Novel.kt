@@ -112,24 +112,107 @@ object Xhtml {
     }
 }
 
-/** Reads text in the encoding that it has. */
+/** Reads text in the encoding that it has. Android has no tool for this, so the rules here find the encoding. */
 object TextDecoding {
     fun decode(data: ByteArray): String {
         if (data.startsWith(0xEF, 0xBB, 0xBF)) return String(data, 3, data.size - 3, Charsets.UTF_8)
         if (data.startsWith(0xFF, 0xFE) || data.startsWith(0xFE, 0xFF)) return String(data, Charsets.UTF_16)
+        utf16BigEndian(data)?.let { return String(data, if (it) Charsets.UTF_16BE else Charsets.UTF_16LE) }
         (strict(data, Charsets.UTF_8) ?: damagedUtf8(data))?.let { return it }
-        // Many old web novels are in Shift JIS or GB18030. GB18030 reads almost any bytes,
-        // so Shift JIS comes first when it gives kana. GB text in Shift JIS gives half-width kana.
-        strict(data, Charset.forName("Shift_JIS"))?.let { text ->
-            val kana = text.count { it.code in 0x3040..0x30FF }
-            val halfWidth = text.count { it.code in 0xFF61..0xFF9F }
-            if (kana > 0 && halfWidth * 20 < text.length) return text
+        return String(data, detect(data))
+    }
+
+    /** Finds the encoding of a text that is not Unicode, from a part of it that has bytes above 0x7F. */
+    private fun detect(data: ByteArray): Charset {
+        val start = maxOf(data.indexOfFirst { it < 0 } - 1024, 0)
+        val sample = data.copyOfRange(start, minOf(start + 65_536, data.size))
+        // Many old web novels are in Shift JIS, and it gives kana. Other text in Shift JIS gives half-width kana or
+        // wrong characters.
+        val shiftJis = Charset.forName("Shift_JIS")
+        val japanese = String(sample, shiftJis)
+        val kana = japanese.count { it.code in 0x3040..0x30FF }
+        val strange = japanese.count { it.code in 0xFF61..0xFF9F || it == '\uFFFD' }
+        if (kana > 0 && strange * 20 < japanese.length) return shiftJis
+
+        val high = sample.map { it.toInt() and 0xFF }.filter { it >= 0x80 }
+        // Russian text has a byte above 0x7F for almost each letter. In KOI8-R, the small letters are 0xC0 to 0xDF.
+        // In Windows-1251, these are the capital letters.
+        val small = high.count { it in 0xC0..0xDF }
+        val letters = high.count { it >= 0xC0 }
+        if (small * 10 > high.size * 7 && letters * 20 > high.size * 19 && high.size * 3 > sample.size) return Charset.forName("KOI8-R")
+        return Charset.forName(pairs(sample) ?: western(sample, high.size, letters))
+    }
+
+    /** The encoding of an Asian text, which has two bytes for each character, or null for another text. */
+    private fun pairs(sample: ByteArray): String? {
+        fun at(index: Int) = if (index < sample.size) sample[index].toInt() and 0xFF else 0
+        var index = 0
+        var count = 0
+        var wrong = 0
+        var lowSecond = 0
+        var latin = 0
+        var kana = 0
+        var hangul = 0
+        var words = 0
+        while (index < sample.size) {
+            val first = at(index)
+            val second = at(index + 1)
+            when {
+                first < 0x80 -> { if (first or 0x20 in 0x61..0x7A) latin++; index++ }
+                // GB18030 has some characters of four bytes.
+                first in 0x81..0xFE && second in 0x30..0x39 && at(index + 2) in 0x81..0xFE && at(index + 3) in 0x30..0x39 -> { count++; index += 4 }
+                first in 0x81..0xFE && second in 0x40..0xFE && second != 0x7F -> {
+                    count++
+                    if (second < 0x80) lowSecond++
+                    if (first == 0xA4 || first == 0xA5) kana++
+                    if (first in 0xB0..0xC8) hangul++
+                    if (first >= 0xB0) words++
+                    index += 2
+                }
+                // The text can stop in the middle of a character.
+                else -> { if (index + 1 < sample.size) wrong++; index++ }
+            }
         }
-        // Text with no byte above 0x7F is UTF-8 already, so only text with such bytes is here.
-        // A western text in Windows-1252 has few of them, and GB18030 makes pairs of them.
-        val high = data.count { it.toInt() and 0xFF >= 0x80 }
-        if (high * 10 > data.size) strict(data, Charset.forName("GB18030"))?.let { return it }
-        return String(data, Charset.forName("windows-1252"))
+        // In a western text, a letter with an accent is alone, so many bytes have no correct second byte, or most of
+        // the second bytes are usual letters between other usual letters.
+        if (count == 0 || wrong * 20 > count || lowSecond * 5 > count * 3 && latin > count) return null
+        return when {
+            lowSecond * 10 > count -> "Big5"
+            kana * 5 > count -> "EUC-JP"
+            // GB18030 has many usual characters after 0xC8, and Korean has no Hangul there.
+            hangul * 20 > words * 19 -> "EUC-KR"
+            else -> "GB18030"
+        }
+    }
+
+    /** The encoding of a text with one byte for each character. */
+    private fun western(sample: ByteArray, high: Int, letters: Int): String {
+        val latin = sample.count { (it.toInt() or 0x20) in 0x61..0x7A }
+        // Most letters of a text in Cyrillic are above 0xBF.
+        if (high * 2 > latin && letters * 2 > high) return "windows-1251"
+        // The letters of Polish and Czech are signs in Windows-1252, and a sign is not after a letter there.
+        val signs = sample.indices.count { index ->
+            val before = if (index > 0) sample[index - 1].toInt() and 0xFF else 0
+            when (sample[index].toInt() and 0xFF) {
+                0x8A, 0x8D, 0x8E, 0x8F, 0x9A, 0x9D, 0x9E, 0x9F -> true
+                0xA3, 0xA5, 0xAF, 0xB3, 0xB9, 0xBC, 0xBE, 0xBF -> before or 0x20 in 0x61..0x7A || before >= 0xC0
+                else -> false
+            }
+        }
+        return if (signs * 20 > high) "windows-1250" else "windows-1252"
+    }
+
+    /**
+     * True for UTF-16 with no mark and the high byte first, false for the low byte first, or null for another text.
+     * The high byte of a space and of a Latin letter is zero, and other text has no zero bytes.
+     */
+    private fun utf16BigEndian(data: ByteArray): Boolean? {
+        val size = minOf(data.size, 65_536)
+        val zeros = intArrayOf(0, 0)
+        for (index in 0 until size) if (data[index].toInt() == 0) zeros[index % 2]++
+        val most = maxOf(zeros[0], zeros[1])
+        if (most <= 2 || most * 40 <= size || minOf(zeros[0], zeros[1]) * 20 >= most) return null
+        return zeros[0] > zeros[1]
     }
 
     /**
