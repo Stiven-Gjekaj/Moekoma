@@ -89,6 +89,8 @@ class Folders(private val context: Context, private val model: AppModel, root: F
      * worker, shows its result only when it found something, so that it does not hide the result of the user.
      */
     suspend fun scan(report: Boolean = true): ScanResult = scanning.withLock {
+        // The library takes no book now. The files must not count as seen, so that a later scan imports them.
+        if (model.libraryLocked.value) return@withLock ScanResult(0, emptyList(), emptyList())
         busy.value = true
         lastScan = System.currentTimeMillis()
         try {

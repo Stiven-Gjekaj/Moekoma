@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -213,6 +214,7 @@ class AppModel(
     }
 
     private fun importAll(jobs: List<suspend () -> Pair<String, Result<Book>>>) = scope.launch {
+        if (refusesBooks()) return@launch
         importState.value = ImportProgress(0, jobs.size)
         val failed = mutableListOf<String>()
         jobs.forEachIndexed { index, job ->
@@ -223,6 +225,17 @@ class AppModel(
         }
         importState.value = null
         if (failed.isNotEmpty()) fault.value = "Some files were not imported.\n\n" + failed.joinToString("\n")
+    }
+
+    /**
+     * True while the library file does not load. No save writes the library then, so a new book would not be there after
+     * the next start. The message waits for the one about the library, so that the user sees both.
+     */
+    private suspend fun refusesBooks(): Boolean {
+        if (!lockedState.value) return false
+        fault.first { it == null }
+        fault.value = "Moekoma did not import the file, because it could not open the library. Restore a backup, or start a new library in Settings."
+        return true
     }
 
     private fun importDocument(uri: Uri): Pair<String, Result<Book>> {
@@ -341,6 +354,7 @@ class AppModel(
 
     /** Downloads a book from a source and imports it into the library. */
     suspend fun download(url: String, source: SourceLink?, title: String, fileExtension: String): Boolean {
+        if (refusesBooks()) return false
         val bytes = try {
             fetch(url, source)
         } catch (e: Exception) {

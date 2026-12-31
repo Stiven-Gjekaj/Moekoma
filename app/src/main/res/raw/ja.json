@@ -190,6 +190,7 @@
  "Moekoma cannot read the files of this book.": "Moekoma はこの本のファイルを読めません。",
  "Moekoma cannot run this kind of source yet.": "Moekoma はこの種類のソースをまだ実行できません。",
  "Moekoma could not read %@.": "Moekoma は %@ を読めませんでした。",
+ "Moekoma did not import the file, because it could not open the library. Restore a backup, or start a new library in Settings.": "ライブラリを開けなかったため、Moekoma はファイルを読み込みませんでした。バックアップを復元するか、設定で新しいライブラリを始めてください。",
  "Moekoma does not save while the library file cannot be read, so the file stays as it is. Start a new, empty library. A copy of the old file stays next to it.": "ライブラリのファイルを読めない間、Moekoma は保存しないので、ファイルはそのまま残ります。新しい空のライブラリを始めてください。古いファイルのコピーはその隣に残ります。",
  "Moekoma has no web view here.": "ここでは Moekoma は Web ビューを使えません。",
  "Moekoma imports each new book of these folders: EPUB, PDF, comic archives, Kindle books, text, and folders of images. It looks when the app opens and two times a day. A book that you delete does not come back.": "Moekoma はこれらのフォルダの新しい本を読み込みます：EPUB、PDF、コミックアーカイブ、Kindle の本、テキスト、画像のフォルダ。アプリを開いたときと 1 日に 2 回確認します。削除した本は戻りません。",

@@ -15,6 +15,8 @@ import java.io.File
 import java.time.Duration
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -32,6 +34,15 @@ class LibraryModelTest : ModelTest() {
 
     private fun saved() = LibraryStore.load(File(root, "library.json"))
 
+    /** The parts of the app again, as after a new start, with these files in the folder. */
+    private fun restart(vararg files: Pair<String, String>) {
+        root.mkdirs()
+        for ((name, text) in files) File(root, name).writeText(text)
+        container = AppContainer(container.app, root)
+    }
+
+    private fun folders() = File(root, "Books").list().orEmpty().toList()
+
     @Test fun keepsEachChangeOfFourThreads() {
         val threads = (0 until 4).map { t ->
             thread { repeat(300) { n -> model.change { it.copy(books = it.books + Book(title = "$t-$n", fileName = "", pageCount = 1)) } } }
@@ -47,6 +58,35 @@ class LibraryModelTest : ModelTest() {
         settle("a message") { model.fault.value != null }
         assertEquals(emptyList<Book>(), model.library.value.books)
         assertEquals(null, model.importing.value)
+    }
+
+    @Test fun aLibraryThatDidNotLoadTakesNoBook() {
+        restart("library.json" to "{ broken")
+        documents().files["a.txt"] = "One.\n\nTwo."
+        model.importDocuments(listOf(FakeDocuments.uri("a.txt")))
+        settle("the message about the library") { model.fault.value != null }
+        assertTrue(model.fault.value!!, "cannot be read" in model.fault.value!!)
+        model.fault.value = null
+        settle("the message about the import") { model.fault.value != null }
+        assertTrue(model.fault.value!!, "did not import" in model.fault.value!!)
+
+        model.fault.value = null
+        val server = serve("/a.txt" to { _ -> "One.".toByteArray() })
+        assertFalse(main { model.download("$server/a.txt", null, "A", "txt") })
+        assertEquals(emptyList<Book>(), model.library.value.books)
+        assertEquals(emptyList<String>(), folders())
+    }
+
+    @Test fun aLibraryThatDidNotLoadStopsTheScanOfTheFolders() {
+        documents().files["root/a.txt"] = "One."
+        val tree = FakeDocuments.tree("root")
+        restart("library.json" to "{ broken", "folders.json" to """{"folders":[{"uri":"$tree","name":"Books"}]}""")
+        main { container.folders.scan() }
+        assertEquals(emptyList<String>(), container.folders.folders.value.seen)
+        assertEquals(emptyList<String>(), folders())
+        // The books come in after the user starts a new library.
+        model.startNewLibrary()
+        assertEquals(1, main { container.folders.scan() }.added)
     }
 
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
