@@ -147,4 +147,10 @@ class SuwayomiTest {
         val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.details(OnlineSeries("7", "A")) } }
         assertEquals("The Suwayomi server answered: HTTP error 403", error.message)
     }
+
+    @Test fun givesAFaultWhenTheSettingsDoNotLoadBeforeAChange() {
+        val source = source("preferences {" to """{"errors":[{"message":"busy"}]}""")
+        val error = assertThrows(SuwayomiException::class.java) { runBlocking { source.setSetting("0", OptionValue.Toggle(true)) } }
+        assertEquals("The Suwayomi server answered: busy", error.message)
+    }
 }
