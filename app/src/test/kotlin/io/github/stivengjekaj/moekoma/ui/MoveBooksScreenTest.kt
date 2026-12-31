@@ -57,4 +57,15 @@ class MoveBooksScreenTest : ScreenTest() {
         until("the moves") { books.all { now(it).origin!!.source == "new" } }
         assertEquals(null, container.model.fault.value)
     }
+
+    @Test fun aTitleWithNoChaptersIsNoMatch() {
+        books(FakeSource("old", novels = true), 1)
+        val new = FakeSource("new", novels = true)
+        install(new)
+        new.onPopular = { OnlinePage(listOf(OnlineSeries("n1", "Tea 1")), false) }
+        new.onDetails = { OnlineDetails(it) }
+        show { MoveBooksScreen(container) { } }
+        findTitles(1, "new")
+        waitFor("the answer") { has("Not found in this source") }
+    }
 }

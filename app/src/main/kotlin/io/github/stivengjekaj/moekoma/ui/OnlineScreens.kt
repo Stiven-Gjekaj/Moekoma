@@ -418,7 +418,7 @@ fun OnlineSeriesScreen(container: AppContainer, route: TitleRoute, onRead: (UUID
                         )
                     }
                 }
-                if (bookOfOtherSource != null && installed != null) {
+                if (bookOfOtherSource != null && installed != null && details.chapters.isNotEmpty()) {
                     val (other, name) = bookOfOtherSource
                     item {
                         Card {
