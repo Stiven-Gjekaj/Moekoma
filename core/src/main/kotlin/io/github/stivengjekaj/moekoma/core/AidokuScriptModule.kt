@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.core
 
 import com.dokar.quickjs.QuickJs
 import com.dylibso.chicory.wasm.types.ValType
+import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.result
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,7 +36,6 @@ internal class AidokuScript private constructor(private val js: QuickJs) : AutoC
 /** The js module of aidoku-rs: a JavaScript context, and a web view of the platform. */
 internal fun AidokuHost.installScript(define: Define) {
     val i32 = ValType.I32
-    fun result(value: Int) = longArrayOf(value.toLong())
     fun script(rid: Long) = item(rid.toInt()) as? AidokuScript
     fun web(rid: Long) = item(rid.toInt()) as? AidokuWebView
 

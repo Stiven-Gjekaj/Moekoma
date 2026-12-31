@@ -232,7 +232,6 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
             val type = module.typeSection().getType((import as FunctionImport).typeIndex())
             val stub = type.returns().map { returned ->
                 when (returned) {
-                    ValType.I64 -> -1L
                     ValType.F32 -> java.lang.Float.floatToRawIntBits(-1f).toLong()
                     ValType.F64 -> java.lang.Double.doubleToRawLongBits(-1.0)
                     else -> -1L

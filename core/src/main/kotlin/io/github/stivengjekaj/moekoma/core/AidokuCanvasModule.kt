@@ -1,6 +1,8 @@
 package io.github.stivengjekaj.moekoma.core
 
 import com.dylibso.chicory.wasm.types.ValType
+import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.float
+import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.result
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -27,8 +29,6 @@ private class Font(val value: Any)
 internal fun AidokuHost.installCanvas(define: Define) {
     val i32 = ValType.I32
     val f32 = ValType.F32
-    fun result(value: Int) = longArrayOf(value.toLong())
-    fun float(value: Long) = AidokuHost.float(value)
     fun canvas(rid: Long) = item(rid.toInt()) as? AidokuCanvas
     fun picture(rid: Long) = item(rid.toInt()) as? AidokuHost.Picture
     fun color(a: LongArray, from: Int) = AidokuColor(float(a[from]), float(a[from + 1]), float(a[from + 2]), float(a[from + 3]))
@@ -110,6 +110,6 @@ internal fun AidokuHost.installCanvas(define: Define) {
         val picture = picture(a[0]) ?: return@define result(-2)
         result(picture.fileData?.let(::add) ?: -3)
     }
-    define("canvas", "get_image_width", listOf(i32), listOf(f32)) { a -> longArrayOf(AidokuHost.float((picture(a[0])?.image?.width ?: 0).toFloat())) }
-    define("canvas", "get_image_height", listOf(i32), listOf(f32)) { a -> longArrayOf(AidokuHost.float((picture(a[0])?.image?.height ?: 0).toFloat())) }
+    define("canvas", "get_image_width", listOf(i32), listOf(f32)) { a -> longArrayOf(float((picture(a[0])?.image?.width ?: 0).toFloat())) }
+    define("canvas", "get_image_height", listOf(i32), listOf(f32)) { a -> longArrayOf(float((picture(a[0])?.image?.height ?: 0).toFloat())) }
 }

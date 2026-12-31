@@ -1,6 +1,7 @@
 package io.github.stivengjekaj.moekoma.core
 
 import com.dylibso.chicory.wasm.types.ValType
+import io.github.stivengjekaj.moekoma.core.AidokuHost.Companion.result
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Comment
 import org.jsoup.nodes.DataNode
@@ -45,7 +46,6 @@ private fun AidokuHost.text(value: String?): Int = if (value == null) -5 else ad
 
 internal fun AidokuHost.installHtml(define: Define) {
     val i32 = ValType.I32
-    fun result(value: Int) = longArrayOf(value.toLong())
     fun one(name: String, body: (Int) -> Int) = define("html", name, listOf(i32), listOf(i32)) { a -> result(body(a[0].toInt())) }
     fun withString(name: String, body: (Int, String) -> Int) =
         define("html", name, listOf(i32, i32, i32), listOf(i32)) { a -> result(body(a[0].toInt(), string(a[1].toInt(), a[2].toInt()))) }
