@@ -188,4 +188,31 @@ class AidokuSourceTest {
         assertEquals(AidokuContent.Html("<p>The text of a.</p>"), source.content(details.chapters[0], details.series))
         source.close()
     }
+
+    @Test fun sendsTheBodyOfAnImageRequest() = runBlocking {
+        val source = AidokuModule.load("""
+            (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+            (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+            (import "net" "set_body" (func ${'$'}body (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "https://x.test/i")
+            (data (i32.const 48) "id=1")
+            ${AidokuModule.result(4096, AidokuModule.manga("a", Aidoku.Chapter("1", "A")))}
+            ${AidokuModule.result(6144, AidokuModule.pages(AidokuModule.image("https://x.test/1.jpg")))}
+            ${AidokuModule.result(7168, byteArrayOf(0))}
+            (func (export "get_manga_update") (param i32 i32 i32) (result i32) (i32.const 4096))
+            (func (export "get_page_list") (param i32 i32) (result i32) (i32.const 6144))
+            ;; The result is the number of the request, as a signed number of postcard.
+            (func (export "get_image_request") (param i32 i32) (result i32) (local ${'$'}request i32)
+              (local.set ${'$'}request (call ${'$'}init (i32.const 1)))
+              (drop (call ${'$'}url (local.get ${'$'}request) (i32.const 16) (i32.const 16)))
+              (drop (call ${'$'}body (local.get ${'$'}request) (i32.const 48) (i32.const 4)))
+              (i32.store8 (i32.const 7176) (i32.shl (local.get ${'$'}request) (i32.const 1)))
+              (i32.const 7168))
+        """)
+        val details = source.details(OnlineSeries("a", "A"))
+        val request = ((source.content(details.chapters[0], details.series) as AidokuContent.Pages).pages.single() as AidokuPage.Remote).request
+        assertEquals("POST https://x.test/i id=1", "${request.method} ${request.url} ${request.body?.decodeToString()}")
+        source.close()
+    }
 }
