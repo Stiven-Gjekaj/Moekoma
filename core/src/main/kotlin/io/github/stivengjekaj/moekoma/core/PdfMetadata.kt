@@ -10,8 +10,12 @@ object PdfMetadata {
 
     fun read(data: ByteArray): Info {
         val text = String(data, Charsets.ISO_8859_1)
+        // A PDF with encryption encrypts its strings too. Such a PDF can open with no password.
+        if (encrypted.containsMatchIn(text)) return Info(null, null)
         return Info(field(text, "Title"), field(text, "Author"))
     }
+
+    private val encrypted = Regex("""/Encrypt\s*(?:\d+\s+\d+\s+R|<<)""")
 
     /** The last value of the key, because an update of a PDF adds a new Info dictionary at the end. */
     private fun field(text: String, key: String): String? {
