@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -207,7 +208,8 @@ class Sources(
 
     /**
      * Finds the kind of each line and brings the sources of each list up to date, with no question. The English sources
-     * that are not on the device go in, and the sources that left a list go out. The other sources stay as they are.
+     * that are not on the device go in, the installed sources get the version of the list, and the sources that left a
+     * list go out. The other sources stay as they are.
      */
     private suspend fun setUp(links: List<SourceLink>) {
         val failed = mutableListOf<String>()
@@ -239,9 +241,9 @@ class Sources(
                 continue
             }
             val mine = installed.filter { it.list == link.id }
-            val plan = SourceLanguages.sync(infos, mine.map { it.info.id }.toSet(), settings.preferences.value.adult)
+            val plan = SourceLanguages.sync(infos, mine.map { it.info }, settings.preferences.value.adult)
             mine.filter { it.info.id in plan.remove }.forEach(::uninstall)
-            installAll(plan.install, link)
+            installAll(plan.install, plan.update, link)
         }
         // A book of a line that the user removed and added again finds its source.
         model.change { it.relinkOrphans().first }
@@ -305,9 +307,11 @@ class Sources(
                 response.body.bytes()
             }
         }
-        synchronized(keys) { keys[link.id] = store.signingKey }
+        useKey(link, store.signingKey)
         store
     }
+
+    internal fun useKey(link: SourceLink, key: String) = synchronized(keys) { keys[link.id] = key }
 
     /**
      * Restores a backup, and installs the code of each source of the backup again. It gives the plan of the restore and
@@ -332,31 +336,42 @@ class Sources(
 
     fun isInstalled(info: SourceInfo, link: SourceLink) = installed.any { it.list == link.id && it.info.id == info.id }
 
-    /** Installs some sources, four at the same time, and counts them. A source that does not install stays out. */
-    private suspend fun installAll(infos: List<SourceInfo>, link: SourceLink) {
-        if (infos.isEmpty()) return
-        setupState.value = SourceSetup(0, infos.size)
+    /**
+     * Installs and updates some sources, four at the same time, and counts them. A source that does not install stays out,
+     * and a source that does not update keeps its old version.
+     */
+    private suspend fun installAll(new: List<SourceInfo>, updates: List<SourceInfo>, link: SourceLink) {
+        if (new.isEmpty() && updates.isEmpty()) return
+        setupState.value = SourceSetup(0, new.size + updates.size)
         try {
-            installEach(infos, link)
+            installEach(new, updates, link)
         } finally {
             setupState.value = null
         }
     }
 
-    private suspend fun installEach(infos: List<SourceInfo>, link: SourceLink) {
+    private suspend fun installEach(new: List<SourceInfo>, updates: List<SourceInfo>, link: SourceLink) {
         // The sources of one APK install one after the other, so that the APK downloads one time.
-        val byApk = infos.groupBy { it.code }.values.toList()
+        val known = updates.toSet()
+        val byApk = (updates + new).groupBy { it.code }.values.toList()
         var done = 0
+        fun count(more: Int) {
+            synchronized(this@Sources) { done += more }
+            setupState.value = SourceSetup(done, new.size + updates.size)
+        }
         val gate = Semaphore(4)
         coroutineScope {
             byApk.map { group ->
                 async {
                     gate.withPermit {
-                        for (info in group) {
+                        val (old, fresh) = group.partition { it in known }
+                        ensureActive()
+                        if (old.isNotEmpty()) runCatching { update(old, link) }
+                        count(old.size)
+                        for (info in fresh) {
                             ensureActive()
                             runCatching { install(info, link) }
-                            synchronized(this@Sources) { done++ }
-                            setupState.value = SourceSetup(done, infos.size)
+                            count(1)
                         }
                     }
                 }
@@ -379,11 +394,77 @@ class Sources(
         }
     }
 
-    private suspend fun download(info: SourceInfo, link: SourceLink) {
+    /**
+     * Gives installed sources the version of their list. [infos] have one file of code. The new code downloads next to the
+     * old one, and a source uses it only when it loads. If not, the old version stays in use. The settings and the cookies
+     * of a source stay. A source that the user removes during the update does not come back.
+     */
+    suspend fun update(infos: List<SourceInfo>, link: SourceLink) = synchronized(updating) { updating.getOrPut(infos.first().code) { Mutex() } }.withLock {
+        updateCode(infos, link)
+    }
+
+    /** One update of a file of code runs at a time. The list screen and the setup can both ask for one. */
+    private val updating = mutableMapOf<String, Mutex>()
+
+    private suspend fun updateCode(infos: List<SourceInfo>, link: SourceLink) {
+        val old = installed.filter { source -> source.list == link.id && infos.any { it.id == source.info.id && it.version != source.info.version } }
+        if (old.isEmpty()) return
+        var fault: Exception? = null
+        try {
+            if (link.kind == SourceKind.Mihon || link.kind == SourceKind.Kotatsu) download(infos.first(), link, old.map { it.info }.filter { it.code == infos.first().code })
+            for (source in old) {
+                try {
+                    updateOne(source, InstalledSource(link.id, infos.first { it.id == source.info.id }), link)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fault = e
+                }
+            }
+        } finally {
+            // The old file goes when no source uses it, and so does a new file that did not load.
+            withContext(NonCancellable + Dispatchers.IO) {
+                val inUse = installed.map { it.info }
+                for (info in (old.map { it.info } + infos).distinctBy { it.code }) when (link.kind) {
+                    SourceKind.Mihon -> mihon.uninstall(info, inUse)
+                    SourceKind.Kotatsu -> kotatsu.uninstall(info, inUse)
+                    else -> {}
+                }
+            }
+        }
+        fault?.let { throw it }
+    }
+
+    private suspend fun updateOne(old: InstalledSource, new: InstalledSource, link: SourceLink) {
+        // A Mihon extension and a plugin of Kotatsu have their files already, and the code of a server is on the server.
+        val hasCode = link.kind == SourceKind.LnReader || link.kind == SourceKind.Aidoku || link.kind == SourceKind.Paperback
+        val part = code.part(new)
+        // The first load of a new version can change its settings, so it works on a copy.
+        val settings = File(part.path + ".json")
+        try {
+            if (hasCode) code.download(new, http, model.headers(new.info.code, link))
+            withContext(Dispatchers.IO) {
+                if (hasCode) code.settings(new).takeIf { it.isFile }?.copyTo(settings, overwrite = true)
+                if (link.kind != SourceKind.Suwayomi) runSource(new.info.name) { make(new, part, settings) }.closer()?.close()
+            }
+            withContext(Dispatchers.Main) {
+                if (old !in installed) return@withContext
+                if (hasCode) code.keep(new)
+                model.change { library -> library.copy(installed = library.installed.map { if (it == old) new else it }) }
+                LoadedSources.remove(new.id)
+            }
+        } finally {
+            part.delete()
+            settings.delete()
+        }
+    }
+
+    /** With [replacing], these installed sources use an older version of the code with the same URL. */
+    private suspend fun download(info: SourceInfo, link: SourceLink, replacing: List<SourceInfo> = emptyList()) {
         when (link.kind) {
             SourceKind.Mihon -> {
                 val key = synchronized(keys) { keys[link.id] } ?: store(link).signingKey
-                mihon.install(info, key, model.headers(info.code, link))
+                mihon.install(info, key, model.headers(info.code, link), replacing)
             }
             SourceKind.Kotatsu -> kotatsu.sources(io.github.stivengjekaj.moekoma.core.KotatsuPlugin.Jar(info.code, info.version))
             SourceKind.LnReader, SourceKind.Aidoku, SourceKind.Paperback -> code.install(InstalledSource(link.id, info), http, model.headers(info.code, link))
@@ -415,15 +496,17 @@ class Sources(
     /** The source, loaded one time in each session. Two screens that ask for one source get one load. */
     suspend fun load(source: InstalledSource): OnlineSource = SafeSource(runSource(source.info.name) { loaded(source) })
 
-    private suspend fun loaded(source: InstalledSource): OnlineSource {
-        LoadedSources.get(source.id)?.let { return it }
+    private suspend fun loaded(asked: InstalledSource): OnlineSource {
+        LoadedSources.get(asked.id)?.let { return it }
+        // A screen can hold the version of the source before an update.
+        val source = installed.firstOrNull { it.id == asked.id } ?: asked
         val running = synchronized(loading) {
             loading[source.id] ?: scope.async(Dispatchers.IO) {
                 try {
                     make(source).also { made ->
                         LoadedSources.set(source.id, made)
-                        // The user can remove the source while it loads.
-                        if (installed.none { it.id == source.id }) LoadedSources.remove(source.id)
+                        // The user can remove the source while it loads, and an update can replace it.
+                        if (source !in installed) LoadedSources.remove(source.id)
                     }
                 } finally {
                     // The load ends the entry, and not a caller, because a caller can leave before the others.
@@ -448,26 +531,23 @@ class Sources(
         return load(source)
     }
 
-    private suspend fun make(source: InstalledSource): OnlineSource = when (kind(source)) {
+    private suspend fun make(source: InstalledSource, file: File = code.file(source), settings: File = code.settings(source)): OnlineSource = when (kind(source)) {
         SourceKind.Mihon -> mihon.load(source)
         SourceKind.Kotatsu -> kotatsu.load(source)
         SourceKind.LnReader -> {
-            val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), code.settings(source)), http)
+            LnReaderSource(source, LnReaderPlugin.load(source.info, file.readText(), networkFetcher(), settings), http)
         }
         SourceKind.Aidoku -> {
             // The code file of an Aidoku source holds its .aix package.
-            val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
-            val loaded = AidokuSource.load(source.info, file, code.settings(source), networkFetcher(), aidokuPlatform)
+            val loaded = AidokuSource.load(source.info, file, settings, networkFetcher(), aidokuPlatform)
             AidokuOnlineSource(source, loaded, http, drawnPages)
         }
         SourceKind.Paperback -> {
-            val file = code.file(source)
             if (!file.isFile) throw MihonException("The code of ${source.info.name} is not on this device. Save the source list again.")
             val extension = PaperbackExtension.load(
-                source.info, file.readText(), code.settings(source), BrowserChecks.userAgent(context), networkFetcher(), paperbackWebView::run,
+                source.info, file.readText(), settings, BrowserChecks.userAgent(context), networkFetcher(), paperbackWebView::run,
             )
             PaperbackSource(source, extension, http)
         }

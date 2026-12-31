@@ -82,12 +82,13 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
     /**
      * Downloads the APK of a source, when the device does not have it, and checks it. The APK must be a Mihon
      * extension for a version of the library that the app runs, and the key of the repository must sign it. The [headers]
-     * have the password of the repository, when it has one.
+     * have the password of the repository, when it has one. With [replacing], a new version has the URL of the old one:
+     * then the APK downloads again, and it takes the place of the old APK only when it loads and has these sources.
      */
-    suspend fun install(info: SourceInfo, signingKey: String, headers: Map<String, String> = emptyMap()) = withContext(Dispatchers.IO) {
+    suspend fun install(info: SourceInfo, signingKey: String, headers: Map<String, String> = emptyMap(), replacing: List<SourceInfo> = emptyList()) = withContext(Dispatchers.IO) {
         val target = apkFile(info)
         // Another line of the source list can have the same APK and a different key.
-        if (target.isFile) return@withContext check(target, signingKey)
+        if (target.isFile && replacing.isEmpty()) return@withContext check(target, signingKey)
         folder.mkdirs()
         val part = File(folder, target.name + ".part")
         http.newCall(Request.Builder().url(info.code).headers(headers.toHeaders()).build()).execute().use { response ->
@@ -96,9 +97,14 @@ class MihonHost(private val context: Context, private val http: OkHttpClient) {
         }
         try {
             check(part, signingKey)
+            if (replacing.isNotEmpty()) {
+                val ids = loadApk(part).map { it.id.toString() }
+                replacing.firstOrNull { it.id !in ids }?.let { throw MihonException("The extension does not have the source ${it.name}.") }
+            }
             // Android 14 and later load code only from a file that the app cannot write.
             if (!part.renameTo(target)) throw MihonException("The APK was not saved.")
             target.setReadOnly()
+            synchronized(loaded) { loaded.remove(target.path) }
         } finally {
             part.delete()
         }

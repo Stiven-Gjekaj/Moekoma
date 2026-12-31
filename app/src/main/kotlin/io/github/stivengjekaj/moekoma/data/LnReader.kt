@@ -77,17 +77,30 @@ class SourceCode(root: File) {
 
     fun settings(installed: InstalledSource): File = File(file(installed).path.removeSuffix(".code") + ".settings.json")
 
-    /** Downloads the code of a source. The [headers] have the password of its list, when it has one. */
-    suspend fun install(installed: InstalledSource, client: OkHttpClient, headers: Map<String, String>) = withContext(Dispatchers.IO) {
+    /** The file of a download, next to the place of the code. */
+    fun part(installed: InstalledSource): File = File(file(installed).path + ".part")
+
+    suspend fun install(installed: InstalledSource, client: OkHttpClient, headers: Map<String, String>) {
+        try {
+            download(installed, client, headers)
+            keep(installed)
+        } finally {
+            part(installed).delete()
+        }
+    }
+
+    /** Downloads the code of a source to its [part]. The [headers] have the password of its list, when it has one. */
+    suspend fun download(installed: InstalledSource, client: OkHttpClient, headers: Map<String, String>) = withContext(Dispatchers.IO) {
         val bytes = client.newCall(Request.Builder().url(installed.info.code).headers(headers.toHeaders()).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("The code did not download (HTTP ${response.code}).")
             response.body.bytes()
         }
-        val target = file(installed)
-        target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
-        part.writeBytes(bytes)
-        if (!part.renameTo(target)) throw IOException("The code was not saved.")
+        part(installed).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+    }
+
+    /** Puts the code of a download in its place. The settings of the source stay. */
+    fun keep(installed: InstalledSource) {
+        if (!part(installed).renameTo(file(installed))) throw IOException("The code was not saved.")
     }
 
     fun remove(installed: InstalledSource) {

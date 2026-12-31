@@ -19,6 +19,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** A plugin of a version, whose list has the name of the version and the saved word of the user. A load writes a setting. */
+private fun plugin(version: String) = """
+const { storage } = require('@libs/storage');
+storage.set('loaded', '$version');
+exports.default = {
+  id: 'quiet', name: 'Quiet', site: 'https://quiet.test/', version: '$version',
+  popularNovels: async () => [{ name: '$version ' + storage.get('word'), path: 'a' }],
+  searchNovels: async () => [], parseNovel: async () => ({}), parseChapter: async () => '',
+};
+"""
+
 /** The sources of the lists, and the books that come from them. */
 class SourcesTest : ModelTest() {
     private val moved = OnlineDetails(OnlineSeries("n", "Tea"), chapters = chapters("new1", "new2", "new3"))
@@ -144,5 +155,100 @@ class SourcesTest : ModelTest() {
         until("the end of the second add") { second.isCompleted }
         val books = container.model.library.value.books
         assertEquals(listOf(true), books.map { it.listed })
+    }
+
+    /** A list with one plugin, whose version and code the test changes. */
+    private inner class Server(@Volatile var version: String, @Volatile var code: String) {
+        @Volatile var onCode: () -> Unit = {}
+        private lateinit var base: String
+        val source get() = container.model.library.value.installed.single()
+        val files = SourceCode(container.model.root)
+        val names get() = File(container.model.root, "Sources").walk().filter { it.isFile }.map { it.name }.toSet()
+
+        init {
+            base = serve(
+                "/list/plugins.min.json" to { _ -> """[{"id":"quiet","name":"Quiet","site":"http://x.test/","lang":"English","version":"$version","url":"$base/code.js","iconUrl":""}]""".toByteArray() },
+                "/code.js" to { _ -> onCode(); code.toByteArray() },
+            )
+        }
+
+        fun save() {
+            container.sources.save("$base/list/plugins.min.json")
+        }
+
+        /** Installs the first version, with a word of the user in its settings. */
+        fun start() {
+            save()
+            until("the first version") { container.model.library.value.installed.size == 1 && container.sources.setup.value == null }
+            files.settings(source).writeText("""{"word":"tea"}""")
+        }
+
+        fun title() = main { container.sources.load(source).popular(1) }.items.single().title
+    }
+
+    @Test fun anInstalledSourceGetsTheNewVersionOfItsListAndKeepsItsSettings() {
+        val server = Server("1", plugin("1")).apply { start() }
+        val old = server.source
+        assertEquals("1 tea", server.title())
+        server.version = "2"
+        server.code = plugin("2")
+        server.save()
+        until("the new version") { server.source.info.version == "2" }
+        assertEquals("2 tea", server.title())
+        assertEquals("A screen from before the update uses the new version.", "2 tea", main { container.sources.load(old).popular(1) }.items.single().title)
+        assertEquals(setOf("quiet.code", "quiet.settings.json"), server.names)
+    }
+
+    @Test fun aNewVersionThatDoesNotLoadLeavesTheOldOneInUse() {
+        val server = Server("1", plugin("1")).apply { start() }
+        val settings = server.files.settings(server.source).readText()
+        var asked = 0
+        server.onCode = { asked++ }
+        server.version = "2"
+        server.code = plugin("2") + "throw new Error('broken');"
+        server.save()
+        until("the download") { asked == 1 && container.sources.setup.value == null }
+        pause(300)
+        assertEquals("1", server.source.info.version)
+        assertEquals(settings, server.files.settings(server.source).readText())
+        assertEquals("1 tea", server.title())
+        assertEquals(setOf("quiet.code", "quiet.settings.json"), server.names)
+    }
+
+    @Test fun aSourceThatTheUserRemovesDuringItsUpdateDoesNotComeBack() {
+        val server = Server("1", plugin("1")).apply { start() }
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        server.onCode = { asked.countDown(); answer.await() }
+        server.version = "2"
+        server.code = plugin("2")
+        server.save()
+        until("the download of the new version") { asked.count == 0L }
+        container.sources.uninstall(server.source)
+        answer.countDown()
+        until("the end of the setup") { container.sources.setup.value == null }
+        pause(300)
+        assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
+        assertEquals(emptySet<String>(), server.names)
+    }
+
+    @Test fun anApkThatDoesNotLoadLeavesTheOldApkInUse() {
+        val base = serve("/tea-v2.apk" to { _ -> "no APK".toByteArray() }, "/tea.apk" to { _ -> "no APK".toByteArray() })
+        val link = SourceLink(url = "$base/repo.json", kind = SourceKind.Mihon)
+        container.model.change { it.copy(sources = listOf(link)) }
+        val folder = File(container.app.filesDir, "Mihon").apply { mkdirs() }
+        // The first new version has a URL of its own. The second one has the URL of the old version.
+        for ((old, new) in listOf("tea-v1.apk" to "tea-v2.apk", "tea.apk" to "tea.apk")) {
+            val made = InstalledSource(link.id, FakeSource("9").info.copy(code = "$base/$old"))
+            container.model.change { it.copy(installed = listOf(made)) }
+            val file = File(folder, old).apply { writeText("the old APK") }
+            container.sources.useKey(link, "key")
+            val fault = main { runCatching { container.sources.update(listOf(made.info.copy(version = "2", code = "$base/$new")), link) } }.exceptionOrNull()
+            assertEquals("The file is not an APK.", fault?.message)
+            assertEquals(listOf(made), container.model.library.value.installed)
+            assertEquals("the old APK", file.readText())
+            assertEquals(listOf(old), folder.list()!!.toList())
+            file.delete()
+        }
     }
 }

@@ -21,18 +21,22 @@ object SourceLanguages {
         sources.filter { (adult || !it.adult) && matches(it.language, preferred) }
 
     /** The changes to the sources of one list after a save of the source list. */
-    data class Plan(val install: List<SourceInfo>, val remove: Set<String>)
+    data class Plan(val install: List<SourceInfo>, val update: List<SourceInfo>, val remove: Set<String>)
 
     /**
      * The app installs the English sources that are not on the device yet, and removes the installed sources that
-     * left the list. The other installed sources stay as they are, so a save does not download them again.
+     * left the list. An installed source gets the version of the list when it has a different one, in each language.
+     * The list decides, because not each version has numbers, and a list can take back a version that does not work.
+     * The other installed sources stay as they are, so a save does not download them again.
      * A list with no sources is most likely a fault of its server, and a source that goes takes its settings with it.
      * So an empty list removes nothing.
      */
-    fun sync(available: List<SourceInfo>, installed: Set<String>, adult: Boolean): Plan {
-        val install = pick(available, listOf("en"), adult).filter { it.id !in installed }
-        val remove = if (available.isEmpty()) emptySet() else installed - available.map { it.id }.toSet()
-        return Plan(install, remove)
+    fun sync(available: List<SourceInfo>, installed: List<SourceInfo>, adult: Boolean): Plan {
+        val versions = installed.associate { it.id to it.version }
+        val install = pick(available, listOf("en"), adult).filter { it.id !in versions }
+        val update = available.filter { it.id in versions && versions[it.id] != it.version }
+        val remove = if (available.isEmpty()) emptySet() else versions.keys - available.map { it.id }.toSet()
+        return Plan(install, update, remove)
     }
 
     /** "en" from "en-US" or "en_GB". */
