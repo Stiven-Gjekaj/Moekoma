@@ -284,7 +284,7 @@ fun DetectScreen(container: AppContainer, source: SourceLink, open: (SettingsRou
     LaunchedEffect(source.id, attempt, passes) {
         fault = null
         try {
-            val kind = SourceKind.detect(container.model.fetch(source.url, source))
+            val kind = container.sources.detect(source)
             if (kind == null) {
                 fault = "The URL does not give an OPDS catalog or a source list that Moekoma knows."
             } else {

@@ -215,7 +215,13 @@ class Sources(
             currentCoroutineContext().ensureActive()
             var link = start
             if (link.kind == null) {
-                val kind = runCatching { SourceKind.detect(model.fetch(link.url, link)) }.getOrNull()
+                val kind = try {
+                    detect(link)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
                 if (kind == null) {
                     failed += link.shortAddress
                     continue
@@ -242,9 +248,28 @@ class Sources(
         if (failed.isNotEmpty()) model.fault.value = "Moekoma could not read " + failed.joinToString(", ") + "."
     }
 
+    /**
+     * The kind of a line from its content. A Paperback repository can be a folder with a versioning.json in it.
+     * It throws the fault of the URL of the line when no URL gives an answer that the app knows.
+     */
+    suspend fun detect(link: SourceLink): SourceKind? {
+        suspend fun kind(url: String): Result<SourceKind?> = try {
+            Result.success(SourceKind.detect(model.fetch(url, link)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        val answer = kind(link.url)
+        answer.getOrNull()?.let { return it }
+        val index = PaperbackIndex.address(link.url)
+        if (index != link.url && kind(index).getOrNull() == SourceKind.Paperback) return SourceKind.Paperback
+        return answer.getOrThrow()
+    }
+
     /** Reads a list away from the main thread, because a list can have thousands of sources. */
-    private suspend fun read(link: SourceLink, parse: (ByteArray) -> List<SourceInfo>): List<SourceInfo> {
-        val data = model.fetch(link.url, link)
+    private suspend fun read(link: SourceLink, url: String = link.url, parse: (ByteArray) -> List<SourceInfo>): List<SourceInfo> {
+        val data = model.fetch(url, link)
         return withContext(Dispatchers.Default) { parse(data) }
     }
 
@@ -258,7 +283,7 @@ class Sources(
         SourceKind.LnReader -> read(link) { LnReaderIndex.parse(it) }
         SourceKind.Suwayomi -> server(link).sources()
         SourceKind.Aidoku -> read(link) { AidokuIndex.parse(it, link.url) }
-        SourceKind.Paperback -> read(link) { PaperbackIndex.parse(it, link.url) }
+        SourceKind.Paperback -> PaperbackIndex.address(link.url).let { url -> read(link, url) { PaperbackIndex.parse(it, url) } }
         SourceKind.Kotatsu -> {
             val jar = kotatsu.jar(link.url) { url -> model.fetch(url, null) }
             // The list has no name, so it takes the name of the owner of the repository, such as "Gekkoushi".

@@ -33,9 +33,16 @@ import javax.crypto.spec.SecretKeySpec
 object PaperbackIndex {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** The URL of the index. A line can give the folder of the repository, which has a versioning.json in it. */
+    fun address(url: String): String {
+        val path = url.substringBefore('?')
+        if (path.endsWith(".json")) return url
+        return path.trimEnd('/') + "/versioning.json" + url.drop(path.length)
+    }
+
     /** The extensions that give chapters and a search. A tracker, such as AniList, is not a reader. */
     fun parse(data: ByteArray, url: String): List<SourceInfo> {
-        val base = (if (url.substringBefore('?').endsWith("/versioning.json")) url.substringBeforeLast('/') else url).trimEnd('/')
+        val base = address(url).substringBefore('?').substringBeforeLast('/')
         val sources = (json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject)["sources"]?.jsonArray.orEmpty()
         return sources.mapNotNull { item ->
             val source = item as? JsonObject ?: return@mapNotNull null

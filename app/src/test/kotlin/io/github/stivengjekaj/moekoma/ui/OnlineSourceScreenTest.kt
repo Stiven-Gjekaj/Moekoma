@@ -152,4 +152,25 @@ class OnlineSourceScreenTest : ScreenTest() {
         until("the list") { opened == SettingsRoute.SourceList(link.copy(kind = SourceKind.LnReader)) }
         until("the source") { container.model.library.value.installed.any { it.info.id == "quiet" } }
     }
+
+    @Test fun aPaperbackRepositoryCanBeAFolder() {
+        val base = serve(
+            "/repo/versioning.json" to { _ -> """{"repository":{"name":"Ink"},"sources":[{"id":"One","name":"One","language":"en","capabilities":65}]}""".toByteArray() },
+            "/repo/One/index.js" to { _ -> "var source = {}".toByteArray() },
+        )
+        val link = SourceLink(id = list, url = "$base/repo")
+        container.model.change { it.copy(sources = listOf(link)) }
+        var opened: SettingsRoute? = null
+        show { DetectScreen(container, link, { opened = it }, {}) }
+        until("the list") { opened == SettingsRoute.SourceList(link.copy(kind = SourceKind.Paperback)) }
+        until("the source") { container.model.library.value.installed.any { it.info.id == "One" } }
+    }
+
+    @Test fun aUrlWithNoAnswerShowsItsOwnFault() {
+        val base = serve("/repo" to { _ -> throw IOException("off") })
+        val link = SourceLink(id = list, url = "$base/repo")
+        container.model.change { it.copy(sources = listOf(link)) }
+        show { DetectScreen(container, link, {}, {}) }
+        waitFor("the fault") { has("The server answered 500.") }
+    }
 }
