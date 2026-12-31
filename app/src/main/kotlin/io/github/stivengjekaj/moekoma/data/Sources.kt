@@ -44,7 +44,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -122,11 +124,7 @@ class Sources(
      */
     suspend fun importMihon(bytes: ByteArray): MihonImport {
         val content = withContext(Dispatchers.IO) { MihonBackup.parse(bytes) }
-        withContext(Dispatchers.IO) {
-            // A new library has no folder yet.
-            pendingMihon.parentFile?.mkdirs()
-            pendingMihon.writeBytes(bytes)
-        }
+        mihonImport.withLock { withContext(Dispatchers.IO) { keepPending(bytes) } }
         // The repositories of the backup go into the source list, and their sources install.
         val known = model.library.value.sources.map { it.url.trimEnd('/') }.toSet()
         val repositories = content.repositories.map { it.trimEnd('/') }.map { if (it.endsWith(".json")) it else "$it/index.min.json" }.filter { it !in known }
@@ -137,12 +135,26 @@ class Sources(
         return importPendingMihon()
     }
 
+    /** One import runs at a time. The import of a backup and the end of the setup both ask for one. */
+    private val mihonImport = Mutex()
+
+    private fun keepPending(bytes: ByteArray) {
+        // A new library has no folder yet.
+        pendingMihon.parentFile?.mkdirs()
+        val part = File(pendingMihon.path + ".part")
+        part.writeBytes(bytes)
+        if (!part.renameTo(pendingMihon)) throw IOException("The backup was not saved.")
+    }
+
     /** Imports the series of the waiting Mihon backup whose sources are installed now. */
-    suspend fun importPendingMihon(): MihonImport = withContext(Dispatchers.IO) {
-        if (!pendingMihon.isFile) return@withContext MihonImport(0, emptyMap())
-        val content = runCatching { MihonBackup.parse(pendingMihon.readBytes()) }.getOrElse {
+    suspend fun importPendingMihon(): MihonImport = mihonImport.withLock { withContext(Dispatchers.IO) { importPending() } }
+
+    private suspend fun importPending(): MihonImport {
+        if (!pendingMihon.isFile) return MihonImport(0, emptyMap())
+        val bytes = pendingMihon.readBytes()
+        val content = runCatching { MihonBackup.parse(bytes) }.getOrElse {
             pendingMihon.delete()
-            return@withContext MihonImport(0, emptyMap())
+            return MihonImport(0, emptyMap())
         }
         // The categories of the backup that the library does not have yet come in, in their order.
         val names = model.library.value.categories.map { it.name }.toSet()
@@ -176,7 +188,7 @@ class Sources(
             }
         }
         if (waiting.isEmpty()) pendingMihon.delete()
-        MihonImport(added, waiting)
+        return MihonImport(added, waiting)
     }
 
     /**
