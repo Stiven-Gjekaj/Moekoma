@@ -501,6 +501,7 @@
  "The source gave no books.": "ソースから本が見つかりませんでした。",
  "The source gave text for this chapter, not pages.": "ソースはこの話についてページではなくテキストを返しました。",
  "The source is not installed.": "ソースがインストールされていません。",
+ "The source list was not saved, because the device did not keep a password. Try again.": "デバイスがパスワードを保存できなかったため、ソースリストは保存されませんでした。もう一度お試しください。",
  "The source of this book is not installed.": "この本のソースがインストールされていません。",
  "The source of this book is not installed. Add its list again in Settings, Sources.": "この本のソースがインストールされていません。設定の「ソース」でそのリストをもう一度追加してください。",
  "The source of this series is not installed. Add its list again in Settings, Sources.": "このシリーズのソースがインストールされていません。設定の「ソース」でそのリストをもう一度追加してください。",

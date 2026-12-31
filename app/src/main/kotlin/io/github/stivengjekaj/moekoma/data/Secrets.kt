@@ -35,10 +35,8 @@ class Secrets(context: Context) {
 
     fun password(source: UUID): String? = secret(source.toString())
 
-    /** Keeps the password of a source. Null removes it. A password that the disk refuses stays in memory until the app stops. */
-    fun setPassword(source: UUID, password: String?) {
-        try { setSecret(source.toString(), password) } catch (_: IOException) {}
-    }
+    /** Keeps the password of a source. Null removes it. A password that the device refuses is a fault. */
+    fun setPassword(source: UUID, password: String?) = setSecret(source.toString(), password)
 
     /** A secret of the app with a name, such as the token of a tracker. */
     fun secret(name: String): String? {

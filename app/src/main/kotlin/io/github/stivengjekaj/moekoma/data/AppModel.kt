@@ -344,14 +344,22 @@ class AppModel(
 
     /**
      * Replaces the source list with the text of the paste box. A password goes to the encrypted store.
-     * A line with a user name and no password keeps the password that the store has.
+     * A line with a user name and no password keeps the password that the store has. When the device refuses a password,
+     * it throws, and the old list and its passwords stay.
      */
     fun saveSources(text: String): List<SourceLink> {
         val old = state.value.sources
         val lines = SourceList.parse(text, old)
         val kept = lines.map { it.link.id }.toSet()
+        val passwords = lines.mapNotNull { line -> line.password?.let { line.link.id to it } }
+        val before = passwords.map { (id, _) -> id to secrets.password(id) }
+        try {
+            for ((id, password) in passwords) secrets.setPassword(id, password)
+        } catch (e: Exception) {
+            for ((id, password) in before) runCatching { secrets.setPassword(id, password) }
+            throw java.io.IOException("The source list was not saved, because the device did not keep a password. Try again.", e)
+        }
         for (link in old) if (link.id !in kept) secrets.setPassword(link.id, null)
-        for (line in lines) line.password?.let { secrets.setPassword(line.link.id, it) }
         change { library -> library.copy(sources = lines.map { it.link }, installed = library.installed.filter { it.list in kept }) }
         return lines.map { it.link }
     }
