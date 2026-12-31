@@ -59,4 +59,10 @@ class OnlineNovelTest {
         assertEquals(null, novel.index(1, emptyList()))
         assertEquals(null, novel.index(9, online("a")))
     }
+
+    @Test fun keepsTheChaptersWhoseIdsStartWithALineBreak() {
+        val merged = novel("\n  /1\n", "\n  /2\n").merge(online("\n  /1\n", "\n  /2\n", "\n  /3\n"))
+        assertEquals(listOf("\n  /1\n", "\n  /2\n", "\n  /3\n"), merged.novel.chapters.map { it.remote })
+        assertEquals(listOf(2), merged.added)
+    }
 }

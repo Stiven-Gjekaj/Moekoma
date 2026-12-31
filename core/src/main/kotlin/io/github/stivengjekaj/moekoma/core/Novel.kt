@@ -124,8 +124,11 @@ data class Novel(
     }
 }
 
-/** The part of the ID of a chapter or a series that stays the same. A Mihon source puts a memo that can change after the first line. */
-internal fun stableId(id: String) = id.substringBefore('\n')
+/**
+ * The part of the ID of a chapter or a series that stays the same. A Mihon source puts a memo that can change after the first line.
+ * An ID that a source reads from a page can start with a line break, and that break ends nothing.
+ */
+internal fun stableId(id: String) = id.trimStart().substringBefore('\n')
 
 /** Writes text as simple XHTML, so that each importer of text gives the same kind of chapter. */
 object Xhtml {
