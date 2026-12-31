@@ -10,9 +10,14 @@ import com.dylibso.chicory.wasm.types.ExternalType
 import com.dylibso.chicory.wasm.types.FunctionImport
 import com.dylibso.chicory.wasm.types.FunctionType
 import com.dylibso.chicory.wasm.types.ValType
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -22,6 +27,8 @@ import java.util.Base64
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Defines one import of the host: the module, the name, the types of the parameters and of the results, and the body. */
 internal typealias Define = (String, String, List<ValType>, List<ValType>, (LongArray) -> LongArray?) -> Unit
@@ -150,10 +157,16 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
     }
 
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "aidoku-$name").apply { isDaemon = true } }
-    private val dispatcher = executor.asCoroutineDispatcher()
+    /** The call that runs now. Its job ends when the user leaves the call. */
+    private var current: Job? = null
+    private var thread: Thread? = null
+    private val lock = Any()
     private val items = HashMap<Int, Any>()
     private var next = 1
     private val printed = mutableListOf<String>()
+
+    /** The milliseconds that a call has to end after the user left it. */
+    internal var patience = 30_000L
     private val instance: Instance
     val exports: Set<String>
     private val functions = HashMap<String, ExportFunction>()
@@ -189,8 +202,44 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         exports = (0 until section.exportCount()).map { section.getExport(it).name() }.toSet()
     }
 
-    /** Runs the body on the thread of the source. */
-    suspend fun <T> run(body: AidokuHost.() -> T): T = withContext(dispatcher) { body() }
+    /**
+     * Runs the body on the thread of the source. When the user leaves the call, the network and the other waits of the
+     * call end, and the thread is free for the next call. The source sees a fault, so its memory stays correct.
+     */
+    suspend fun <T> run(body: AidokuHost.() -> T): T = suspendCancellableCoroutine { continuation ->
+        val call = Job()
+        try {
+            executor.execute {
+                synchronized(lock) {
+                    current = call
+                    thread = Thread.currentThread()
+                }
+                val result = runCatching {
+                    if (call.isCancelled) throw CancellationException()
+                    body()
+                }
+                synchronized(lock) { current = null }
+                continuation.resumeWith(result)
+            }
+        } catch (e: RejectedExecutionException) {
+            continuation.cancel(e)
+        }
+        continuation.invokeOnCancellation {
+            call.cancel()
+            CoroutineScope(Dispatchers.Default).launch {
+                delay(patience)
+                // A call that does not end now has an endless loop. WebAssembly code stops only with an interrupt.
+                synchronized(lock) { if (current === call) thread?.interrupt() }
+            }
+        }
+    }
+
+    /** Waits for the body on the thread of the source. Null when the user left the call. */
+    private fun <T> waiting(body: suspend CoroutineScope.() -> T): T? = try {
+        runBlocking(current ?: EmptyCoroutineContext, body)
+    } catch (_: CancellationException) {
+        null
+    }
 
     /** Calls the export "start". The caller is on the thread of the source. */
     fun start() {
@@ -304,6 +353,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     /** Calls an export that gives a result buffer, and gives the postcard payload. */
     fun call(name: String, vararg arguments: Any): ByteArray {
+        if (current?.isCancelled == true) throw CancellationException()
         val made = mutableListOf<Int>()
         try {
             val pointer = invoke(name, *values(arguments.toList(), made)).firstOrNull()?.toInt() ?: 0
@@ -327,9 +377,9 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     internal fun send(request: Request): Int {
         val url = request.url ?: return -4
-        val response = runCatching {
-            runBlocking { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }
-        }.getOrNull() ?: return -10
+        val response = waiting {
+            runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
+        } ?: return -10
         request.response = response
         return 0
     }
@@ -341,7 +391,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         // env
         define("env", "abort", emptyList(), emptyList()) { printed += "abort"; null }
         define("env", "print", listOf(i32, i32), emptyList()) { a -> printed += string(a[0].toInt(), a[1].toInt()); null }
-        define("env", "sleep", listOf(i32), emptyList()) { a -> Thread.sleep(a[0].toInt().coerceIn(0, 10) * 1000L); null }
+        define("env", "sleep", listOf(i32), emptyList()) { a -> waiting { delay(a[0].toInt().coerceIn(0, 10) * 1000L) }; null }
         define("env", "send_partial_result", listOf(i32), emptyList()) { null }
 
         // std

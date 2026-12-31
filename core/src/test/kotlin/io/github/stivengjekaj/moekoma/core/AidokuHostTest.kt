@@ -1,7 +1,14 @@
 package io.github.stivengjekaj.moekoma.core
 
 import com.dylibso.chicory.wabt.Wat2Wasm
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -92,5 +99,44 @@ class AidokuHostTest {
         val host = host()
         return host.closer() to java.lang.ref.WeakReference(host)
     }
-}
 
+    /** A host of a module with the fields. */
+    private fun small(fields: String, fetcher: Fetcher = fixedFetcher(emptyMap())) =
+        AidokuHost("small", Wat2Wasm.parse("(module $fields)"), AidokuDefaults(null, emptyMap()), fetcher, null)
+
+    /** The export "go" sends one request, and gives the code of the host. */
+    private val sender = """
+        (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+        (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+        (import "net" "send" (func ${'$'}send (param i32) (result i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 16) "https://x.test/i")
+        (global ${'$'}code (mut i32) (i32.const 1))
+        (func (export "code") (result i32) (global.get ${'$'}code))
+        (func (export "go") (result i32) (local ${'$'}request i32)
+          (local.set ${'$'}request (call ${'$'}init (i32.const 0)))
+          (drop (call ${'$'}url (local.get ${'$'}request) (i32.const 16) (i32.const 16)))
+          (global.set ${'$'}code (call ${'$'}send (local.get ${'$'}request)))
+          (global.get ${'$'}code))
+    """
+
+    @Test fun endsTheRequestOfACallThatTheUserLeft() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val host = small(sender, { asked.complete(Unit); awaitCancellation() })
+        val call = launch(Dispatchers.Default) { host.run { invoke("go") } }
+        asked.await()
+        call.cancelAndJoin()
+        assertEquals("The source gets a fault, and the next call runs.", -10, withTimeout(5000) { host.run { invoke("code")[0].toInt() } })
+        host.close()
+    }
+
+    @Test fun stopsAnEndlessLoopThatTheUserLeft() = runBlocking {
+        val host = small("""(memory (export "memory") 1) (func (export "go") (loop ${'$'}again (br ${'$'}again))) (func (export "one") (result i32) (i32.const 1))""")
+        host.patience = 100
+        val call = launch(Dispatchers.Default) { host.run { invoke("go") } }
+        delay(300)
+        call.cancelAndJoin()
+        assertEquals(1, withTimeout(5000) { host.run { invoke("one")[0].toInt() } })
+        host.close()
+    }
+}
