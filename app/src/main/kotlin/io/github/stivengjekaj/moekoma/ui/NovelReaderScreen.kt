@@ -147,7 +147,11 @@ fun NovelReaderScreen(
     // The place that the page reported last, for a bookmark and a highlight.
     var place by remember { mutableStateOf(book.position) }
     fun startSpeech() {
-        scope.launch { speaker.start(control.sentences()) }
+        val asked = opened
+        scope.launch {
+            val sentences = control.sentences()
+            if (asked == opened) speaker.start(sentences)
+        }
     }
     fun toggleSpeech() {
         if (speaker.speaking) {
@@ -214,6 +218,11 @@ fun NovelReaderScreen(
         if (index == chapter && pageReady == opened) {
             scope.launch { control.go(to) }
             return
+        }
+        // The speech goes on in the chapter that shows.
+        if (speaker.speaking) {
+            speaker.stop()
+            speakNext = true
         }
         start = to
         place = to.part ?: 0.0

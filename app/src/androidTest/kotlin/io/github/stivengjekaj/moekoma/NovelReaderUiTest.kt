@@ -248,6 +248,18 @@ class NovelReaderUiTest {
         assertFalse("The fault of the stopped download shows for the next chapter.", shown)
     }
 
+    @Test fun speechFollowsTheNextChapter() {
+        waitSpeech()
+        val book = novel(long("One"), "<html><body><p>The first sentence is here. The second sentence is here. The third sentence is here.</p></body></html>")
+        show(book)
+        waitPage()
+        compose.onNodeWithContentDescription("Read aloud").performClick()
+        compose.waitUntil(60_000) { sentence().startsWith("Sentence 2 ") }
+        compose.onNodeWithContentDescription("Next chapter").performClick()
+        compose.waitUntil(20_000) { sentence().endsWith("of 3") }
+        assertEquals("The open chapter", 1, now(book).page)
+    }
+
     @Test fun theSecondEqualWordsKeepTheHighlight() {
         val book = novel(long("One"))
         // The user selected "The sea was calm." of paragraph 140. The offset counts no white space.
