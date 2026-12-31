@@ -99,7 +99,8 @@ object EpubImporter {
             }
         }
         val spine = opf.child("spine")
-        val ncx = spine?.get("toc")?.let { manifest[it] }
+        // Some books do not name the NCX in the spine. Then its type finds it.
+        val ncx = spine?.get("toc")?.let { manifest[it] } ?: manifest.values.firstOrNull { it.type == "application/x-dtbncx+xml" }
         val ncxRoot = ncx?.let { File(content, resolve(it.href)) }?.takeIf { it.exists() }?.let { XmlElement.parse(it.readBytes()) }
         if (titles.isEmpty() && ncx != null && ncxRoot != null) {
             val ncxBase = resolve(ncx.href).substringBeforeLast('/', "")

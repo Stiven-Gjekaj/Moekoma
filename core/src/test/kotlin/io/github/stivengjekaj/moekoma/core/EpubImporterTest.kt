@@ -105,4 +105,19 @@ class EpubImporterTest {
         val root = XmlElement.parse("<?xml version=\"1.0\"?><!DOCTYPE p [<!ENTITY x SYSTEM \"${secret.toURI()}\">]><p>&x;</p>".toByteArray())
         assertFalse((root?.allText ?: "").contains("secret"))
     }
+
+    /** The chapters of an EPUB with these items and files, and its folder. The last chapter of the spine is "a.xhtml". */
+    private fun chapters(items: String, spine: String = "", type: String = "application/xhtml+xml", files: List<Pair<String, ByteArray>> = emptyList(), opfPath: String = "content.opf"): Pair<List<Novel.Chapter>, File> {
+        val opf = """<package xmlns="http://www.idpf.org/2007/opf"><metadata/>
+            <manifest>$items<item id="a" href="a.xhtml" media-type="$type"/></manifest>
+            <spine>$spine<itemref idref="a"/></spine></package>"""
+        val folder = importZip("a.epub", epub(opf, listOf("a.xhtml" to chapter("x")) + files, opfPath)).second
+        return Novel.load(folder).chapters to folder
+    }
+
+    @Test fun findsAnNcxThatTheSpineDoesNotName() {
+        val ncx = "<ncx><navMap><navPoint><navLabel><text>First</text></navLabel><content src=\"a.xhtml\"/></navPoint></navMap></ncx>"
+        val (chapters, _) = chapters("<item id=\"n\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>", files = listOf("toc.ncx" to ncx.toByteArray()))
+        assertEquals("First", chapters.single().title)
+    }
 }
