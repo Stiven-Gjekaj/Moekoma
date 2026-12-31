@@ -109,4 +109,17 @@ class JsRuntimeTest {
         assertEquals((0 until 12).map { (it * 2).toString() }, answers)
         runtimes.forEach { it.close() }
     }
+
+    @Test fun readsTheLabelsOfTheWebAsABrowserDoes() = runBlocking {
+        assertEquals("朱镕基说", JsRuntime.decode("朱镕基说".toByteArray(charset("GB18030")), "gb2312"))
+        assertEquals("第①章 髙橋", JsRuntime.decode("第①章 髙橋".toByteArray(charset("windows-31j")), "Shift_JIS"))
+        assertEquals("똠방각하", JsRuntime.decode("똠방각하".toByteArray(charset("windows-949")), "euc-kr"))
+        assertEquals("第一章 裏", JsRuntime.decode("第一章 裏".toByteArray(charset("Big5-HKSCS")), "big5"))
+        assertEquals("\u201CA\u201D", JsRuntime.decode(byteArrayOf(0x93.toByte(), 0x41, 0x94.toByte()), "iso-8859-1"))
+        assertEquals("A", JsRuntime.decode("A".toByteArray(), "no-such-set"))
+        // The header of an answer can have the name in quotes.
+        val runtime = JsRuntime.create { HttpResponse(200, it.url, mapOf("content-type" to "text/html; charset=\"gbk\""), "中文".toByteArray(charset("GBK"))) }
+        assertEquals("中文", runtime.invoke(String.serializer(), "async () => await (await fetch('https://a.test/')).text()"))
+        runtime.close()
+    }
 }

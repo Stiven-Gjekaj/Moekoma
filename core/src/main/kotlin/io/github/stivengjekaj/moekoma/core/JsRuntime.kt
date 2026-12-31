@@ -99,12 +99,26 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
             })
         }
 
-        /** Decodes bytes with an IANA name of an encoding, such as "utf-8", "gbk", or "shift_jis". */
-        fun decode(bytes: ByteArray, label: String): String {
-            val name = label.ifEmpty { "utf-8" }
-            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: Charsets.UTF_8
-            return String(bytes, charset)
+        /**
+         * The encoding of a label, as the Encoding Standard of the web reads it. It reads the label of an old set as the
+         * larger set that the sites use, such as gb2312 as GB 18030. A label that nobody knows is UTF-8.
+         */
+        private fun charset(label: String): Charset {
+            val name = label.trim { it.isWhitespace() || it == '"' || it == '\'' }.lowercase()
+            val wide = when (name) {
+                "gb2312", "gb_2312-80", "gbk", "x-gbk", "chinese", "gb18030" -> "GB18030"
+                "shift_jis", "shift-jis", "sjis", "x-sjis", "ms_kanji", "windows-31j" -> "windows-31j"
+                "euc-kr", "ks_c_5601-1987", "ksc5601", "korean", "windows-949" -> "windows-949"
+                "big5", "big5-hkscs", "cn-big5", "x-x-big5" -> "Big5-HKSCS"
+                "iso-8859-1", "latin1", "l1", "ascii", "us-ascii", "windows-1252", "cp1252", "x-cp1252" -> "windows-1252"
+                "utf-16", "utf-16le" -> "UTF-16LE"
+                else -> name
+            }
+            return runCatching { Charset.forName(wide) }.getOrDefault(Charsets.UTF_8)
         }
+
+        /** Decodes bytes with the label of an encoding, such as "utf-8", "gbk", or "shift_jis". */
+        fun decode(bytes: ByteArray, label: String): String = String(bytes, charset(label))
     }
 
     private suspend fun start() {
