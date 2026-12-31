@@ -336,16 +336,19 @@ class AppModel(
                 val copy = File(context.cacheDir, "import-${UUID.randomUUID()}.$ext")
                 try {
                     resolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } } ?: throw e
-                    importBook(object : ImportSource {
-                        override val fileName = name
-                        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) }
-                        override fun bytes() = copy.readBytes()
-                    })
+                    importBook(cached(copy, name))
                 } finally {
                     copy.delete()
                 }
             }
         }
+    }
+
+    /** A file in the cache of the app, with the [name] that the user knows. */
+    private fun cached(file: File, name: String) = object : ImportSource {
+        override val fileName = name
+        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
+        override fun bytes() = file.readBytes()
     }
 
     private fun importBook(source: ImportSource): Book {
@@ -453,15 +456,7 @@ class AppModel(
         val result = try {
             // The answer goes into the file in parts, because a book can be larger than the memory of the app.
             request(url, source) { body -> file.outputStream().use { body.byteStream().copyTo(it) } }
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    importBook(object : ImportSource {
-                        override val fileName = name
-                        override fun files() = ArchiveFiles { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-                        override fun bytes() = file.readBytes()
-                    })
-                }
-            }
+            withContext(Dispatchers.IO) { runCatching { importBook(cached(file, name)) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
