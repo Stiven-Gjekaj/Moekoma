@@ -285,13 +285,17 @@ class AidokuSource private constructor(
             chapters = list.filter { !it.locked }.map { chapter ->
                 OnlineChapter(
                     id = chapter.key, title = chapter.displayTitle, number = chapter.chapterNumber?.toDouble(),
-                    date = chapter.dateUploaded?.let { Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC).toLocalDate().toString() },
+                    date = chapter.dateUploaded?.let(::day),
                     group = chapter.scanlators?.joinToString(", "),
                 )
             },
             isNovel = if (info.novels) true else null,
         )
     }
+
+    /** The day of a time in seconds. Null for a time that no calendar has, such as a time in microseconds. */
+    private fun day(seconds: Long): String? =
+        runCatching { Instant.ofEpochSecond(seconds).atZone(ZoneOffset.UTC).toLocalDate() }.getOrNull()?.takeIf { it.year in 1..9999 }?.toString()
 
     /** A cover or a page with the referer of the site, which many sites ask for. */
     fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to "$it/") }.orEmpty())

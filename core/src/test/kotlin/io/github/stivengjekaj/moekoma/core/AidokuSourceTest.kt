@@ -215,4 +215,28 @@ class AidokuSourceTest {
         assertEquals("POST https://x.test/i id=1", "${request.method} ${request.url} ${request.body?.decodeToString()}")
         source.close()
     }
+
+    /** A source of the series "a" with one chapter, and maybe the pages of the chapter. */
+    private suspend fun one(chapter: Aidoku.Chapter = Aidoku.Chapter("1", "A"), pages: ByteArray? = null, fields: String = "", fetcher: Fetcher = fixedFetcher(emptyMap()), platform: AidokuPlatform? = null) =
+        AidokuModule.load("""
+            (memory (export "memory") 1)
+            ${AidokuModule.result(4096, AidokuModule.manga("a", chapter))}
+            ${pages?.let { AidokuModule.result(6144, it) }.orEmpty()}
+            (func (export "get_manga_update") (param i32 i32 i32) (result i32) (i32.const 4096))
+            (func (export "get_page_list") (param i32 i32) (result i32) (i32.const 6144))
+            $fields
+        """, fetcher, platform = platform)
+
+    private suspend fun read(source: AidokuSource): AidokuContent {
+        val details = source.details(OnlineSeries("a", "A"))
+        return source.content(details.chapters[0], details.series)
+    }
+
+    @Test fun opensASeriesWithADateThatNoCalendarHas() = runBlocking {
+        for ((seconds, day) in listOf(1_790_000_000L to "2026-09-21", 1_790_000_000_000_000L to null, Long.MAX_VALUE to null)) {
+            val source = one(Aidoku.Chapter("1", "A", dateUploaded = seconds))
+            assertEquals(day, source.details(OnlineSeries("a", "A")).chapters.single().date)
+            source.close()
+        }
+    }
 }
