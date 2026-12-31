@@ -1,7 +1,9 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
@@ -186,6 +188,21 @@ class JsRuntimeTest {
     @Test fun aFetchFaultWithNoMessageIsAFault() = runBlocking {
         val runtime = JsRuntime.create { throw IOException("") }
         assertEquals("rejected", runtime.invoke(String.serializer(), "() => fetch('https://a.test/').then((r) => 'status ' + r.status, () => 'rejected')"))
+        runtime.close()
+    }
+
+    @Test fun aScriptStopsItsRequest() = runBlocking {
+        val runtime = JsRuntime.create { awaitCancellation() }
+        val answer = withTimeout(20_000) {
+            runtime.invoke(String.serializer(), """
+                async () => {
+                  const control = new AbortController();
+                  setTimeout(() => control.abort(), 50);
+                  try { await fetch('https://a.test/', { signal: control.signal }); return 'done'; } catch (e) { return e.name; }
+                }
+            """)
+        }
+        assertEquals("AbortError", answer)
         runtime.close()
     }
 }
