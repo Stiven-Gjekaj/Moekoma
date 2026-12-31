@@ -81,8 +81,8 @@ class AppContainer(val app: Application, root: File = File(app.filesDir, "Moekom
     val sources = Sources(app, model, settings, http, scope)
     val downloads = Downloads(app, model, sources, root).also { downloads ->
         // A book with "Download new chapters" downloads them after each check, on Wi-Fi only when the user asks for it.
-        sources.onNewChapters = { book, first ->
-            if (book.autoDownload && ChapterChecks.mayDownloadNow(app, settings.preferences.value.wifiOnly)) downloads.downloadChapters(book, first)
+        sources.onNewChapters = { book, added ->
+            if (book.autoDownload && ChapterChecks.mayDownloadNow(app, settings.preferences.value.wifiOnly)) downloads.downloadChapters(book, only = added.toSet())
         }
     }
     val trackers = Trackers(app, model, model.secrets, networkFetcher(http), scope).also { trackers -> model.onPlaceChange = trackers::sendProgress }

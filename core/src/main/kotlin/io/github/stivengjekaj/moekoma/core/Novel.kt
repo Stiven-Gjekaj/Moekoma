@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.util.Locale
 
 /** The chapters of a novel or of an online series in the folder of its book. Each importer of text writes it. */
 @Serializable
@@ -39,20 +40,59 @@ data class Novel(
             EpubImporter.safePath(path) != null && '\u0000' !in path && path.substringAfterLast('/') != "."
     }
 
+    /** A novel after a merge, and what the merge did to the list of its chapters. */
+    data class Merged(
+        val novel: Novel,
+        /** The indices of the new chapters. */
+        val added: List<Int>,
+        /** The new index of each chapter that the novel had before. */
+        val places: List<Int>,
+    )
+
     /**
-     * Adds the chapters of the source that the novel does not have yet, in the order of the source.
+     * Adds the chapters of the source that the novel does not have yet, each at its place in the order of the source.
      * A chapter that the source removed stays, so that its file and the place in it do not go.
-     * It gives the new novel and the number of new chapters.
      */
-    fun merge(online: List<OnlineChapter>, fileExtension: String = "html"): Pair<Novel, Int> {
-        val known = chapters.mapNotNull { it.remote }.toMutableSet()
-        val all = chapters.toMutableList()
-        for (chapter in online) {
-            if (!known.add(chapter.id)) continue
-            all += Chapter(chapter.title, "chapters/%05d.%s".format(all.size + 1, fileExtension), chapter.id)
+    fun merge(online: List<OnlineChapter>, fileExtension: String = "html"): Merged {
+        val old = chapters
+        val source = online.associateBy { key(it.id) }
+        val indices = mutableMapOf<String, Int>()
+        old.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(key(it), index) } }
+        val known = online.mapNotNull { indices[key(it.id)] }
+        // When the source changed its order, a place between two old chapters means nothing. The new chapters go to the end.
+        val ordered = known.zipWithNext().all { (a, b) -> a <= b }
+
+        // The new chapters that come before each old chapter. The last list is the end of the novel.
+        val before = List(old.size + 1) { mutableListOf<Chapter>() }
+        var place = if (ordered) known.firstOrNull() ?: old.size else old.size
+        var count = old.size
+        for (chapter in online.distinctBy { key(it.id) }) {
+            val index = indices[key(chapter.id)]
+            if (index == null) {
+                before[place] += Chapter(chapter.title, "chapters/%05d.%s".format(Locale.ROOT, ++count, fileExtension), chapter.id)
+            } else if (ordered) {
+                place = index + 1
+                // A chapter that the source removed stays next to the chapter before it.
+                while (place < old.size && old[place].remote?.let { key(it) in source } != true) place++
+            }
         }
-        return copy(chapters = all) to (all.size - chapters.size)
+
+        val all = mutableListOf<Chapter>()
+        val added = mutableListOf<Int>()
+        val places = mutableListOf<Int>()
+        before.forEachIndexed { index, new ->
+            added += all.size until all.size + new.size
+            all += new
+            val chapter = old.getOrNull(index) ?: return@forEachIndexed
+            places += all.size
+            // The source can give a new memo for a chapter that the novel has.
+            all += chapter.remote?.let { source[key(it)] }?.let { chapter.copy(remote = it.id) } ?: chapter
+        }
+        return Merged(copy(chapters = all), added, places)
     }
+
+    /** The part of a chapter ID that stays the same. A Mihon source puts a memo that can change after the first line. */
+    private fun key(id: String) = id.substringBefore('\n')
 
     fun save(folder: File) {
         File(folder, FILE_NAME).writeText(json.encodeToString(serializer(), this))

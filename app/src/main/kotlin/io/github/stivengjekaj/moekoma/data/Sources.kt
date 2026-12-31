@@ -439,8 +439,11 @@ class Sources(
         book
     }
 
-    /** Gets each book with new chapters and the index of its first new chapter, such as for the downloads of new chapters. */
-    var onNewChapters: (Book, Int) -> Unit = { _, _ -> }
+    /** Gets each book with new chapters and the places of these chapters, such as for the downloads of new chapters. */
+    var onNewChapters: (Book, List<Int>) -> Unit = { _, _ -> }
+
+    /** Gets a book and the new place of each of its old chapters, after new chapters came between them. */
+    var onChaptersMoved: (UUID, List<Int>) -> Unit = { _, _ -> }
 
     /** Asks the source for new chapters of a book. It gives the number of new chapters. */
     suspend fun refresh(book: Book): Int = withContext(Dispatchers.IO) {
@@ -448,16 +451,19 @@ class Sources(
         val origin = book.origin ?: return@withContext 0
         val details = load(source).details(OnlineSeries(origin.series, book.title))
         val folder = model.folder(book)
-        val (novel, added) = Novel.load(folder).merge(details.chapters)
-        if (added > 0) {
-            novel.save(folder)
-            model.update(book.id) { it.copy(pageCount = novel.chapters.size, finished = false) }
-            // The new chapters are at the end of the book. They go into the updates.
-            val first = novel.chapters.size - added
-            model.change { library -> library.record((first until novel.chapters.size).map { it to novel.chapters[it].title }, book.id) }
-            model.library.value.book(book.id)?.let { onNewChapters(it, first) }
+        val old = Novel.load(folder)
+        val (novel, added, places) = old.merge(details.chapters)
+        if (novel != old) novel.save(folder)
+        if (added.isNotEmpty()) {
+            // A new chapter can come between two old ones. Then the places in the chapters after it move.
+            onChaptersMoved(book.id, places)
+            model.change { library ->
+                library.moveChapters(book.id, places).update(book.id) { it.copy(pageCount = novel.chapters.size, finished = false) }
+                    .record(added.map { it to novel.chapters[it].title }, book.id)
+            }
+            model.library.value.book(book.id)?.let { onNewChapters(it, added) }
         }
-        added
+        added.size
     }
 
     /**
