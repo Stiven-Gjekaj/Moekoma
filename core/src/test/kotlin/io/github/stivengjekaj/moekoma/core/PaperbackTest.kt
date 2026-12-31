@@ -314,4 +314,23 @@ class PaperbackTest {
         assertEquals("https://quiet.test/", source.imageRequest("https://quiet.test/c.jpg").headers["referer"])
         source.close()
     }
+
+    @Test fun keepsThePlaceOfAPageWithNoAddress() = runBlocking {
+        suspend fun source(pages: String) = small(
+            chapters("[{ chapterId: 'c', sourceManga: manga, chapNum: 1 }]") + ", async getChapterDetails() { return { pages: $pages }; }",
+        )
+        val series = OnlineSeries("a", "A")
+        val chapter = OnlineChapter("c", "C")
+        val source = source("['https://quiet.test/1.jpg', '', 'https://quiet.test/page [3]|a.jpg']")
+        assertEquals(
+            listOf("https://quiet.test/1.jpg", "about:blank", "https://quiet.test/page%20%5B3%5D|a.jpg"),
+            source.content(chapter, series).second.map { it.url },
+        )
+        source.close()
+        for (none in listOf("[]", "['', '']")) {
+            val empty = source(none)
+            assertEquals("The chapter has no pages.", assertThrows(JsException::class.java) { runBlocking { empty.content(chapter, series) } }.message)
+            empty.close()
+        }
+    }
 }

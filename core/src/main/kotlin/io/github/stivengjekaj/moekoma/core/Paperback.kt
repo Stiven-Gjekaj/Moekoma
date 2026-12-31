@@ -19,7 +19,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Entities
 import java.io.File
-import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -352,7 +351,10 @@ class PaperbackExtension private constructor(
         if (!runtime.invoke(Boolean.serializer(), "__paperback.hasChapter", id)) details(series)
         val content = runtime.invoke(Content.serializer(), "__paperback.pages", id)
         content.html?.let { return it to emptyList() }
-        return null to content.pages.orEmpty().filter { runCatching { URI(it.url) }.isSuccess }.map { HttpRequest(it.url, headers = it.headers) }
+        // A page with no address does not load. It keeps its place, so the reader shows the fault and the other pages keep their numbers.
+        val pages = content.pages.orEmpty().map { HttpRequest(if (it.url.startsWith("http")) LnReaderIndex.lenient(it.url) else "about:blank", headers = it.headers) }
+        if (pages.none { it.url != "about:blank" }) throw JsException("The chapter has no pages.")
+        return null to pages
     }
 
     /** A cover with the headers of the interceptors of the extension, such as a referer. */
