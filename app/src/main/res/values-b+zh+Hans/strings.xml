@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_name">继续阅读</string>
+    <string name="widget_description">正在阅读的书籍</string>
+    <string name="widget_empty">在 Moekoma 中打开一本书，它就会显示在这里。</string>
+</resources>

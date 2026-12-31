@@ -1,12 +1,15 @@
 package io.github.stivengjekaj.moekoma.ui
 
 import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import io.github.stivengjekaj.moekoma.R
 import io.github.stivengjekaj.moekoma.data.Sources
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +93,16 @@ class WordsTest(private val locale: Locale, private val file: Int) {
     @Test
     fun eachTranslationKeepsTheValues() {
         assertEquals(emptyList<String>(), table(file).filter { (key, text) -> values(key) != values(text) }.keys.toList())
+    }
+
+    /** Android reads these texts itself, such as for the list of the widgets. */
+    @Test
+    fun theTextsOfAndroidHaveATranslation() {
+        fun texts(locale: Locale): List<String> {
+            val context: Context = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(locale) })
+            return listOf(R.string.widget_name, R.string.widget_description, R.string.widget_empty).map(context::getString)
+        }
+        texts(Locale.ENGLISH).zip(texts(locale)).forEach { (english, translated) -> assertNotEquals(english, translated) }
     }
 
     companion object {
