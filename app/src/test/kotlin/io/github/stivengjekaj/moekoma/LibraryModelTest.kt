@@ -89,6 +89,14 @@ class LibraryModelTest : ModelTest() {
         assertEquals(1, main { container.folders.scan() }.added)
     }
 
+    @Test fun aFileThatDoesNotOpenIsNotADamagedArchive() {
+        documents()
+        model.importDocuments(listOf(FakeDocuments.uri("gone.txt")))
+        settle("a message") { model.fault.value != null }
+        assertFalse(model.fault.value!!, "archive" in model.fault.value!!)
+        assertTrue(model.fault.value!!, "gone.txt" in model.fault.value!!)
+    }
+
     private fun documents() = Robolectric.setupContentProvider(FakeDocuments::class.java, FakeDocuments.HOST)
 }
 

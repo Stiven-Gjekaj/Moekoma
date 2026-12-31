@@ -404,8 +404,10 @@ class AppModel(
 
     private fun describe(error: Throwable): String = when (error) {
         is ImportException -> error.message ?: "The file cannot be imported."
-        is ArchiveException -> "The archive is damaged or locked with a password."
-        is java.io.IOException -> "The archive is damaged or locked with a password."
+        // A read of an archive gives the fault of libarchive as the cause.
+        is ArchiveException, is java.io.IOException ->
+            if (error is ArchiveException || error.cause is ArchiveException) "The archive is damaged or locked with a password."
+            else "The file cannot be read or saved: ${error.message}"
         else -> error.message ?: error.javaClass.simpleName
     }
 

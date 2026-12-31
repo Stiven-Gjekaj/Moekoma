@@ -405,6 +405,7 @@
  "The extension is not signed.": "この拡張機能は署名されていません。",
  "The extension of %@ is not on this device. Save the source list again.": "%@ の拡張機能はこのデバイスにありません。ソースリストをもう一度保存してください。",
  "The file cannot be imported.": "このファイルは読み込めません。",
+ "The file cannot be read or saved: %@": "ファイルを読み込みまたは保存できません：%@",
  "The file cannot be read.": "ファイルを読めません。",
  "The file cannot be written.": "ファイルを書き込めません。",
  "The file has no images.": "このファイルには画像がありません。",
