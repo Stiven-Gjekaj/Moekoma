@@ -111,7 +111,7 @@ class AppModel(
         Backup(library = library, chapters = chapters, writer = writer).encoded()
     }
 
-    private fun plan(backup: Backup) = backup.plan { File(booksFolder, it.toString().uppercase()).isDirectory }
+    private fun plan(backup: Backup) = backup.plan { folder(it).isDirectory }
 
     private fun removedBy(plan: Backup.Plan): List<Book> {
         val kept = plan.library.books.map { it.id }.toSet()
@@ -132,7 +132,7 @@ class AppModel(
         val removed = removedBy(plan)
         for ((id, novel) in plan.chapters) {
             val old = before.book(id)
-            putChapters(novel, File(booksFolder, id.toString().uppercase()), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
+            putChapters(novel, folder(id), sameSource = old == null || old.origin == plan.library.book(id)?.origin)
         }
         withContext(Dispatchers.Main) {
             lockedState.value = false
@@ -202,7 +202,9 @@ class AppModel(
 
     // Books
 
-    fun folder(book: Book) = File(booksFolder, book.id.toString().uppercase())
+    fun folder(book: Book) = folder(book.id)
+
+    private fun folder(id: UUID) = File(booksFolder, id.toString().uppercase())
 
     fun cover(book: Book) = File(folder(book), "cover.jpg")
 
@@ -348,7 +350,7 @@ class AppModel(
 
     private fun importBook(source: ImportSource): Book {
         val id = UUID.randomUUID()
-        val folder = File(booksFolder, id.toString().uppercase())
+        val folder = folder(id)
         if (BookImporter.extension(source.fileName) == BookImporter.PDF) {
             // Most PDFs are western documents and scans, so they open from the left.
             val pdf = PdfImporter.importBook(source.bytes(), source.fileName, folder)
@@ -481,7 +483,7 @@ class AppModel(
     /** Imports a folder of images as a comic. */
     private fun importComic(files: ComicFiles, name: String): Book {
         val id = UUID.randomUUID()
-        val folder = File(booksFolder, id.toString().uppercase())
+        val folder = folder(id)
         // The importer removes the extension of a name. The name of a folder has none, and it can have a dot.
         val comic = ComicImporter.importComic(files, "$name.", folder)
         ComicImporter.pages(folder).firstOrNull()?.let { runCatching { makeCover(it, File(folder, "cover.jpg")) } }
