@@ -70,7 +70,10 @@ class UpdateInstaller(private val context: Context, http: OkHttpClient, private 
                 val apk = download()
                 state.value = UpdateState.Installing
                 installingSince = System.currentTimeMillis()
-                withContext(Dispatchers.IO) { commit(apk) }
+                withContext(Dispatchers.IO) {
+                    // The installer has its own copy of the APK.
+                    try { commit(apk) } finally { apk.delete() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
