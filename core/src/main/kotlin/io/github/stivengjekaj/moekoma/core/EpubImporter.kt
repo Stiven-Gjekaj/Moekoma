@@ -147,6 +147,6 @@ object EpubImporter {
 
     private fun decode(text: String): String = runCatching { URLDecoder.decode(text.replace("+", "%2B"), "UTF-8") }.getOrDefault(text)
 
-    internal fun stripTags(html: String): String =
-        html.replace(Regex("<[^>]+>"), " ").split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    /** The text of HTML on one line, with no tags and no entities. */
+    internal fun stripTags(html: String): String = Xhtml.unescape(html.replace(Regex("<[^>]+>"), " ")).onOneLine()
 }

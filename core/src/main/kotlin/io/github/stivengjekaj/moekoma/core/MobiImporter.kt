@@ -93,7 +93,7 @@ object MobiImporter {
         // A filepos link points to a byte of the full text. The parts are files now, so the link goes.
         html = replace("""filepos\s*=\s*["']?\d+["']?""", html) { "href=\"#\"" }
         val pieces = replace("""<mbp:pagebreak\s*/?>""", body(html)) { "\u0001" }.split("\u0001").map { it.trim() }
-            .filter { strippedText(it).isNotEmpty() || "<img" in it }
+            .filter { EpubImporter.stripTags(it).isNotEmpty() || "<img" in it }
         if (pieces.isEmpty()) throw MobiException.NoText()
         val parts = pieces.map { piece -> document(heading("<body>$piece"), piece) }
         return Book(
@@ -144,7 +144,7 @@ object MobiImporter {
         val styleNames = styles.map { it.first }
         val svgs = styles.filter { it.first.endsWith(".svg") }.associate { it.first to String(it.second, Charsets.UTF_8) }
         val parts = pieces.map { inlineSvg(links(decodeText(it, header.encoding), images, styleNames), svgs) }
-            .filter { html -> strippedText(body(html)).isNotEmpty() || "<img" in html || "<svg" in html }
+            .filter { html -> EpubImporter.stripTags(body(html)).isNotEmpty() || "<img" in html || "<svg" in html }
         if (parts.isEmpty()) throw MobiException.NoText()
         return Book(
             header.exth.title ?: header.fullName ?: fallbackTitle, header.exth.author, header.exth.summary,
@@ -361,16 +361,12 @@ object MobiImporter {
     fun heading(html: String): String? {
         for (pattern in listOf(headingPattern, titlePattern, paragraphPattern)) {
             val match = pattern.find(html) ?: continue
-            val text = strippedText(match.groupValues[1])
+            val text = EpubImporter.stripTags(match.groupValues[1])
             if (pattern === paragraphPattern && text.length > 80) return null
             if (text.isNotEmpty()) return text.take(120)
         }
         return null
     }
-
-    fun strippedText(html: String): String =
-        html.replace(Regex("<[^>]+>"), " ").replace("&nbsp;", " ").replace("&#160;", " ")
-            .split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
     private fun document(title: String?, body: String) = """
         |<!DOCTYPE html>

@@ -133,4 +133,8 @@ class MobiImporterTest {
 
     private fun be32(value: Long) = bytes((value shr 24).toInt() and 0xFF, (value shr 16).toInt() and 0xFF, (value shr 8).toInt() and 0xFF, value.toInt() and 0xFF)
     private fun be16(value: Int) = bytes((value shr 8) and 0xFF, value and 0xFF)
+
+    @Test fun readsTheEntitiesOfTheTitleOfAChapter() {
+        assertEquals("Tom & Jerry’s café", MobiImporter.heading("<body><h1>Tom &amp; Jerry&rsquo;s&nbsp;caf&#233;</h1></body>"))
+    }
 }

@@ -101,4 +101,9 @@ class TextImporterTest {
         book = book.read(chapter = 3, position = 0.99)
         assertTrue(book.finished)
     }
+
+    @Test fun readsTheEntitiesOfTheTitleOfAnHtmlFile() {
+        val html = "<html><head><title>Tom &amp; Jerry\n  &#233;t&nbsp;caf&eacute; &unknown;</title></head><body>x</body></html>"
+        assertEquals("Tom & Jerry ét café &unknown;", importFile("p.html", html.toByteArray()).first.title)
+    }
 }
