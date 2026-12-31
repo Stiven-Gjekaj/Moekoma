@@ -191,8 +191,8 @@ object Xhtml {
 /** Reads text in the encoding that it has. Android has no tool for this, so the rules here find the encoding. */
 object TextDecoding {
     fun decode(data: ByteArray): String {
-        if (data.startsWith(0xEF, 0xBB, 0xBF)) return String(data, 3, data.size - 3, Charsets.UTF_8)
-        if (data.startsWith(0xFF, 0xFE) || data.startsWith(0xFE, 0xFF)) return String(data, Charsets.UTF_16)
+        if (data.has(0xEF, 0xBB, 0xBF)) return String(data, 3, data.size - 3, Charsets.UTF_8)
+        if (data.has(0xFF, 0xFE) || data.has(0xFE, 0xFF)) return String(data, Charsets.UTF_16)
         utf16BigEndian(data)?.let { return String(data, if (it) Charsets.UTF_16BE else Charsets.UTF_16LE) }
         (strict(data, Charsets.UTF_8) ?: damagedUtf8(data))?.let { return it }
         return String(data, detect(data))
@@ -201,8 +201,7 @@ object TextDecoding {
     /** Reads XML or HTML. The encoding that the start of the file names comes before a guess. */
     fun decodeMarkup(data: ByteArray): String {
         // The mark at the start of a Unicode text is correct also when the name is not.
-        val marks = listOf(listOf(0xEF, 0xBB, 0xBF), listOf(0xFF, 0xFE), listOf(0xFE, 0xFF))
-        if (marks.any { mark -> data.take(mark.size).map { it.toInt() and 0xFF } == mark }) return decode(data)
+        if (data.has(0xEF, 0xBB, 0xBF) || data.has(0xFF, 0xFE) || data.has(0xFE, 0xFF)) return decode(data)
         val start = String(data, 0, minOf(data.size, 1024), Charsets.ISO_8859_1)
         val name = markupEncoding.find(start)?.groupValues?.get(1)?.lowercase() ?: return decode(data)
         // As in a browser, the old names of these encodings mean the larger encodings that hold them.
@@ -327,7 +326,8 @@ object TextDecoding {
     } catch (e: CharacterCodingException) {
         null
     }
-
-    private fun ByteArray.startsWith(vararg bytes: Int) =
-        size >= bytes.size && bytes.indices.all { this[it].toInt() and 0xFF == bytes[it] }
 }
+
+/** True when the data has these bytes from the place [at], such as the mark at the start of a kind of file. */
+internal fun ByteArray.has(vararg bytes: Int, at: Int = 0): Boolean =
+    size >= at + bytes.size && bytes.indices.all { this[at + it].toInt() and 0xFF == bytes[it] }

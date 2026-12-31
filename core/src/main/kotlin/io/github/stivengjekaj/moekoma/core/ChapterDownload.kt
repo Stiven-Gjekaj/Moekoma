@@ -44,11 +44,9 @@ object ChapterDownload {
     }
 
     /** True when the bytes start as an image: JPEG, PNG, GIF, WebP, BMP, or an AVIF or HEIC file. A page of HTML is not one. */
-    fun isImage(bytes: ByteArray): Boolean {
-        fun at(offset: Int, vararg values: Int) = bytes.size >= offset + values.size && values.indices.all { (bytes[offset + it].toInt() and 0xFF) == values[it] }
-        return at(0, 0xFF, 0xD8, 0xFF) || at(0, 0x89, 0x50, 0x4E, 0x47) || at(0, 0x47, 0x49, 0x46, 0x38) ||
-            (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) || at(0, 0x42, 0x4D) || at(4, 0x66, 0x74, 0x79, 0x70)
-    }
+    fun isImage(bytes: ByteArray): Boolean =
+        MobiImporter.imageKind(bytes) != null || (bytes.has(0x52, 0x49, 0x46, 0x46) && bytes.has(0x57, 0x45, 0x42, 0x50, at = 8)) ||
+            bytes.has(0x66, 0x74, 0x79, 0x70, at = 4)
 
     /**
      * Downloads the [count] pages that [fetch] gives into the folder of the chapter. The folder gets its mark of

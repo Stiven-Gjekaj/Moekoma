@@ -341,15 +341,12 @@ object MobiImporter {
         return result
     }
 
-    fun imageKind(data: ByteArray): String? {
-        fun starts(vararg bytes: Int) = data.size >= bytes.size && bytes.indices.all { data[it].toInt() and 0xFF == bytes[it] }
-        return when {
-            starts(0xFF, 0xD8, 0xFF) -> "jpg"
-            starts(0x89, 0x50, 0x4E, 0x47) -> "png"
-            starts(0x47, 0x49, 0x46, 0x38) -> "gif"
-            starts(0x42, 0x4D) -> "bmp"
-            else -> null
-        }
+    fun imageKind(data: ByteArray): String? = when {
+        data.has(0xFF, 0xD8, 0xFF) -> "jpg"
+        data.has(0x89, 0x50, 0x4E, 0x47) -> "png"
+        data.has(0x47, 0x49, 0x46, 0x38) -> "gif"
+        data.has(0x42, 0x4D) -> "bmp"
+        else -> null
     }
 
     // Text helpers
