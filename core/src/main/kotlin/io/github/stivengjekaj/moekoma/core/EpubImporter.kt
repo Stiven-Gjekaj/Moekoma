@@ -115,7 +115,8 @@ object EpubImporter {
         val chapters = mutableListOf<Novel.Chapter>()
         for (itemref in spine?.children("itemref") ?: emptyList()) {
             val item = itemref["idref"]?.let { manifest[it] } ?: continue
-            if ("html" !in item.type) continue
+            // EPUB 2 permits the old type of a chapter too.
+            if ("html" !in item.type && item.type != "text/x-oeb1-document") continue
             val path = resolve(item.href)
             chapters += Novel.Chapter(title = titles[path], path = "content/$path")
         }

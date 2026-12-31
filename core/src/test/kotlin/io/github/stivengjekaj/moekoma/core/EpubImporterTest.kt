@@ -120,4 +120,8 @@ class EpubImporterTest {
         val (chapters, _) = chapters("<item id=\"n\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>", files = listOf("toc.ncx" to ncx.toByteArray()))
         assertEquals("First", chapters.single().title)
     }
+
+    @Test fun readsAChapterWithTheOldTypeOfEpub2() {
+        assertEquals(1, chapters("", type = "text/x-oeb1-document").first.size)
+    }
 }
