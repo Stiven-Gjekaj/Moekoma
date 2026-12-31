@@ -116,4 +116,30 @@ class SourceListTest {
         val library = LibraryStore.load(File(temporaryFolder(), "library.json").apply { writeText(text) })
         assertNull(library.sources.single().kind)
     }
+
+    @Test fun keepsAPasswordWithAPercentSign() {
+        val line = SourceList.parse("https://me:50%off@x.test/opds").single()
+        assertEquals("https://x.test/opds", line.link.url)
+        assertEquals("me", line.link.username)
+        assertEquals("50%off", line.password)
+    }
+
+    @Test fun readsAServerWithALowLineInItsNameAndASchemeInCapitals() {
+        val lines = SourceList.parse("http://my_server:4567/graph\nHttps://x.test/opds\nhttp://[::1]:8080/opds\nftp://x.test\nhttp://:80/a\nhttp://a:b/c")
+        assertEquals(listOf("http://my_server:4567/graph", "https://x.test/opds", "http://[::1]:8080/opds"), lines.map { it.link.url })
+        assertEquals(SourceKind.Suwayomi, lines.first().link.kind)
+        assertEquals("http://my_server:4567/...", lines.first().link.shortAddress)
+    }
+
+    @Test fun knowsACatalogWithTheNameOfAnotherKind() {
+        assertEquals(SourceKind.Opds, SourceKind.guess("https://aidoku.home.test/opds/v1.2/catalog"))
+        assertEquals(SourceKind.Opds, SourceKind.guess("https://books.test/paperback/opds"))
+        assertEquals(SourceKind.Paperback, SourceKind.guess("https://paperback.test/list"))
+        assertEquals(SourceKind.LnReader, SourceKind.guess("https://books.test/opds/plugins.min.json"))
+        assertEquals(SourceKind.Mihon, SourceKind.guess("https://x.test/keiyoushi/index.min.json"))
+    }
+
+    @Test fun detectsTheKindAfterAByteOrderMark() {
+        assertEquals(SourceKind.Aidoku, SourceKind.detect("\uFEFF{\"name\":\"A\",\"sources\":[]}".toByteArray()))
+    }
 }

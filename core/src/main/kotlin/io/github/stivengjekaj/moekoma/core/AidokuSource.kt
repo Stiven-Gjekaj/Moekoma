@@ -1,7 +1,5 @@
 package io.github.stivengjekaj.moekoma.core
 
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -11,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.net.URI
@@ -28,16 +27,14 @@ object AidokuIndex {
         val file: String? = null, val icon: String? = null, val lang: String? = null, val nsfw: Int? = null,
     )
 
-    @Serializable
-    private class Listed(val sources: List<Item>)
-
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The links of the list are relative to the folder of [url]. */
     fun parse(data: ByteArray, url: String): List<SourceInfo> {
         val text = String(data, Charsets.UTF_8)
-        val items = runCatching { json.decodeFromString(Listed.serializer(), text).sources }.getOrNull()
-            ?: json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Item.serializer()), text)
+        val root = json.parseToJsonElement(text)
+        // An entry that is not correct does not hide the other entries.
+        val items = ((root as? JsonObject)?.get("sources") ?: root).jsonArray.mapNotNull { runCatching { json.decodeFromJsonElement(Item.serializer(), it) }.getOrNull() }
         val folder = URI(url)
         return items.mapNotNull { item ->
             val download = item.downloadURL ?: item.file?.let { "sources/$it" } ?: return@mapNotNull null
@@ -120,6 +117,9 @@ class AidokuPackage(file: File) {
 /** A page of a chapter of an Aidoku source: a request of an image, or an image that the source drew. */
 sealed interface AidokuPage {
     data class Remote(val request: HttpRequest) : AidokuPage
+
+    /** An image that the source changes after its download. [AidokuSource.image] gives it when the reader needs it. */
+    data class Processed(val request: HttpRequest, val context: Map<String, String>?) : AidokuPage
     class Drawn(val png: ByteArray) : AidokuPage
 }
 
@@ -142,13 +142,18 @@ class AidokuSource private constructor(
 ) : AutoCloseable {
     /** The full data of each series and chapter that the source gave, because a source can need more than the key. */
     private val known = HashMap<String, Aidoku.Manga>()
-    private val chapters = HashMap<String, Aidoku.Chapter>()
+    private val chapters = HashMap<ChapterKey, Aidoku.Chapter>()
+
+    /** Two series can have a chapter with the same key. */
+    private data class ChapterKey(val series: String, val chapter: String)
 
     companion object {
-        /** Loads the source from its .aix [file]. The values of its settings stay in [settings]. */
-        suspend fun load(info: SourceInfo, file: File, settings: File?, fetcher: Fetcher, platform: AidokuPlatform?): AidokuSource {
+        /** Loads the source from its .aix [file]. The values of its settings stay in [settings], and the values of its sign-in in [secrets]. */
+        suspend fun load(
+            info: SourceInfo, file: File, settings: File?, fetcher: Fetcher, platform: AidokuPlatform?, secrets: SourceSecrets? = null,
+        ): AidokuSource {
             val pack = AidokuPackage(file)
-            val host = AidokuHost(info.id, pack.wasm, AidokuDefaults(settings, pack.initialDefaults), fetcher, platform)
+            val host = AidokuHost(info.id, pack.wasm, AidokuDefaults(settings, pack.initialDefaults, secrets), fetcher, platform)
             try {
                 return host.run {
                     start()
@@ -270,7 +275,8 @@ class AidokuSource private constructor(
         val list = manga.chapters.orEmpty().reversed()
         synchronized(known) {
             known[manga.key] = manga.copy(chapters = null)
-            list.forEach { chapters[it.key] = it }
+            // A source can change the key of a series. The app then asks with the old key or with the new one.
+            for (id in setOf(series.id, manga.key)) list.forEach { chapters[ChapterKey(id, it.key)] = it }
         }
         val authors = manga.authors.orEmpty()
         val people = authors + manga.artists.orEmpty().filter { it !in authors }
@@ -280,8 +286,10 @@ class AidokuSource private constructor(
             genres = manga.tags.orEmpty(),
             chapters = list.filter { !it.locked }.map { chapter ->
                 OnlineChapter(
-                    id = chapter.key, title = chapter.displayTitle, number = chapter.chapterNumber?.toDouble(),
-                    date = chapter.dateUploaded?.let { Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC).toLocalDate().toString() },
+                    id = chapter.key, title = chapter.displayTitle,
+                    // The text of the number keeps its digits: 7.1 and not 7.099999904632568.
+                    number = chapter.chapterNumber?.takeIf(Float::isFinite)?.toString()?.toDouble(),
+                    date = chapter.dateUploaded?.let(::day),
                     group = chapter.scanlators?.joinToString(", "),
                 )
             },
@@ -289,8 +297,12 @@ class AidokuSource private constructor(
         )
     }
 
+    /** The day of a time in seconds. Null for a time that no calendar has, such as a time in microseconds. */
+    private fun day(seconds: Long): String? =
+        runCatching { Instant.ofEpochSecond(seconds).atZone(ZoneOffset.UTC).toLocalDate() }.getOrNull()?.takeIf { it.year in 1..9999 }?.toString()
+
     /** A cover or a page with the referer of the site, which many sites ask for. */
-    fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to "$it/") }.orEmpty())
+    fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to it.trimEnd('/') + "/") }.orEmpty())
 
     /** The request of an image of the source, with `get_image_request` when the source has it. The caller is on the thread of the source. */
     private fun AidokuHost.imageRequest(url: String, context: Map<String, String>?): HttpRequest? {
@@ -299,27 +311,26 @@ class AidokuSource private constructor(
         val rid = PostcardReader(call("get_image_request", urlBytes, contextArgument)).signed().toInt()
         try {
             val request = item(rid) as? AidokuHost.Request ?: return null
-            return HttpRequest(request.url ?: return null, request.method, request.headers.toMap())
+            return HttpRequest(request.url ?: return null, request.method, request.headers.toMap(), request.body)
         } finally {
             destroy(rid)
         }
     }
 
     suspend fun content(chapter: OnlineChapter, series: OnlineSeries): AidokuContent {
-        if (synchronized(known) { chapters[chapter.id] } == null) details(series)
+        val key = ChapterKey(series.id, chapter.id)
+        if (synchronized(known) { chapters[key] } == null) details(series)
         val mangaBytes = PostcardWriter.write { manga(series).write(this) }
-        val chapterBytes = PostcardWriter.write { (synchronized(known) { chapters[chapter.id] } ?: Aidoku.Chapter(chapter.id, chapter.title)).write(this) }
+        val chapterBytes = PostcardWriter.write { (synchronized(known) { chapters[key] } ?: Aidoku.Chapter(chapter.id, chapter.title)).write(this) }
         val hasImageRequest = "get_image_request" in host.exports
         val processes = "process_page_image" in host.exports
-        val prepared: List<Any> = host.run {
+        val (pages, prepared) = host.run {
             val pages = PostcardReader(call("get_page_list", mangaBytes, chapterBytes)).list { Aidoku.Page.read(this) }
-            val texts = pages.mapNotNull { (it.content as? Aidoku.PageContent.Text)?.text }
-            if (texts.isNotEmpty() && texts.size == pages.size) return@run listOf(AidokuContent.Html(html(texts.joinToString("\n\n"))))
-            pages.mapNotNull { page ->
+            pages to pages.map { page ->
                 when (val content = page.content) {
-                    is Aidoku.PageContent.Url -> {
-                        val request = if (hasImageRequest) runCatching { imageRequest(content.url, content.context) }.getOrNull() else null
-                        (request ?: plainRequest(content.url)) to content.context
+                    is Aidoku.PageContent.Url -> if (content.url.isBlank()) null else {
+                        val request = (if (hasImageRequest) runCatching { imageRequest(content.url, content.context) }.getOrNull() else null) ?: plainRequest(content.url)
+                        if (processes) AidokuPage.Processed(request, content.context) else AidokuPage.Remote(request)
                     }
                     // The source drew the page itself. The host owns the image.
                     is Aidoku.PageContent.Image -> try {
@@ -331,55 +342,61 @@ class AidokuSource private constructor(
                 }
             }
         }
-        (prepared.firstOrNull() as? AidokuContent.Html)?.let { return it }
-        if (!processes) {
-            @Suppress("UNCHECKED_CAST")
-            return AidokuContent.Pages(prepared.map { item -> (item as? Pair<HttpRequest, *>)?.first?.let(AidokuPage::Remote) ?: item as AidokuPage })
+        val texts = pages.mapNotNull { (it.content as? Aidoku.PageContent.Text)?.text }
+        if (texts.isNotEmpty() && texts.size == pages.size) return AidokuContent.Html(html(texts.joinToString("\n\n")))
+        val files = unzipped(pages.mapNotNull { it.content as? Aidoku.PageContent.Zip })
+        val shown = pages.mapIndexed { index, page -> prepared[index] ?: files[page.content]?.let(AidokuPage::Drawn) }
+        if (shown.all { it == null }) throw AidokuException.Message("The chapter has no pages.")
+        // A page that cannot show keeps its place, so that the numbers of the other pages are correct.
+        return AidokuContent.Pages(shown.map { it ?: AidokuPage.Remote(HttpRequest("about:blank")) })
+    }
+
+    /** The files of the pages that the source keeps in a ZIP. The pages of one ZIP need one download. */
+    private suspend fun unzipped(pages: List<Aidoku.PageContent.Zip>): Map<Aidoku.PageContent, ByteArray> {
+        val files = HashMap<Aidoku.PageContent, ByteArray>()
+        for ((url, wanted) in pages.groupBy { it.url }) {
+            if (url.isBlank()) continue
+            val response = fetcher(plainRequest(url))
+            if (response.status !in 200..299) throw AidokuException.Message("The chapter did not load. (HTTP ${response.status})")
+            val paths = wanted.associateBy { it.path }
+            ZipInputStream(response.body.inputStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    paths[entry.name]?.let { files[it] = zip.readBytes() }
+                }
+            }
         }
-        return AidokuContent.Pages(processed(prepared))
+        return files
     }
 
     /**
-     * Downloads the images of a source that changes its pages, and gives each image to `process_page_image`, which can
-     * put the parts of a page in order again. The downloads run at the same time. The drawing runs on the thread of the source.
+     * Downloads the image of a page, and gives it to `process_page_image`, which can put the parts of a page in order
+     * again. When the source cannot change the image, the answer of the site stays as it is.
      */
-    private suspend fun processed(prepared: List<Any>): List<AidokuPage> {
-        val downloads = coroutineScope {
-            prepared.map { item ->
-                async {
-                    @Suppress("UNCHECKED_CAST")
-                    val request = (item as? Pair<HttpRequest, Map<String, String>?>)?.first ?: return@async null
-                    runCatching { fetcher(request) }.getOrNull()?.takeIf { it.status in 200..299 }
-                }
-            }.map { it.await() }
-        }
+    suspend fun image(page: AidokuPage.Processed): HttpResponse {
+        val request = page.request
+        val response = fetcher(request)
+        if (response.status !in 200..299) return response
         return host.run {
-            prepared.mapIndexed { index, item ->
-                if (item is AidokuPage) return@mapIndexed item
-                @Suppress("UNCHECKED_CAST")
-                val (request, context) = item as Pair<HttpRequest, Map<String, String>?>
-                val response = downloads[index] ?: return@mapIndexed AidokuPage.Remote(request)
-                val rid = add(AidokuHost.Picture(response.body, null, platform))
-                try {
-                    val response1 = PostcardWriter.write {
-                        unsigned(response.status)
-                        Aidoku.writeMap(response.headers, this)
-                        option(request.url) { string(it) }
-                        Aidoku.writeMap(request.headers, this)
-                        signed(rid)
-                    }
-                    val contextArgument: Any = context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
-                    val drawn = runCatching { PostcardReader(call("process_page_image", response1, contextArgument)).signed().toInt() }.getOrNull()
-                        ?: return@mapIndexed AidokuPage.Remote(request)
-                    try {
-                        val png = (item(drawn) as? AidokuHost.Picture)?.fileData
-                        if (png != null && platform?.decode(png) != null) AidokuPage.Drawn(png) else AidokuPage.Remote(request)
-                    } finally {
-                        if (drawn != rid) destroy(drawn)
-                    }
-                } finally {
-                    destroy(rid)
+            val rid = add(AidokuHost.Picture(response.body, null, platform))
+            try {
+                val answer = PostcardWriter.write {
+                    unsigned(response.status)
+                    Aidoku.writeMap(response.headers, this)
+                    option(request.url) { string(it) }
+                    Aidoku.writeMap(request.headers, this)
+                    signed(rid)
                 }
+                val context: Any = page.context?.let { map -> PostcardWriter.write { Aidoku.writeMap(map, this) } } ?: -1
+                val drawn = runCatching { PostcardReader(call("process_page_image", answer, context)).signed().toInt() }.getOrNull() ?: return@run response
+                try {
+                    val png = (item(drawn) as? AidokuHost.Picture)?.fileData
+                    if (png == null || platform?.decode(png) == null) response else HttpResponse(200, request.url, mapOf("content-type" to "image/png"), png)
+                } finally {
+                    if (drawn != rid) destroy(drawn)
+                }
+            } finally {
+                destroy(rid)
             }
         }
     }

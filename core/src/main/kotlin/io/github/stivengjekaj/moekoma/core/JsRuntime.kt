@@ -6,12 +6,20 @@ import com.dokar.quickjs.binding.AsyncFunctionBinding
 import com.dokar.quickjs.binding.FunctionBinding
 import com.dokar.quickjs.binding.JsObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -20,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.Closeable
 import java.nio.charset.Charset
+import java.util.concurrent.ConcurrentHashMap
 
 /** A request of a JavaScript source. */
 class HttpRequest(val url: String, val method: String = "GET", val headers: Map<String, String> = emptyMap(), val body: ByteArray? = null)
@@ -47,6 +56,10 @@ class JsException(message: String) : Exception(message) {
 class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
     private val js = QuickJs.create(Dispatchers.Default)
     private val lock = Mutex()
+    private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val running = ConcurrentHashMap<Long, Job>()
+    private val wakes = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
+    @Volatile private var answer: String? = null
     var timeoutMillis = 60_000L
 
     companion object {
@@ -61,7 +74,15 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
         internal suspend fun <T> startLocked(block: suspend () -> T): T = starting.withLock { block() }
 
         /** A runtime with the libraries and the host functions. */
-        suspend fun create(fetcher: Fetcher): JsRuntime = starting.withLock { JsRuntime(fetcher).apply { start() } }
+        suspend fun create(fetcher: Fetcher): JsRuntime = starting.withLock {
+            val runtime = JsRuntime(fetcher)
+            try {
+                runtime.apply { start() }
+            } catch (e: Throwable) {
+                runtime.close()
+                throw e
+            }
+        }
 
         fun resource(name: String): String =
             JsRuntime::class.java.getResource("/io/github/stivengjekaj/moekoma/core/js/$name")?.readText()
@@ -99,12 +120,29 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
             })
         }
 
-        /** Decodes bytes with an IANA name of an encoding, such as "utf-8", "gbk", or "shift_jis". */
-        fun decode(bytes: ByteArray, label: String): String {
-            val name = label.ifEmpty { "utf-8" }
-            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: Charsets.UTF_8
-            return String(bytes, charset)
+        /**
+         * The encoding of a label, as the Encoding Standard of the web reads it. It reads the label of an old set as the
+         * larger set that the sites use, such as gb2312 as GB 18030. A label that nobody knows is UTF-8.
+         */
+        private fun charset(label: String): Charset {
+            val name = label.trim { it.isWhitespace() || it == '"' || it == '\'' }.lowercase()
+            val wide = when (name) {
+                "gb2312", "gb_2312-80", "gbk", "x-gbk", "chinese", "gb18030" -> "GB18030"
+                "shift_jis", "shift-jis", "sjis", "x-sjis", "ms_kanji", "windows-31j" -> "windows-31j"
+                "euc-kr", "ks_c_5601-1987", "ksc5601", "korean", "windows-949" -> "windows-949"
+                "big5", "big5-hkscs", "cn-big5", "x-x-big5" -> "Big5-HKSCS"
+                "iso-8859-1", "latin1", "l1", "ascii", "us-ascii", "windows-1252", "cp1252", "x-cp1252" -> "windows-1252"
+                "utf-16", "utf-16le" -> "UTF-16LE"
+                else -> name
+            }
+            return runCatching { Charset.forName(wide) }.getOrDefault(Charsets.UTF_8)
         }
+
+        /** Decodes bytes with the label of an encoding, such as "utf-8", "gbk", or "shift_jis". The text has no byte order mark, because JSON.parse refuses the mark. */
+        fun decode(bytes: ByteArray, label: String): String = String(bytes, charset(label)).removePrefix("\uFEFF")
+
+        /** The bytes of a text, with a question mark for a character that the encoding does not have. */
+        fun encode(text: String, label: String): ByteArray = text.toByteArray(charset(label))
     }
 
     private suspend fun start() {
@@ -115,13 +153,21 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
                 headers = headers.mapValues { (it.value as? JsonPrimitive)?.contentOrNull ?: it.value.toString() },
                 body = args[3] as? ByteArray,
             )
+            // The script can stop the request, so the request is a job of its own. A thread that blocks does not hold the script.
+            val job = fetches.async { fetcher(request) }
+            val id = (args[4] as Number).toLong()
+            running[id] = job
             val response = try {
-                fetcher(request)
+                job.await()
             } catch (e: CancellationException) {
-                throw e
+                currentCoroutineContext().ensureActive()
+                return@AsyncFunctionBinding JsObject(mapOf("error" to "The request was stopped."))
             } catch (e: Exception) {
                 // The script gets the message, and fetch rejects with a TypeError, as in a browser.
                 return@AsyncFunctionBinding JsObject(mapOf("error" to (e.message ?: e.javaClass.simpleName)))
+            } finally {
+                running.remove(id)
+                job.cancel()
             }
             // A Map of Kotlin becomes a Map of JavaScript, and a JsObject becomes a plain object.
             JsObject(mapOf(
@@ -130,8 +176,22 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
                 "cookies" to cookies(response).toString(),
             ))
         })
+        js.defineBinding("__kt_stopFetch", FunctionBinding { args -> running[(args[0] as Number).toLong()]?.cancel(); null })
+        js.defineBinding("__kt_encode", FunctionBinding { args -> encode(args[0] as String, args[1] as String) })
         js.defineBinding("__kt_decode", FunctionBinding { args -> decode(args[0] as? ByteArray ?: ByteArray(0), args[1] as? String ?: "") })
-        js.defineBinding("__kt_sleep", AsyncFunctionBinding { args -> delay((args[0] as Number).toLong()); null })
+        // The answer is true when the time ended, and false when the script does not need the timer now.
+        js.defineBinding("__kt_sleep", AsyncFunctionBinding { args ->
+            val sleep = (args[0] as Number).toLong()
+            val wake = wakes.getOrPut(sleep) { CompletableDeferred() }
+            try {
+                withTimeoutOrNull((args[1] as Number).toLong()) { wake.await() } == null
+            } finally {
+                wakes.remove(sleep)
+            }
+        })
+        // The script can wake a sleep before the coroutine of the sleep starts.
+        js.defineBinding("__kt_wake", FunctionBinding { args -> wakes.getOrPut((args[0] as Number).toLong()) { CompletableDeferred() }.complete(Unit); null })
+        js.defineBinding("__kt_answer", FunctionBinding { args -> answer = args[0] as String; null })
         js.defineBinding("__kt_log", FunctionBinding { _ -> null })
         evaluate(SHIM, "shim.js")
         evaluate(resource("libraries.js"), "libraries.js")
@@ -149,7 +209,9 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
      */
     suspend fun invoke(function: String, args: List<Any?> = emptyList()): String = lock.withLock {
         val call = "await __invoke(($function), ...JSON.parse(${quote(toJson(args).toString())}))"
-        run { js.evaluate<String>(call, "invoke.js", false) }
+        answer = null
+        // QuickJS gives the fault of a promise that nobody reads, such as a task that the script does not wait for. The answer is still correct.
+        run { try { js.evaluate<String>(call, "invoke.js", false) } catch (e: QuickJsException) { answer ?: throw e } }
     }
 
     /** Calls a function and decodes its answer. */
@@ -184,7 +246,10 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
         throw JsException(e.message?.lineSequence()?.firstOrNull()?.removePrefix("Error: ") ?: "The script failed.")
     }
 
-    override fun close() = js.close()
+    override fun close() {
+        fetches.cancel()
+        js.close()
+    }
 }
 
 /**
@@ -194,15 +259,34 @@ class JsRuntime private constructor(private val fetcher: Fetcher) : Closeable {
 private val SHIM = """
 (function () {
   const signed = (b) => b ? new Int8Array(b.buffer, b.byteOffset, b.byteLength) : null;
+  // QuickJS ends a call only when no native function runs. So a timer sleeps only during a call, and it goes on in the next call.
+  const waiting = new Map();
+  let calls = false, sleeps = 0;
+  const sleep = (id) => {
+    const timer = waiting.get(id);
+    timer.sleep = ++sleeps;
+    __kt_sleep(timer.sleep, Math.max(0, timer.end - Date.now())).then((ended) => {
+      if (!ended || !calls || waiting.get(id) !== timer) return;
+      waiting.delete(id);
+      try { __timerFire(id); } catch (e) { __kt_log(String(e)); }
+    });
+  };
+  const wake = (timer) => { if (timer && timer.sleep) __kt_wake(timer.sleep); };
   const unsigned = (b) => b ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(0);
   globalThis.__native = {
     fetch(id, url, method, headers, body) {
-      __kt_fetch(url, method, JSON.stringify(headers || {}), signed(body)).then(
+      __kt_fetch(url, method, JSON.stringify(headers || {}), signed(body), id).then(
         (r) => r.error !== undefined ? __fetchDone(id, r.error) : __fetchDone(id, null, r.status, r.url, JSON.parse(r.headers), unsigned(r.body), JSON.parse(r.cookies)),
         (e) => __fetchDone(id, String((e && e.message) || e)));
     },
+    stopFetch(id) { __kt_stopFetch(id); },
     decode(bytes, label) { return __kt_decode(signed(bytes), label); },
-    timer(id, ms) { __kt_sleep(ms).then(() => __timerFire(id)); },
+    encode(text, label) { return unsigned(__kt_encode(text, label)); },
+    timer(id, ms) { waiting.set(id, { end: Date.now() + ms }); if (calls) sleep(id); },
+    clearTimer(id) { wake(waiting.get(id)); waiting.delete(id); },
+    startTimers() { calls = true; for (const id of waiting.keys()) sleep(id); },
+    stopTimers() { calls = false; waiting.forEach(wake); },
+    answer(text) { __kt_answer(text); },
     log(message) { __kt_log(String(message)); },
   };
 })();

@@ -145,12 +145,12 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
      * The filters of the source as options. The ID of an option is the position of its filter, and "3.1" is the filter
      * 1 in the group 3. A group of checks is one choice of many values.
      */
-    suspend fun filterOptions(): List<SourceOption> {
-        val reply = runCatching {
-            server.query(Filters.serializer(), """
-                query (${'$'}id: LongString!) { source(id: ${'$'}id) { filters { $FILTER_FIELDS ... on GroupFilter { name filters { $FILTER_FIELDS } } } } }
-            """.trimIndent(), buildJsonObject { put("id", info.id) })
-        }.getOrNull() ?: return emptyList()
+    suspend fun filterOptions(): List<SourceOption> = runCatching { loadFilters() }.getOrDefault(emptyList())
+
+    private suspend fun loadFilters(): List<SourceOption> {
+        val reply = server.query(Filters.serializer(), """
+            query (${'$'}id: LongString!) { source(id: ${'$'}id) { filters { $FILTER_FIELDS ... on GroupFilter { name filters { $FILTER_FIELDS } } } } }
+        """.trimIndent(), buildJsonObject { put("id", info.id) })
         val options = mutableListOf<SourceOption>()
         reply.source.filters.forEachIndexed { index, filter ->
             if (filter.type == "GroupFilter") {
@@ -198,7 +198,7 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
 
     suspend fun browse(page: Int, query: String, filters: Map<String, OptionValue>): OnlinePage {
         if (filters.isEmpty()) return if (query.isEmpty()) popular(page) else search(query, page)
-        return list("SEARCH", page, query, changes(filters, filterOptions()))
+        return list("SEARCH", page, query, changes(filters, loadFilters()))
     }
 
     // The settings
@@ -227,7 +227,7 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
         @Serializable class Source(val preferences: List<Preference>)
     }
 
-    private suspend fun preferences(): List<Preference> = runCatching {
+    private suspend fun loadPreferences(): List<Preference> =
         server.query(Preferences.serializer(), """
             query (${'$'}id: LongString!) { source(id: ${'$'}id) { preferences {
               __typename
@@ -238,10 +238,13 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
               ... on MultiSelectListPreference { key title visible choices: currentValue choicesDefault: default entries entryValues }
             } } }
         """.trimIndent(), buildJsonObject { put("id", info.id) }).source.preferences
-    }.getOrDefault(emptyList())
+
+    private suspend fun preferences(): List<Preference> = runCatching { loadPreferences() }.getOrDefault(emptyList())
 
     /** The settings of the source. The ID of a setting is the position of its preference, which the server needs to change it. */
-    suspend fun settingOptions(): List<SourceOption> = preferences().mapIndexedNotNull { index, preference ->
+    suspend fun settingOptions(): List<SourceOption> = options(preferences())
+
+    private fun options(preferences: List<Preference>): List<SourceOption> = preferences.mapIndexedNotNull { index, preference ->
         if (preference.visible == false) return@mapIndexedNotNull null
         val id = index.toString()
         val title = preference.title ?: preference.key.orEmpty()
@@ -276,7 +279,7 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
 
     suspend fun setSetting(id: String, value: OptionValue) {
         val position = id.toIntOrNull() ?: return
-        val option = settingOptions().firstOrNull { it.id == id } ?: return
+        val option = options(loadPreferences()).firstOrNull { it.id == id } ?: return
         val change = buildJsonObject {
             put("position", position)
             when (value) {
@@ -287,11 +290,9 @@ class SuwayomiSource(val info: SourceInfo, private val server: SuwayomiServer) {
                 is OptionValue.Sort, is OptionValue.Range -> return
             }
         }
-        runCatching {
-            server.query(Changed.serializer(), """
-                mutation (${'$'}input: UpdateSourcePreferenceInput!) { updateSourcePreference(input: ${'$'}input) { clientMutationId } }
-            """.trimIndent(), buildJsonObject { put("input", buildJsonObject { put("source", info.id); put("change", change) }) })
-        }
+        server.query(Changed.serializer(), """
+            mutation (${'$'}input: UpdateSourcePreferenceInput!) { updateSourcePreference(input: ${'$'}input) { clientMutationId } }
+        """.trimIndent(), buildJsonObject { put("input", buildJsonObject { put("source", info.id); put("change", change) }) })
     }
 
     // A series

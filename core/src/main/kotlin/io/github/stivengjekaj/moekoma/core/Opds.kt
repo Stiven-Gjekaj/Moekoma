@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 import java.net.URLEncoder
+import java.util.Locale
 
 /** A page of an OPDS catalog: OPDS 1.2 in Atom, or OPDS 2.0 in JSON. */
 data class OpdsFeed(
@@ -125,15 +126,20 @@ object Opds {
     /** The URL of a search, from a template with {searchTerms} (OPDS 1) or {?query} (OPDS 2). */
     fun searchUrl(template: String, query: String): String {
         val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-        var text = template.replace("{searchTerms}", encoded)
-        val at = text.indexOf("{?query}")
-        if (at >= 0) {
-            val joiner = if ('?' in text.substring(0, at)) "&" else "?"
-            text = text.substring(0, at) + joiner + "query=" + encoded + text.substring(at + "{?query}".length)
+        return FIELD.replace(template) { match ->
+            val field = match.value.drop(1).dropLast(1)
+            // "{?query,title}" is a list of parameters. The app fills in only the words of the search.
+            val name = field.drop(1).split(',').map { it.substringBefore('*').substringBefore(':') }.firstOrNull { it == "query" || it == "searchTerms" }
+            when {
+                field == "searchTerms" || field == "query" -> encoded
+                field.startsWith("?") || field.startsWith("&") -> {
+                    val before = FIELD.replace(template.substring(0, match.range.first), "")
+                    if (name == null) "" else (if ('?' in before) "&" else "?") + name + "=" + encoded
+                }
+                // The other parameters of a template, such as {startPage?}, are not used.
+                else -> ""
+            }
         }
-        text = text.replace("{query}", encoded)
-        // The other parameters of a template, such as {startPage?}, are not used.
-        return text.replace(Regex("\\{[^}]*\\}"), "")
     }
 
     /** The template of an OpenSearch description for Atom results. */
@@ -146,9 +152,22 @@ object Opds {
     /** Makes a link absolute as text. A template keeps its braces, which a URI does not take. */
     fun absolute(href: String, base: String): String {
         if (href.startsWith("http://") || href.startsWith("https://")) return href
+        // Each field in braces gets a plain word while the URI resolves the link.
+        val fields = FIELD.findAll(href).map { it.value }.toList()
+        var word = 0
+        var link = resolve(FIELD.replace(href) { "moekoma-field-${word++}-" }, base) ?: return href
+        fields.forEachIndexed { index, field -> link = link.replace("moekoma-field-$index-", field) }
+        return link
+    }
+
+    /** A field of a template, such as {searchTerms} or {?query,title}. */
+    private val FIELD = Regex("\\{[^}]*\\}")
+
+    /** Makes a link absolute that a URI does not take. */
+    private fun join(href: String, base: String): String {
+        if (href.startsWith("http://") || href.startsWith("https://")) return href
         val uri = URI(base)
-        var origin = "${uri.scheme ?: "https"}://${uri.host ?: ""}"
-        if (uri.port >= 0) origin += ":${uri.port}"
+        val origin = "${uri.scheme ?: "https"}://${uri.rawAuthority ?: ""}"
         if (href.startsWith("/")) return origin + href
         val path = uri.rawPath ?: "/"
         val directory = if (path.endsWith("/")) path else path.substringBeforeLast('/', "") + "/"
@@ -160,7 +179,16 @@ object Opds {
         if (href.isNullOrEmpty()) return null
         // RFC 3986 keeps the path of the base for a link that is only a query. The URI of Java does not.
         if (href.startsWith("?")) return base.substringBefore('?').substringBefore('#') + href
-        return runCatching { URI(base).resolve(URI(href.replace(" ", "%20"))).toString() }.getOrNull() ?: absolute(href, base)
+        return runCatching { URI(base).resolve(URI(href.replace(" ", "%20"))).toString() }.getOrNull() ?: join(href, base)
+    }
+
+    /**
+     * Puts the links that give the full book for free before the links to buy or to borrow it. Each link comes with its
+     * relations. A sample is not the book, so it is not here.
+     */
+    private fun books(links: List<Pair<String, OpdsPublication.Acquisition>>): List<OpdsPublication.Acquisition> {
+        fun has(relations: String, vararg kinds: String) = kinds.any { "acquisition/$it" in relations }
+        return links.filterNot { has(it.first, "sample", "preview") }.sortedBy { has(it.first, "buy", "borrow", "subscribe") }.map { it.second }
     }
 
     // OPDS 1.2
@@ -183,7 +211,7 @@ object Opds {
         val publications = mutableListOf<OpdsPublication>()
         for (entry in root.children("entry")) {
             val title = entry.child("title")?.allText.nonEmpty() ?: "Untitled"
-            val acquisitions = mutableListOf<OpdsPublication.Acquisition>()
+            val acquisitions = mutableListOf<Pair<String, OpdsPublication.Acquisition>>()
             var image: String? = null
             var thumbnail: String? = null
             var stream: OpdsPublication.Stream? = null
@@ -192,7 +220,7 @@ object Opds {
                 val rel = item["rel"] ?: ""
                 val type = item["type"] ?: ""
                 when {
-                    "opds-spec.org/acquisition" in rel -> resolve(item["href"], base)?.let { acquisitions += OpdsPublication.Acquisition(it, type) }
+                    "opds-spec.org/acquisition" in rel -> resolve(item["href"], base)?.let { acquisitions += rel to OpdsPublication.Acquisition(it, type) }
                     rel == "http://opds-spec.org/image" -> image = resolve(item["href"], base)
                     rel == "http://opds-spec.org/image/thumbnail" -> thumbnail = resolve(item["href"], base)
                     rel == STREAM_REL && item["href"] != null ->
@@ -200,6 +228,8 @@ object Opds {
                             absolute(item["href"]!!, base), (item["count"] ?: item["pse:count"])?.toIntOrNull() ?: 0,
                             (item["lastRead"] ?: item["pse:lastRead"])?.toIntOrNull(),
                         )
+                    // A link of the entry to itself is not the feed that the entry opens.
+                    rel == "self" -> Unit
                     "application/atom+xml" in type || "opds-catalog" in type -> link = link ?: resolve(item["href"], base)
                 }
             }
@@ -212,7 +242,7 @@ object Opds {
             val summary = (entry.child("summary") ?: entry.child("content"))?.allText.nonEmpty()?.let(EpubImporter::stripTags)
             publications += OpdsPublication(
                 id = entry.child("id")?.allText.nonEmpty() ?: title, title = title, author = author, summary = summary,
-                image = thumbnail ?: image, acquisitions = acquisitions, stream = stream,
+                image = thumbnail ?: image, acquisitions = books(acquisitions), stream = stream,
             )
         }
         return OpdsFeed(root.child("title")?.allText.nonEmpty() ?: "Catalog", navigation, publications, emptyList(), next, search)
@@ -221,46 +251,53 @@ object Opds {
     // OPDS 2.0
 
     private fun parseJson(data: ByteArray, base: String): OpdsFeed {
-        val root = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8)) as JsonObject }.getOrNull() ?: throw NotAFeedException()
+        val root = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8).removePrefix("\uFEFF")) as JsonObject }.getOrNull() ?: throw NotAFeedException()
         fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull
+        // A name can be a map with one text for each language.
+        fun JsonElement?.name(): String? {
+            val map = this as? JsonObject ?: return text()
+            return (map[Locale.getDefault().toLanguageTag()] ?: map[Locale.getDefault().language] ?: map["en"] ?: map.values.firstOrNull()).text()
+        }
+        // A relation is one text or a list of texts.
+        fun relations(link: JsonObject): List<String> = when (val value = link["rel"]) {
+            is JsonArray -> value.mapNotNull { it.text() }
+            else -> listOfNotNull(value.text())
+        }
         fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
         fun navigation(value: JsonElement?) = value.objects().mapNotNull { link ->
-            resolve(link["href"].text(), base)?.let { OpdsLink(link["title"].text() ?: "Untitled", it) }
+            resolve(link["href"].text(), base)?.let { OpdsLink(link["title"].name() ?: "Untitled", it) }
         }
         fun publications(value: JsonElement?) = value.objects().map { item ->
             val metadata = item["metadata"] as? JsonObject ?: JsonObject(emptyMap())
-            val title = metadata["title"].text() ?: "Untitled"
+            val title = metadata["title"].name() ?: "Untitled"
             val authors = when (val author = metadata["author"]) {
                 is JsonArray -> author.toList()
                 null -> emptyList()
                 else -> listOf(author)
             }
-            val author = authors.mapNotNull { (it as? JsonPrimitive)?.contentOrNull ?: (it as? JsonObject)?.get("name").text() }.joinToString(", ").nonEmpty()
+            val author = authors.mapNotNull { it.text() ?: (it as? JsonObject)?.get("name").name() }.joinToString(", ").nonEmpty()
             val acquisitions = item["links"].objects().mapNotNull { link ->
-                val rel = when (val value = link["rel"]) {
-                    is JsonArray -> value.mapNotNull { it.text() }.joinToString(" ")
-                    else -> value.text() ?: ""
-                }
-                if ("acquisition" in rel) resolve(link["href"].text(), base)?.let { OpdsPublication.Acquisition(it, link["type"].text() ?: "") } else null
+                val rel = relations(link).joinToString(" ")
+                if ("acquisition" in rel) resolve(link["href"].text(), base)?.let { rel to OpdsPublication.Acquisition(it, link["type"].text() ?: "") } else null
             }
             OpdsPublication(
                 id = metadata["identifier"].text() ?: title, title = title, author = author,
-                summary = metadata["description"].text()?.let(EpubImporter::stripTags),
+                summary = metadata["description"].name()?.let(EpubImporter::stripTags),
                 image = item["images"].objects().firstOrNull()?.let { resolve(it["href"].text(), base) },
-                acquisitions = acquisitions,
+                acquisitions = books(acquisitions),
             )
         }
         val metadata = root["metadata"] as? JsonObject
         var next: String? = null
         var search: OpdsSearch? = null
         for (link in root["links"].objects()) {
-            val rel = link["rel"].text() ?: ""
-            if (rel == "next") next = resolve(link["href"].text(), base)
-            if (rel == "search") link["href"].text()?.let { search = OpdsSearch.Template(absolute(it, base)) }
+            val rel = relations(link)
+            if ("next" in rel) next = resolve(link["href"].text(), base)
+            if ("search" in rel) link["href"].text()?.let { search = OpdsSearch.Template(absolute(it, base)) }
         }
         val groups = root["groups"].objects().map { group ->
-            OpdsGroup((group["metadata"] as? JsonObject)?.get("title").text() ?: "", navigation(group["navigation"]), publications(group["publications"]))
+            OpdsGroup((group["metadata"] as? JsonObject)?.get("title").name() ?: "", navigation(group["navigation"]), publications(group["publications"]))
         }
-        return OpdsFeed(metadata?.get("title").text() ?: "Catalog", navigation(root["navigation"]), publications(root["publications"]), groups, next, search)
+        return OpdsFeed(metadata?.get("title").name() ?: "Catalog", navigation(root["navigation"]), publications(root["publications"]), groups, next, search)
     }
 }

@@ -131,4 +131,55 @@ class OpdsTest {
         assertEquals("{\"page\":20,\"completed\":true}", komga.komgaProgress(19)!!.body!!.decodeToString())
         assertEquals("Kavita keeps the progress by itself.", null, kavita.komgaProgress(1))
     }
+
+    @Test fun downloadsTheBookAndNotItsSample() {
+        fun download(vararg kinds: String): String? {
+            val links = kinds.joinToString("") { """<link rel="http://opds-spec.org/acquisition$it" type="application/epub+zip" href="/book$it.epub"/>""" }
+            val xml = """<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><title>T</title><id>1</id>$links</entry></feed>"""
+            return Opds.parse(xml.toByteArray(), "https://x.test/").publications.single().download?.first
+        }
+        assertEquals("https://x.test/book/open-access.epub", download("/sample", "/buy", "/open-access"))
+        assertEquals("https://x.test/book.epub", download("/borrow", ""))
+        assertEquals(null, download("/sample"))
+    }
+
+    @Test fun readsAListOfRelationsAndANameInManyLanguages() {
+        val json = """{"metadata":{"title":{"en":"Shelf"}},"links":[{"rel":["next"],"href":"/p2"},{"rel":["search"],"href":"/s{?query}","templated":true}],
+            "publications":[{"metadata":{"title":{"en":"Rain"},"author":{"name":{"en":"Mina"}}},"links":[]}]}"""
+        val feed = Opds.parse(json.toByteArray(), "https://x.test/")
+        assertEquals("Shelf", feed.title)
+        assertEquals("https://x.test/p2", feed.next)
+        assertEquals(OpdsSearch.Template("https://x.test/s{?query}"), feed.search)
+        assertEquals("Rain", feed.publications.single().title)
+        assertEquals("Mina", feed.publications.single().author)
+    }
+
+    @Test fun readsAFeedAfterAByteOrderMark() {
+        assertEquals("Shelf", Opds.parse("\uFEFF{\"metadata\":{\"title\":\"Shelf\"},\"publications\":[]}".toByteArray(), "https://x.test/").title)
+    }
+
+    @Test fun resolvesTheTemplateOfALink() {
+        for ((href, base, link) in listOf(
+            Triple("//cdn.test/s?q={searchTerms}", "https://x.test/opds/v2/catalog", "https://cdn.test/s?q={searchTerms}"),
+            Triple("?q={searchTerms}", "https://x.test/opds/v2/catalog", "https://x.test/opds/v2/catalog?q={searchTerms}"),
+            Triple("s{?query}", "http://[::1]:8080/opds/a", "http://[::1]:8080/opds/s{?query}"),
+            Triple("s{?query}", "http://my_server:8080/opds/a", "http://my_server:8080/opds/s{?query}"),
+            Triple("s?q={searchTerms}&p={startPage?}", "https://x.test/my%20books/a", "https://x.test/my%20books/s?q={searchTerms}&p={startPage?}"),
+            Triple("/p/{pageNumber}?w={maxWidth}", "https://x.test/opds/a", "https://x.test/p/{pageNumber}?w={maxWidth}"),
+        )) assertEquals(link, Opds.absolute(href, base))
+    }
+
+    @Test fun putsTheWordsIntoATemplateWithMoreFields() {
+        assertEquals("https://x.test/s?query=sea", Opds.searchUrl("https://x.test/s{?query,title,author}", "sea"))
+        assertEquals("https://x.test/s?a=1&query=sea", Opds.searchUrl("https://x.test/s?a=1{&page,query}", "sea"))
+        assertEquals("https://x.test/s?q=sea", Opds.searchUrl("https://x.test/s?q={searchTerms}{&page}", "sea"))
+        assertEquals("https://x.test/s?query=sea", Opds.searchUrl("https://x.test/s{?title}{&query}", "sea"))
+    }
+
+    @Test fun opensTheFeedOfAnEntryAndNotTheEntry() {
+        val xml = """<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><title>T</title><id>1</id>
+            <link rel="self" type="application/atom+xml;type=entry" href="/self"/>
+            <link rel="subsection" type="application/atom+xml;profile=opds-catalog" href="/sub"/></entry></feed>"""
+        assertEquals("https://x.test/sub", Opds.parse(xml.toByteArray(), "https://x.test/opds").navigation.single().url)
+    }
 }

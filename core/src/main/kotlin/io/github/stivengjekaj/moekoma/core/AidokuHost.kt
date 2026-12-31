@@ -10,9 +10,17 @@ import com.dylibso.chicory.wasm.types.ExternalType
 import com.dylibso.chicory.wasm.types.FunctionImport
 import com.dylibso.chicory.wasm.types.FunctionType
 import com.dylibso.chicory.wasm.types.ValType
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -22,6 +30,8 @@ import java.util.Base64
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Defines one import of the host: the module, the name, the types of the parameters and of the results, and the body. */
 internal typealias Define = (String, String, List<ValType>, List<ValType>, (LongArray) -> LongArray?) -> Unit
@@ -34,31 +44,74 @@ sealed class AidokuException(message: String) : Exception(message) {
     class Missing(name: String) : AidokuException("The source has no $name.")
 }
 
-/** The settings of one Aidoku source, as the postcard bytes of each value. They stay in a file, as in Asabunko. */
-class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>) {
-    private val values: MutableMap<String, ByteArray>
+/**
+ * The settings of one Aidoku source, as the postcard bytes of each value. The values that changed stay in a file. The
+ * initial values come from the package each time, so an update of the source can change them. Only a value that has an
+ * initial value in the package goes into the file. The others can be a part of a sign-in, also under a key that only
+ * the source knows, so they stay in the secrets of the device. As in Asabunko.
+ */
+class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>, secrets: SourceSecrets? = null) {
+    private val initial = initial.toMutableMap()
+
+    /** The keys whose values can be in the file. */
+    private val plain = initial.keys.toMutableSet()
+    private val changed: MutableMap<String, ByteArray>
+    private val secret: SecretValues
 
     init {
         val saved = file?.takeIf { it.isFile }?.let { stored ->
             runCatching {
-                Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), stored.readText())
-                    .mapValues { Base64.getDecoder().decode(it.value) }
+                Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), stored.readText()).filterValues { decode(it) != null }
             }.getOrNull()
         }.orEmpty()
-        values = (initial + saved).toMutableMap()
+        // The file of an older version has the initial values too, and the values of the sign-in.
+        changed = saved.filterKeys { it in plain }.mapValues { decode(it.value)!! }.filterTo(HashMap()) { (key, value) -> !value.contentEquals(initial[key]) }
+        val old = saved - plain
+        secret = SecretValues(secrets, old)
+        if (secret.left != old) save()
     }
 
+    private fun encode(value: ByteArray): String = Base64.getEncoder().encodeToString(value)
+    private fun decode(value: String): ByteArray? = runCatching { Base64.getDecoder().decode(value) }.getOrNull()
+
     /** The source reads the values on its thread, and the settings screen reads them on the main thread. */
-    @Synchronized operator fun get(key: String): ByteArray? = values[key]
+    @Synchronized operator fun get(key: String): ByteArray? = secret[key]?.let(::decode) ?: changed[key] ?: initial[key]
 
     @Synchronized operator fun set(key: String, value: ByteArray?) {
-        if (value == null) values.remove(key) else values[key] = value
+        val new = value?.takeIf { !it.contentEquals(initial[key]) }
+        val isPlain = key in plain
+        if (isPlain && new != null) changed[key] = new else changed.remove(key)
+        // The key can be plain only since an update of the source.
+        if (!isPlain || secret[key] != null) secret[key] = if (isPlain) null else new?.let(::encode)
+        save()
+    }
+
+    /** Writes the changed values, and the secret values that the device refused. */
+    private fun save() {
         val target = file ?: return
         target.parentFile?.mkdirs()
-        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), values.mapValues { Base64.getEncoder().encodeToString(it.value) })
+        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), secret.left + changed.mapValues { encode(it.value) })
         val part = File(target.path + ".part")
         part.writeText(text)
         part.renameTo(target)
+    }
+
+    /** Adds the initial value of a setting that the package does not give one for. */
+    @Synchronized fun addInitial(key: String, value: ByteArray) {
+        if (key in initial) return
+        initial[key] = value
+        if (secret[key] == encode(value)) {
+            secret[key] = null
+            save()
+        }
+    }
+
+    /** Keeps the value of a key out of the file, also when the package gives an initial value for it. */
+    @Synchronized fun keepSecret(key: String) {
+        if (!plain.remove(key)) return
+        val value = changed.remove(key) ?: return
+        secret.move(key, encode(value))
+        save()
     }
 }
 
@@ -130,7 +183,8 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         var url: String? = null
         val headers = linkedMapOf<String, String>()
         var body: ByteArray? = null
-        var timeout = 30.0
+        /** The time limit that the source gave, in milliseconds. With none, the network of the app has its own limit. */
+        var timeout: Long? = null
         var response: HttpResponse? = null
     }
 
@@ -150,11 +204,17 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
     }
 
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "aidoku-$name").apply { isDaemon = true } }
-    private val dispatcher = executor.asCoroutineDispatcher()
+    /** The call that runs now. Its job ends when the user leaves the call. */
+    private var current: Job? = null
+    private var thread: Thread? = null
+    private val lock = Any()
     private val items = HashMap<Int, Any>()
     private var next = 1
     private val printed = mutableListOf<String>()
-    private val instance: Instance
+
+    /** The milliseconds that a call has to end after the user left it. */
+    internal var patience = 30_000L
+    private var instance: Instance? = null
     val exports: Set<String>
     private val functions = HashMap<String, ExportFunction>()
 
@@ -189,8 +249,44 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         exports = (0 until section.exportCount()).map { section.getExport(it).name() }.toSet()
     }
 
-    /** Runs the body on the thread of the source. */
-    suspend fun <T> run(body: AidokuHost.() -> T): T = withContext(dispatcher) { body() }
+    /**
+     * Runs the body on the thread of the source. When the user leaves the call, the network and the other waits of the
+     * call end, and the thread is free for the next call. The source sees a fault, so its memory stays correct.
+     */
+    suspend fun <T> run(body: AidokuHost.() -> T): T = suspendCancellableCoroutine { continuation ->
+        val call = Job()
+        try {
+            executor.execute {
+                synchronized(lock) {
+                    current = call
+                    thread = Thread.currentThread()
+                }
+                val result = runCatching {
+                    if (call.isCancelled) throw CancellationException()
+                    body()
+                }
+                synchronized(lock) { current = null }
+                continuation.resumeWith(result)
+            }
+        } catch (e: RejectedExecutionException) {
+            continuation.cancel(e)
+        }
+        continuation.invokeOnCancellation {
+            call.cancel()
+            CoroutineScope(Dispatchers.Default).launch {
+                delay(patience)
+                // A call that does not end now has an endless loop. WebAssembly code stops only with an interrupt.
+                synchronized(lock) { if (current === call) thread?.interrupt() }
+            }
+        }
+    }
+
+    /** Waits for the body on the thread of the source. Null when the user left the call. */
+    private fun <T> waiting(body: suspend CoroutineScope.() -> T): T? = try {
+        runBlocking(current ?: EmptyCoroutineContext, body)
+    } catch (_: CancellationException) {
+        null
+    }
 
     /** Calls the export "start". The caller is on the thread of the source. */
     fun start() {
@@ -222,26 +318,27 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     // Values and memory
 
-    private val memory: Memory get() = instance.memory()
+    /** Null when the module has no memory, and while the module starts. */
+    private val memory: Memory? get() = instance?.memory()
 
-    private fun byteCount(): Long = memory.pages().toLong() * Memory.PAGE_SIZE
+    private fun byteCount(): Long = (memory?.pages() ?: 0).toLong() * Memory.PAGE_SIZE
 
     fun read(pointer: Int, count: Int): ByteArray {
         if (count <= 0 || pointer < 0 || pointer.toLong() + count > byteCount()) return ByteArray(0)
-        return memory.readBytes(pointer, count)
+        return memory!!.readBytes(pointer, count)
     }
 
     fun string(pointer: Int, count: Int): String = String(read(pointer, count), Charsets.UTF_8)
 
     fun write(data: ByteArray, pointer: Int): Boolean {
         if (pointer < 0 || pointer.toLong() + data.size > byteCount()) return false
-        memory.write(pointer, data)
+        memory!!.write(pointer, data)
         return true
     }
 
     fun int32(pointer: Int): Int {
         if (pointer < 0 || pointer.toLong() + 4 > byteCount()) return 0
-        return memory.readInt(pointer)
+        return memory!!.readInt(pointer)
     }
 
     /** The payload of a buffer of the source: [length][capacity][postcard], where the length counts the 8 bytes of the head. */
@@ -271,7 +368,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     /** Calls an export with the arguments. The caller is on the thread of the source. */
     fun invoke(name: String, vararg arguments: Long): LongArray {
-        val function = functions.getOrPut(name) { if (name in exports) instance.export(name) else throw AidokuException.Missing(name) }
+        val function = functions.getOrPut(name) { if (name in exports) instance!!.export(name) else throw AidokuException.Missing(name) }
         printed.clear()
         return try {
             function.apply(*arguments) ?: LongArray(0)
@@ -304,6 +401,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     /** Calls an export that gives a result buffer, and gives the postcard payload. */
     fun call(name: String, vararg arguments: Any): ByteArray {
+        if (current?.isCancelled == true) throw CancellationException()
         val made = mutableListOf<Int>()
         try {
             val pointer = invoke(name, *values(arguments.toList(), made)).firstOrNull()?.toInt() ?: 0
@@ -325,11 +423,17 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
 
     // The network, which blocks the thread of the source
 
-    internal fun send(request: Request): Int {
+    /** Sends the requests at the same time, and gives the code of each one. */
+    internal fun send(requests: List<Request?>): List<Int> =
+        waiting { requests.map { request -> async { request?.let { send(it) } ?: -1 } }.awaitAll() } ?: requests.map { -10 }
+
+    private suspend fun send(request: Request): Int {
+        // A request that fails does not keep the answer of an older send.
+        request.response = null
         val url = request.url ?: return -4
-        val response = runCatching {
-            runBlocking { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }
-        }.getOrNull() ?: return -10
+        val response = withTimeoutOrNull(request.timeout ?: Long.MAX_VALUE) {
+            runCatching { fetcher(HttpRequest(url, request.method, request.headers.toMap(), request.body)) }.getOrNull()
+        } ?: return -10
         request.response = response
         return 0
     }
@@ -341,7 +445,7 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         // env
         define("env", "abort", emptyList(), emptyList()) { printed += "abort"; null }
         define("env", "print", listOf(i32, i32), emptyList()) { a -> printed += string(a[0].toInt(), a[1].toInt()); null }
-        define("env", "sleep", listOf(i32), emptyList()) { a -> Thread.sleep(a[0].toInt().coerceIn(0, 10) * 1000L); null }
+        define("env", "sleep", listOf(i32), emptyList()) { a -> waiting { delay(a[0].toInt().coerceIn(0, 10) * 1000L) }; null }
         define("env", "send_partial_result", listOf(i32), emptyList()) { null }
 
         // std
@@ -415,21 +519,17 @@ class AidokuHost(name: String, wasm: ByteArray, val defaults: AidokuDefaults, in
         }
         define("net", "set_timeout", listOf(i32, ValType.F64), listOf(i32)) { a ->
             val request = request(a[0]) ?: return@define result(-1)
-            request.timeout = maxOf(1.0, java.lang.Double.longBitsToDouble(a[1]))
+            request.timeout = maxOf(1000L, (java.lang.Double.longBitsToDouble(a[1]) * 1000).toLong())
             result(0)
         }
-        define("net", "send", listOf(i32), listOf(i32)) { a -> result(request(a[0])?.let(::send) ?: -1) }
+        define("net", "send", listOf(i32), listOf(i32)) { a -> result(send(listOf(request(a[0])))[0]) }
         define("net", "send_all", listOf(i32, i32), listOf(i32)) { a ->
             val pointer = a[0].toInt()
-            var failed = false
-            for (index in 0 until maxOf(a[1].toInt(), 0)) {
-                val slot = pointer + index * 4
-                val code = request(int32(slot).toLong())?.let(::send) ?: -1
-                if (code != 0) failed = true
-                if (pointer < 0 || slot.toLong() + 4 > byteCount()) return@define result(-11)
-                memory.writeI32(slot, code)
-            }
-            result(if (failed) -10 else 0)
+            val count = maxOf(a[1].toInt(), 0)
+            if (pointer < 0 || pointer + count * 4L > byteCount()) return@define result(-11)
+            val codes = send(List(count) { request(int32(pointer + it * 4).toLong()) })
+            codes.forEachIndexed { index, code -> memory!!.writeI32(pointer + index * 4, code) }
+            result(if (codes.any { it != 0 }) -10 else 0)
         }
         fun response(rid: Long) = request(rid)?.response
         define("net", "data_len", listOf(i32), listOf(i32)) { a -> result(response(a[0])?.body?.size ?: -8) }

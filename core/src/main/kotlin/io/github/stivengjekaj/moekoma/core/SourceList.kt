@@ -52,21 +52,30 @@ enum class SourceKind(val label: String) {
             val uri = runCatching { URI(url) }.getOrNull() ?: return null
             val text = url.lowercase()
             val path = (uri.rawPath ?: "").lowercase()
-            if (path.endsWith(".jar") || "kotatsu" in text || "gekkoushi" in text) return Kotatsu
-            if (path.endsWith("/repo.json") || path.endsWith("index.pb") || "keiyoushi" in text || "tachiyomi" in text || "mihon" in text) return Mihon
-            if (path.endsWith("plugins.min.json") || path.endsWith("plugins.json") || "lnreader" in text) return LnReader
-            if (path.endsWith("versioning.json") || "paperback" in text || "inkdex" in text) return Paperback
-            if (path.endsWith("index.min.json") || "aidoku" in text) return Aidoku
+            val mihon = "keiyoushi" in text || "tachiyomi" in text || "mihon" in text
+            // The name of a file tells the kind first. Then a catalog keeps its kind on a server with the name of another kind.
+            if (path.endsWith(".jar")) return Kotatsu
+            if (path.endsWith("/repo.json") || path.endsWith("index.pb")) return Mihon
+            if (path.endsWith("plugins.min.json") || path.endsWith("plugins.json")) return LnReader
+            if (path.endsWith("versioning.json")) return Paperback
+            if (path.endsWith("index.min.json")) return if (mihon) Mihon else Aidoku
             if ("/opds" in path) return Opds
-            if ("suwayomi" in text || "tachidesk" in text || uri.port == 4567 || path.endsWith("/api/graphql")) return Suwayomi
+            if ("kotatsu" in text || "gekkoushi" in text) return Kotatsu
+            if (mihon) return Mihon
+            if ("lnreader" in text) return LnReader
+            if ("paperback" in text || "inkdex" in text) return Paperback
+            if ("aidoku" in text) return Aidoku
+            if ("suwayomi" in text || "tachidesk" in text || (uri.rawAuthority ?: "").endsWith(":4567") || path.endsWith("/api/graphql")) return Suwayomi
             return null
         }
 
         /** The kind that the content of the URL tells. */
         fun detect(data: ByteArray): SourceKind? {
-            val head = String(data, 0, minOf(data.size, 4096), Charsets.UTF_8)
+            // The parser does not take the byte order mark that some servers put before the text.
+            val text = String(data, Charsets.UTF_8).removePrefix("\uFEFF")
+            val head = text.take(4096)
             if ("<feed" in head || ("opds" in head && "\"metadata\"" in head)) return Opds
-            val json = runCatching { Json.parseToJsonElement(String(data, Charsets.UTF_8)) }.getOrNull() ?: return null
+            val json = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return null
             if (json is JsonObject) {
                 val meta = json["meta"] as? JsonObject
                 if ("index_v2" in json || (meta != null && "signingKeyFingerprint" in meta)) return Mihon
@@ -106,8 +115,7 @@ data class SourceLink(
     val shortAddress: String
         get() {
             val uri = runCatching { URI(url) }.getOrNull()
-            val port = uri?.port?.takeIf { it >= 0 }?.let { ":$it" } ?: ""
-            return "${uri?.scheme ?: "https"}://${uri?.host ?: ""}$port/..."
+            return "${uri?.scheme ?: "https"}://${uri?.rawAuthority.orEmpty().substringAfterLast('@')}/..."
         }
 
     val host: String? get() = runCatching { URI(url).host }.getOrNull()
@@ -143,6 +151,9 @@ object SourceLinkSerializer : KSerializer<SourceLink> {
 object SourceList {
     data class Line(val link: SourceLink, val password: String?)
 
+    /** A host and maybe a port. The host of a URI is null for a name with a low line, which many home servers have. */
+    private val SERVER = Regex("(\\[[0-9a-fA-F:.]+]|[^:\\[\\]]+)(:\\d+)?")
+
     /**
      * Reads the text. Empty lines, lines that start with "#", and lines that are not URLs are skipped.
      * A line that is two times in the text is one source. [existing] keeps the ID, the kind, and the name
@@ -155,12 +166,15 @@ object SourceList {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
             val full = if ("://" in line) line else "https://$line"
-            val uri = runCatching { URI(full) }.getOrNull() ?: continue
-            if (uri.scheme != "http" && uri.scheme != "https" || uri.host.isNullOrEmpty()) continue
-            val info = uri.rawUserInfo
+            // A password can hold a character that a URI does not take, so the app cuts it out of the text first.
+            val authority = full.substringAfter("://").takeWhile { it !in "/?#" }
+            val info = authority.takeIf { '@' in it }?.substringBeforeLast('@')
             val username = info?.substringBefore(':')?.let(::decode)
             val password = info?.takeIf { ':' in it }?.substringAfter(':')?.let(::decode)
-            val url = if (info == null) full else full.replaceFirst("$info@", "")
+            val rest = full.substringAfter("://")
+            val url = full.substringBefore("://").lowercase() + "://" + if (info == null) rest else rest.removePrefix("$info@")
+            val uri = runCatching { URI(url) }.getOrNull() ?: continue
+            if (uri.scheme != "http" && uri.scheme != "https" || !SERVER.matches(uri.rawAuthority.orEmpty())) continue
             val key = "$url|${username ?: ""}"
             if (!seen.add(key)) continue
             val old = existing.firstOrNull { it.url == url && it.username == username }

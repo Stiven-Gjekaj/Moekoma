@@ -1,5 +1,5 @@
 // The web functions that the JavaScript sources expect, on top of the native functions of
-// JSRuntime.swift: __native.fetch, __native.decode, __native.timer, and __native.log.
+// JSRuntime.swift: __native.fetch, __native.decode, __native.encode, __native.timer, and __native.log.
 (function () {
   'use strict';
   const native = globalThis.__native;
@@ -13,12 +13,17 @@
     native.timer(id, Math.max(0, Number(ms) || 0));
     return id;
   };
-  globalThis.clearTimeout = function (id) { timers.delete(id); };
+  globalThis.clearTimeout = function (id) { timers.delete(id); native.clearTimer(id); };
   globalThis.setInterval = function (fn, ms, ...args) {
     const id = nextTimer++;
-    const tick = () => { if (!timers.has(id)) return; fn(...args); timers.set(id, tick); native.timer(id, Math.max(10, Number(ms) || 0)); };
+    const wait = Math.max(10, Number(ms) || 0);
+    // __timerFire removes the timer first. It comes back before the call, so the function can clear it.
+    const tick = () => {
+      timers.set(id, tick);
+      try { fn(...args); } finally { if (timers.has(id)) native.timer(id, wait); }
+    };
     timers.set(id, tick);
-    native.timer(id, Math.max(10, Number(ms) || 0));
+    native.timer(id, wait);
     return id;
   };
   globalThis.clearInterval = globalThis.clearTimeout;
@@ -137,13 +142,23 @@
       this.method = (init.method || input.method || 'GET').toUpperCase();
       this.headers = new Headers(init.headers || input.headers);
       this.body = init.body ?? input.body;
+      this.signal = init.signal ?? input.signal;
     }
   }
   globalThis.Request = Request;
 
   globalThis.AbortController = globalThis.AbortController || class AbortController {
-    constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; }
-    abort() { this.signal.aborted = true; }
+    constructor() {
+      const listeners = new Set();
+      this.signal = { aborted: false, reason: undefined, onabort: null, addEventListener(type, fn) { listeners.add(fn); }, removeEventListener(type, fn) { listeners.delete(fn); } };
+      this.listeners = listeners;
+    }
+    abort(reason) {
+      if (this.signal.aborted) return;
+      this.signal.aborted = true;
+      this.signal.reason = reason === undefined ? Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }) : reason;
+      for (const fn of [this.signal.onabort, ...this.listeners]) if (typeof fn === 'function') fn({ type: 'abort', target: this.signal });
+    }
   };
 
   const pending = new Map();
@@ -167,17 +182,25 @@
   globalThis.fetch = function (input, init = {}) {
     const request = new Request(input, init);
     const body = encodeBody(request.body, request.headers);
-    return new Promise((resolve, reject) => {
+    const answer = new Promise((resolve, reject) => {
+      const signal = request.signal;
+      if (signal && signal.aborted) { reject(signal.reason); return; }
       const id = nextRequest++;
-      pending.set(id, { resolve, reject });
+      const stop = () => { if (pending.delete(id)) { native.stopFetch(id); reject(signal.reason); } };
+      if (signal) signal.addEventListener('abort', stop);
+      pending.set(id, { resolve, reject, done: () => { if (signal) signal.removeEventListener('abort', stop); } });
       native.fetch(id, request.url, request.method, request.headers.toObject(), body);
     });
+    // QuickJS stops the full call for a fault that nobody reads yet. The script still gets the fault when it reads the answer.
+    answer.catch(() => {});
+    return answer;
   };
   globalThis.__fetchDone = function (id, error, status, url, headers, body, cookies) {
     const p = pending.get(id);
     pending.delete(id);
     if (!p) return;
-    if (error) { p.reject(new TypeError(error)); return; }
+    p.done();
+    if (error !== null) { p.reject(new TypeError(error)); return; }
     const response = new Response(body, { status, url, headers });
     response.setCookies = cookies || [];
     p.resolve(response);
@@ -185,7 +208,14 @@
 
   // Runs a function that can give a promise, and gives its result as JSON.
   globalThis.__invoke = async function (fn, ...args) {
-    const value = await fn(...args);
-    return JSON.stringify(value === undefined ? null : value);
+    native.startTimers();
+    try {
+      const value = await fn(...args);
+      const answer = JSON.stringify(value === undefined ? null : value);
+      native.answer(answer);
+      return answer;
+    } finally {
+      native.stopTimers();
+    }
   };
 })();

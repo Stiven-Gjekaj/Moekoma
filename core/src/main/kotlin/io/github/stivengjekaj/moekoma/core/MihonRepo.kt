@@ -6,6 +6,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import java.io.ByteArrayInputStream
@@ -43,20 +44,28 @@ object MihonRepo {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * The start of a list or of an object in JSON. The first bracket alone does not tell it: an index in Protocol Buffers
+     * starts with the name of the repository, which can be "[EN] Shelf".
+     */
+    private val JSON = Regex("^\\s*([\\[{])\\s*[\\[\\]{}\"]")
+
     /** Reads the repository at [url]. [fetch] gets the bytes of a URL. */
     fun load(url: String, fetch: (String) -> ByteArray): MihonStore = load(url, fetch, depth = 0)
 
     private fun load(url: String, fetch: (String) -> ByteArray, depth: Int): MihonStore {
         if (depth > 3) throw MihonRepoException("The repository points to itself.")
         val data = gunzip(fetch(url))
-        return when (data.firstOrNull { it > 0x20 }?.toInt()?.toChar()) {
+        return when (JSON.find(String(data, 0, minOf(data.size, 256), Charsets.ISO_8859_1))?.groupValues?.get(1)?.first()) {
             '[' -> {
                 if (!url.substringBefore('?').endsWith("/index.min.json")) throw MihonRepoException("An old index must be at index.min.json.")
                 val base = url.substringBefore('?').removeSuffix("/index.min.json")
                 val repo = json.decodeFromString(LegacyRepo.serializer(), String(gunzip(fetch("$base/repo.json")), Charsets.UTF_8))
                 // A repository that moved to the new index keeps a stub in its old index.
                 repo.indexV2?.let { return load(it, fetch, depth + 1) }
-                val list = json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(LegacyExtension.serializer()), String(data, Charsets.UTF_8))
+                // An entry that is not correct does not hide the other entries.
+                val list = json.decodeFromString(JsonArray.serializer(), String(data, Charsets.UTF_8))
+                    .mapNotNull { runCatching { json.decodeFromJsonElement(LegacyExtension.serializer(), it) }.getOrNull() }
                 MihonStore(repo.meta.name, repo.meta.signingKeyFingerprint, list.map { it.extension(base) })
             }
             '{' -> {

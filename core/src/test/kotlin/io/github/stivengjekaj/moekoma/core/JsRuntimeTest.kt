@@ -1,13 +1,18 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import kotlin.system.measureTimeMillis
 
 /** A fetcher with fixed answers, by URL: the status, the type, and the text. */
 fun fixedFetcher(pages: Map<String, Triple<Int, String, String>>, seen: MutableList<HttpRequest>? = null): Fetcher = { request ->
@@ -108,5 +113,106 @@ class JsRuntimeTest {
         val answers = runtimes.mapIndexed { index, runtime -> async(kotlinx.coroutines.Dispatchers.Default) { runtime.invoke("() => $index * 2") } }.map { it.await() }
         assertEquals((0 until 12).map { (it * 2).toString() }, answers)
         runtimes.forEach { it.close() }
+    }
+
+    @Test fun readsTheLabelsOfTheWebAsABrowserDoes() = runBlocking {
+        assertEquals("朱镕基说", JsRuntime.decode("朱镕基说".toByteArray(charset("GB18030")), "gb2312"))
+        assertEquals("第①章 髙橋", JsRuntime.decode("第①章 髙橋".toByteArray(charset("windows-31j")), "Shift_JIS"))
+        assertEquals("똠방각하", JsRuntime.decode("똠방각하".toByteArray(charset("windows-949")), "euc-kr"))
+        assertEquals("第一章 裏", JsRuntime.decode("第一章 裏".toByteArray(charset("Big5-HKSCS")), "big5"))
+        assertEquals("\u201CA\u201D", JsRuntime.decode(byteArrayOf(0x93.toByte(), 0x41, 0x94.toByte()), "iso-8859-1"))
+        assertEquals("A", JsRuntime.decode("A".toByteArray(), "no-such-set"))
+        // The header of an answer can have the name in quotes.
+        val runtime = JsRuntime.create { HttpResponse(200, it.url, mapOf("content-type" to "text/html; charset=\"gbk\""), "中文".toByteArray(charset("GBK"))) }
+        assertEquals("中文", runtime.invoke(String.serializer(), "async () => await (await fetch('https://a.test/')).text()"))
+        runtime.close()
+    }
+
+    @Test fun readsTextWithAByteOrderMark() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(mapOf("https://a.test/api" to Triple(200, "application/json", "\uFEFF{\"a\":1}"))))
+        assertEquals("1", runtime.invoke("async () => (await (await fetch('https://a.test/api')).json()).a"))
+        assertEquals("A", JsRuntime.decode(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x41, 0), "utf-16le"))
+        assertEquals("A", JsRuntime.decode(byteArrayOf(0xFE.toByte(), 0xFF.toByte(), 0, 0x41), "utf-16be"))
+        runtime.close()
+    }
+
+    @Test fun runsAnIntervalUntilTheSourceClearsIt() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        val answer = runtime.invoke(String.serializer(), """
+            () => new Promise((resolve) => {
+              let ticks = 0;
+              const id = setInterval(() => {
+                ticks += 1;
+                if (ticks === 3) { clearInterval(id); setTimeout(() => resolve('ticks: ' + ticks), 100); }
+              }, 10);
+            })
+        """)
+        assertEquals("ticks: 3", answer)
+        runtime.close()
+    }
+
+    @Test fun anIntervalGoesOnAfterAnError() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        val answer = runtime.invoke(String.serializer(), """
+            () => new Promise((resolve) => {
+              let ticks = 0;
+              const id = setInterval(() => {
+                ticks += 1;
+                if (ticks === 1) throw new Error('first');
+                clearInterval(id);
+                resolve('ticks: ' + ticks);
+              }, 10);
+            })
+        """)
+        assertEquals("ticks: 2", answer)
+        runtime.close()
+    }
+
+    @Test fun aTimerDoesNotHoldTheAnswerOfACall() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        val time = measureTimeMillis {
+            assertEquals("fast", runtime.invoke(String.serializer(), "() => Promise.race([Promise.resolve('fast'), new Promise((resolve) => setTimeout(resolve, 20000))])"))
+            runtime.invoke("() => { clearTimeout(setTimeout(() => {}, 20000)); }")
+            runtime.evaluate("setInterval(() => {}, 20000);")
+        }
+        assertTrue("The answers came after $time ms", time < 10_000)
+        runtime.close()
+    }
+
+    @Test fun aTimerGoesOnInTheNextCall() = runBlocking {
+        val runtime = JsRuntime.create(fixedFetcher(emptyMap()))
+        runtime.invoke("() => { globalThis.later = new Promise((resolve) => setTimeout(() => resolve('later'), 50)); }")
+        assertEquals("later", runtime.invoke(String.serializer(), "() => globalThis.later"))
+        runtime.close()
+    }
+
+    @Test fun aFetchFaultWithNoMessageIsAFault() = runBlocking {
+        val runtime = JsRuntime.create { throw IOException("") }
+        assertEquals("rejected", runtime.invoke(String.serializer(), "() => fetch('https://a.test/').then((r) => 'status ' + r.status, () => 'rejected')"))
+        runtime.close()
+    }
+
+    @Test fun aScriptStopsItsRequest() = runBlocking {
+        val runtime = JsRuntime.create { awaitCancellation() }
+        val answer = withTimeout(20_000) {
+            runtime.invoke(String.serializer(), """
+                async () => {
+                  const control = new AbortController();
+                  setTimeout(() => control.abort(), 50);
+                  try { await fetch('https://a.test/', { signal: control.signal }); return 'done'; } catch (e) { return e.name; }
+                }
+            """)
+        }
+        assertEquals("AbortError", answer)
+        runtime.close()
+    }
+
+    @Test fun aRequestThatNobodyReadsDoesNotFailTheCall() = runBlocking {
+        val runtime = JsRuntime.create { delay(if (it.url.endsWith("late")) 500 else if (it.url.endsWith("page")) 100 else 0); if (it.url.endsWith("page")) HttpResponse(200, it.url, emptyMap(), "text".toByteArray()) else throw IOException("No network") }
+        val answer = runtime.invoke(String.serializer(), "async () => { const load = async (url) => (await fetch(url)).text(); fetch('https://a.test/early'); load('https://a.test/late'); return await (await fetch('https://a.test/page')).text(); }")
+        assertEquals("text", answer)
+        assertEquals("2", runtime.invoke("() => 1 + 1"))
+        assertEquals("No", assertThrows(JsException::class.java) { runBlocking { runtime.invoke("async () => { throw new Error('No'); }") } }.message)
+        runtime.close()
     }
 }

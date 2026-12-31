@@ -45,6 +45,14 @@ class PaperbackTest {
         return PaperbackExtension.load(info, bundle, state, "Test", fetcher)
     }
 
+    /** A small extension with the functions that a test needs. */
+    private suspend fun small(functions: String): PaperbackExtension =
+        PaperbackExtension.load(info, "var source = { Quiet: { async initialise() {}, $functions } };", null, "Test", fixedFetcher(emptyMap()))
+
+    /** The functions of a small extension that gives each series the same chapters. */
+    private fun chapters(list: String) =
+        "async getMangaDetails(mangaId) { return { mangaId, mangaInfo: { primaryTitle: mangaId } }; }, async getChapters(manga) { return $list; }"
+
     @Test fun pagesWithTheMetadataAndRunsTheInterceptorsInOrder() = runBlocking {
         val seen = mutableListOf<HttpRequest>()
         val state = state()
@@ -245,5 +253,144 @@ class PaperbackTest {
             println("LIVE $id: ${popular.items.size} series; ${details.series.title}, ${details.chapters.size} chapters, ${pages.size} pages; $forms rows in the child forms")
             source.close()
         }
+    }
+
+    @Test fun opensTheChapterOfItsSeriesWhenTwoSeriesHaveTheSameId() = runBlocking {
+        val source = small(
+            chapters("[{ chapterId: 'chapter-1', sourceManga: manga, chapNum: 1 }]") +
+                ", async getChapterDetails(chapter) { return { pages: ['https://quiet.test/' + chapter.sourceManga.mangaId + '/1.jpg'] }; }",
+        )
+        val tea = source.details(OnlineSeries("tea", "Tea"))
+        val rain = source.details(OnlineSeries("rain", "Rain"))
+        assertEquals(listOf("https://quiet.test/tea/1.jpg"), source.content(tea.chapters[0], tea.series).second.map { it.url })
+        assertEquals(listOf("https://quiet.test/rain/1.jpg"), source.content(rain.chapters[0], rain.series).second.map { it.url })
+        source.close()
+    }
+
+    @Test fun putsTheOldestFirstWhenNoChapterHasANumber() = runBlocking {
+        // The type Chapter of Paperback needs chapNum, so a source with no numbers gives 0.
+        val series = OnlineSeries("a", "A")
+        val plain = small(chapters("['new', 'middle', 'old'].map((chapterId) => ({ chapterId, sourceManga: manga, chapNum: 0 }))"))
+        assertEquals(listOf("old", "middle", "new"), plain.details(series).chapters.map { it.id })
+        // The index of the source decides when it is there. The newest chapter has the highest one.
+        val indexed = small(chapters("['old', 'middle', 'new'].map((chapterId, sortingIndex) => ({ chapterId, sourceManga: manga, chapNum: 0, sortingIndex }))"))
+        assertEquals(listOf("old", "middle", "new"), indexed.details(series).chapters.map { it.id })
+        plain.close()
+        indexed.close()
+    }
+
+    @Test fun showsAChapterWithAHugeNumber() = runBlocking {
+        val source = small(chapters("[{ chapterId: 'a', sourceManga: manga, chapNum: 1e20, volume: 2 }]"))
+        assertEquals("Vol. 2 Ch. 1.0E20", source.details(OnlineSeries("a", "A")).chapters[0].title)
+        source.close()
+    }
+
+    @Test fun opensThePopularSeriesAndNotTheGenres() = runBlocking {
+        val source = small("""
+            async getDiscoverSections() { return [{ id: 'g', title: 'Popular genres', type: 4 }, { id: 't', title: 'Top rated', type: 1 }, { id: 'p', title: 'Popular', type: 1 },
+              { id: 'n', title: 'New genres', type: 4 }, { id: 'u', title: 'Chapters', type: 3 }]; },
+            async getDiscoverSectionItems(section) { return { items: [{ mangaId: section.id, title: section.title }] }; }
+        """)
+        assertEquals(listOf("p"), source.popular(1).items.map { it.id })
+        assertEquals(listOf("u"), source.latest(1).items.map { it.id })
+        source.close()
+    }
+
+    @Test fun asksAgainForTheHeadersOfTheCovers() = runBlocking {
+        val code = """
+            let asked = 0;
+            var source = { Quiet: {
+              async initialise() { Application.registerInterceptor('r', Application.Selector(this, 'out'), Application.Selector(this, 'back')); },
+              async out(request) { asked += 1; if (asked === 1) throw new Error('No network'); return { ...request, headers: { referer: 'https://quiet.test/' } }; },
+              async back(request, response, data) { return data; },
+              async getDiscoverSections() { return []; },
+              async getSearchResults() { return { items: [{ mangaId: 'm', title: 'M', imageUrl: 'https://quiet.test/c.jpg' }] }; }
+            } };
+        """
+        val source = PaperbackExtension.load(info, code, null, "Test", fixedFetcher(emptyMap()))
+        source.search("a", 1)
+        assertEquals(null, source.imageRequest("https://quiet.test/c.jpg").headers["referer"])
+        source.search("a", 1)
+        assertEquals("https://quiet.test/", source.imageRequest("https://quiet.test/c.jpg").headers["referer"])
+        source.close()
+    }
+
+    @Test fun keepsThePlaceOfAPageWithNoAddress() = runBlocking {
+        suspend fun source(pages: String) = small(
+            chapters("[{ chapterId: 'c', sourceManga: manga, chapNum: 1 }]") + ", async getChapterDetails() { return { pages: $pages }; }",
+        )
+        val series = OnlineSeries("a", "A")
+        val chapter = OnlineChapter("c", "C")
+        val source = source("['https://quiet.test/1.jpg', '', 'https://quiet.test/page [3]|a.jpg']")
+        assertEquals(
+            listOf("https://quiet.test/1.jpg", "about:blank", "https://quiet.test/page%20%5B3%5D|a.jpg"),
+            source.content(chapter, series).second.map { it.url },
+        )
+        source.close()
+        for (none in listOf("[]", "['', '']")) {
+            val empty = source(none)
+            assertEquals("The chapter has no pages.", assertThrows(JsException::class.java) { runBlocking { empty.content(chapter, series) } }.message)
+            empty.close()
+        }
+    }
+
+    @Test fun takesOnlyTheCallbackOfTheSignInThatItStarted() = runBlocking {
+        for (type in listOf("code", "token")) {
+            val seen = mutableListOf<HttpRequest>()
+            val code = """
+                let token = '';
+                var source = { Quiet: {
+                  async initialise() {},
+                  async signedIn(refresh, access) { token = access; },
+                  async getSettingsForm() { const self = this; return { getSections() { return [{ type: 'listSection', id: 'a', items: [
+                    { type: 'labelRow', id: 'token', title: 'Token', value: token },
+                    { type: 'oauthButtonRow', id: 'login', title: 'In', authorizeEndpoint: 'https://a.test/auth', clientId: 'q', redirectUri: 'q://in', scopes: [],
+                      onSuccess: Application.Selector(self, 'signedIn'), responseType: { type: '$type', tokenEndpoint: 'https://a.test/token' } }] }]; } }; }
+                } };
+            """
+            val source = PaperbackExtension.load(info, code, null, "Test", fixedFetcher(mapOf("https://a.test/token" to Triple(200, "application/json", """{"access_token":"t"}""")), seen))
+            val root = source.settingsForm()!!
+            val state = root.sections[0].rows[1].login!!.url!!.substringAfter("state=").substringBefore('&')
+            val start = if (type == "code") "q://in?code=c" else "q://in#access_token=t"
+            for (callback in listOf(start, "$start&state=other")) {
+                assertThrows(JsException::class.java) { runBlocking { source.formAction(root.id, "login", FormInput.Callback(callback)) } }
+            }
+            assertTrue(seen.isEmpty())
+            val form = source.formAction(root.id, "login", FormInput.Callback("$start&state=$state"))
+            assertEquals("t", form.sections[0].rows[0].value)
+            source.close()
+        }
+    }
+
+    @Test fun keepsTheSecureStateInTheSecretsOfTheDevice() {
+        val file = File(temporaryFolder(), "state.json")
+        val box = SecretBox()
+        val state = PaperbackState(file, box.secrets)
+        state.set("name", "\"Mina\"", secure = false)
+        state.set("token", "\"my-secret\"", secure = true)
+        assertTrue("Mina" in file.readText() && "my-secret" !in file.readText())
+        val next = PaperbackState(file, box.secrets)
+        assertEquals("\"my-secret\"", next.get("token", secure = true))
+        assertEquals(null, next.get("token", secure = false))
+        next.set("token", null, secure = true)
+        assertEquals("An extension with no secure value keeps no entry.", null, box.value)
+    }
+
+    @Test fun movesTheSecureStateOfAnOlderVersion() {
+        val file = File(temporaryFolder(), "state.json")
+        file.writeText("""{"plain":{"name":"1"},"secure":{"token":"\"my-secret\"","other":"2"}}""")
+        // The device refuses the secret, so the only copy stays in the file.
+        val kept = PaperbackState(file, SecretBox(works = false).secrets)
+        assertEquals("\"my-secret\"", kept.get("token", secure = true))
+        kept.set("other", null, secure = true)
+        kept.set("new", "3", secure = true)
+        assertTrue(file.readText(), "my-secret" in file.readText() && "other" !in file.readText() && "new" !in file.readText())
+
+        val box = SecretBox()
+        val moved = PaperbackState(file, box.secrets)
+        assertEquals("\"my-secret\"", moved.get("token", secure = true))
+        assertEquals("1", moved.get("name", secure = false))
+        assertFalse("my-secret" in file.readText())
+        assertEquals("\"my-secret\"", PaperbackState(file, box.secrets).get("token", secure = true))
     }
 }

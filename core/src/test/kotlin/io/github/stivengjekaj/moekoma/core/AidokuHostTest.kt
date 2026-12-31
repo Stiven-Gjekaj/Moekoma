@@ -1,7 +1,14 @@
 package io.github.stivengjekaj.moekoma.core
 
 import com.dylibso.chicory.wabt.Wat2Wasm
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -92,5 +99,122 @@ class AidokuHostTest {
         val host = host()
         return host.closer() to java.lang.ref.WeakReference(host)
     }
-}
 
+    /** A host of a module with the fields. */
+    private fun small(fields: String, fetcher: Fetcher = fixedFetcher(emptyMap())) =
+        AidokuHost("small", Wat2Wasm.parse("(module $fields)"), AidokuDefaults(null, emptyMap()), fetcher, null)
+
+    /** The export "go" sends one request, and gives the code of the host. */
+    private val sender = """
+        (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+        (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+        (import "net" "send" (func ${'$'}send (param i32) (result i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 16) "https://x.test/i")
+        (global ${'$'}code (mut i32) (i32.const 1))
+        (func (export "code") (result i32) (global.get ${'$'}code))
+        (func (export "go") (result i32) (local ${'$'}request i32)
+          (local.set ${'$'}request (call ${'$'}init (i32.const 0)))
+          (drop (call ${'$'}url (local.get ${'$'}request) (i32.const 16) (i32.const 16)))
+          (global.set ${'$'}code (call ${'$'}send (local.get ${'$'}request)))
+          (global.get ${'$'}code))
+    """
+
+    @Test fun endsTheRequestOfACallThatTheUserLeft() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val host = small(sender, { asked.complete(Unit); awaitCancellation() })
+        val call = launch(Dispatchers.Default) { host.run { invoke("go") } }
+        asked.await()
+        call.cancelAndJoin()
+        assertEquals("The source gets a fault, and the next call runs.", -10, withTimeout(5000) { host.run { invoke("code")[0].toInt() } })
+        host.close()
+    }
+
+    @Test fun stopsAnEndlessLoopThatTheUserLeft() = runBlocking {
+        val host = small("""(memory (export "memory") 1) (func (export "go") (loop ${'$'}again (br ${'$'}again))) (func (export "one") (result i32) (i32.const 1))""")
+        host.patience = 100
+        val call = launch(Dispatchers.Default) { host.run { invoke("go") } }
+        delay(300)
+        call.cancelAndJoin()
+        assertEquals(1, withTimeout(5000) { host.run { invoke("one")[0].toInt() } })
+        host.close()
+    }
+
+    @Test fun endsARequestAtTheTimeLimitOfTheSource() = runBlocking {
+        val limited = sender.replace("(memory", """(import "net" "set_timeout" (func ${'$'}limit (param i32 f64) (result i32))) (memory""")
+            .replace("(global.set ${'$'}code", "(drop (call ${'$'}limit (local.get ${'$'}request) (f64.const 1))) (global.set ${'$'}code")
+        val host = small(limited, { awaitCancellation() })
+        assertEquals(-10, withTimeout(10_000) { host.run { invoke("go")[0].toInt() } })
+        host.close()
+    }
+
+    @Test fun forgetsTheAnswerOfAnOlderSend() = runBlocking {
+        var sent = 0
+        val host = small("""
+            (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+            (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+            (import "net" "send" (func ${'$'}send (param i32) (result i32)))
+            (import "net" "get_status_code" (func ${'$'}status (param i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "https://x.test/i")
+            (func (export "go") (result i32) (local ${'$'}request i32)
+              (local.set ${'$'}request (call ${'$'}init (i32.const 0)))
+              (drop (call ${'$'}url (local.get ${'$'}request) (i32.const 16) (i32.const 16)))
+              (drop (call ${'$'}send (local.get ${'$'}request)))
+              (drop (call ${'$'}send (local.get ${'$'}request)))
+              (call ${'$'}status (local.get ${'$'}request)))
+        """, { request ->
+            sent += 1
+            if (sent > 1) throw java.io.IOException("No network")
+            HttpResponse(200, request.url, emptyMap(), ByteArray(0))
+        })
+        assertEquals(-8, host.run { invoke("go")[0].toInt() })
+        host.close()
+    }
+
+    @Test fun sendsManyRequestsAtTheSameTime() = runBlocking {
+        val both = CompletableDeferred<Unit>()
+        var asked = 0
+        val host = small("""
+            (import "net" "init" (func ${'$'}init (param i32) (result i32)))
+            (import "net" "set_url" (func ${'$'}url (param i32 i32 i32) (result i32)))
+            (import "net" "send_all" (func ${'$'}send (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "https://x.test/i")
+            (func ${'$'}add (param ${'$'}slot i32)
+              (i32.store (local.get ${'$'}slot) (call ${'$'}init (i32.const 0)))
+              (drop (call ${'$'}url (i32.load (local.get ${'$'}slot)) (i32.const 16) (i32.const 16))))
+            (func (export "go") (result i32)
+              (call ${'$'}add (i32.const 64)) (call ${'$'}add (i32.const 68))
+              (call ${'$'}send (i32.const 64) (i32.const 2)))
+        """, { request ->
+            // The first request gets its answer only when the second one is on its way.
+            if (++asked == 2) both.complete(Unit)
+            both.await()
+            HttpResponse(200, request.url, emptyMap(), ByteArray(0))
+        })
+        assertEquals(0, withTimeout(5000) { host.run { invoke("go")[0].toInt() } })
+        host.close()
+    }
+
+    @Test fun runsAModuleWithNoMemory() = runBlocking {
+        val host = small("""(import "env" "print" (func ${'$'}print (param i32 i32))) (func (export "start") (call ${'$'}print (i32.const 0) (i32.const 4))) (func (export "go") (result i32) (i32.const 16))""")
+        host.run { start() }
+        assertEquals(0, host.run { call("go") }.size)
+        host.close()
+    }
+
+    @Test fun refusesACanvasWithASizeThatIsNotANumber() = runBlocking {
+        val host = small("""(import "canvas" "new_context" (func ${'$'}canvas (param f32 f32) (result i32))) (memory (export "memory") 1)
+            (func (export "go") (result i32) (call ${'$'}canvas (f32.const nan) (f32.const 4)))""")
+        assertEquals(-6, host.run { invoke("go")[0].toInt() })
+        host.close()
+    }
+
+    @Test fun readsAPageInTheCharsetOfItsHeader() {
+        val page = "<p>\u6771</p>".toByteArray(charset("GBK"))
+        for (type in listOf("text/html; charset=gbk", "text/html; Charset=GBK", "text/html;charset=\"gbk\"; x=1", "text/html; charset=gbk; x=1")) {
+            assertEquals(type, "\u6771", AidokuHtml.parse(HttpResponse(200, "https://x.test", mapOf("Content-Type" to type), page)).text())
+        }
+    }
+}

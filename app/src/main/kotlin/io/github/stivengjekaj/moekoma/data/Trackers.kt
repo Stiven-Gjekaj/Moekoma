@@ -3,12 +3,14 @@ package io.github.stivengjekaj.moekoma.data
 import android.content.Context
 import io.github.stivengjekaj.moekoma.core.Book
 import io.github.stivengjekaj.moekoma.core.Fetcher
+import io.github.stivengjekaj.moekoma.core.ProgressQueue
 import io.github.stivengjekaj.moekoma.core.TrackLink
 import io.github.stivengjekaj.moekoma.core.Tracker
 import io.github.stivengjekaj.moekoma.core.TrackerException
 import io.github.stivengjekaj.moekoma.core.TrackerHit
 import io.github.stivengjekaj.moekoma.core.TrackerKind
 import io.github.stivengjekaj.moekoma.core.label
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +25,8 @@ import java.util.UUID
  */
 class Trackers(context: Context, private val model: AppModel, private val secrets: Secrets, private val fetcher: Fetcher, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("trackers", Context.MODE_PRIVATE)
+    /** The numbers that go to the trackers. */
+    private val queue = ProgressQueue()
     /** A test sends the calls of the trackers to the test server. */
     var base: String? = null
     private val signedIn = MutableStateFlow(TrackerKind.entries.filter { secrets.secret(tokenKey(it)) != null }.toSet())
@@ -37,19 +41,19 @@ class Trackers(context: Context, private val model: AppModel, private val secret
 
     fun tracker(kind: TrackerKind) = Tracker(kind, clientId(kind), secrets.secret(tokenKey(kind)), fetcher, base)
 
-    /** The page of the sign-in. The verifier of PKCE waits for the callback. */
+    /** The page of the sign-in. The verifier of PKCE and the state wait for the callback. */
     fun signInUrl(kind: TrackerKind): String {
         val verifier = verifier()
         val state = UUID.randomUUID().toString()
-        prefs.edit().putString("${kind.name}.verifier", verifier).apply()
+        prefs.edit().putString("${kind.name}.verifier", verifier).putString("${kind.name}.state", state).apply()
         return tracker(kind).signInUrl(verifier, state)
     }
 
     /** Keeps the token of the callback of a sign-in. */
     suspend fun finishSignIn(kind: TrackerKind, callback: String) {
-        val token = tracker(kind).token(callback, prefs.getString("${kind.name}.verifier", "").orEmpty())
+        val token = tracker(kind).token(callback, prefs.getString("${kind.name}.verifier", "").orEmpty(), prefs.getString("${kind.name}.state", "").orEmpty())
         secrets.setSecret(tokenKey(kind), token)
-        prefs.edit().remove("${kind.name}.verifier").apply()
+        prefs.edit().remove("${kind.name}.verifier").remove("${kind.name}.state").apply()
         signedIn.value = signedIn.value + kind
     }
 
@@ -58,24 +62,32 @@ class Trackers(context: Context, private val model: AppModel, private val secret
         signedIn.value = signedIn.value - kind
     }
 
-    /** Sends the progress of a book to each of its trackers. A tracker gets only a number that goes up. A failed call tries again at the next change of the book. */
+    /** Sends the progress of a book to each of its trackers. A tracker gets only a number that is higher than its own. A failed call tries again at the next change of the book. */
     fun sendProgress(id: UUID) {
         val book = model.library.value.book(id) ?: return
         for (link in book.tracking) {
             if (link.kind !in signedIn.value) continue
-            val chapters = Tracker.progress(book.page, book.pageCount, book.finished, link.sent) ?: continue
-            scope.launch {
-                try {
-                    tracker(link.kind).setProgress(link, chapters, book.finished)
-                    model.update(id) { current ->
-                        current.copy(tracking = current.tracking.map { if (it.kind == link.kind) it.copy(sent = maxOf(it.sent, chapters)) else it })
-                    }
-                } catch (e: TrackerException.NotSignedIn) {
-                    model.fault.value = "Sign in to ${link.kind.label} again in Settings to send your progress."
-                } catch (e: Exception) {
-                    // The next change of the book tries again.
-                }
+            val chapters = Tracker.progress(book, link.sent) ?: continue
+            scope.launch { queue.add(chapters, link) { send(it, link) } }
+        }
+    }
+
+    /** Sends a number to an entry of a tracker, when a book still has the link and the tracker does not have the number. */
+    private suspend fun send(chapters: Int, link: TrackLink) {
+        fun same(other: TrackLink) = other.kind == link.kind && other.id == link.id
+        val books = model.library.value.books.filter { book -> book.tracking.any { same(it) && it.sent < chapters } }
+        if (books.isEmpty()) return
+        try {
+            val now = tracker(link.kind).setProgress(link, chapters)
+            for (book in books) model.update(book.id) { current ->
+                current.copy(tracking = current.tracking.map { if (same(it)) it.copy(sent = maxOf(it.sent, now)) else it })
             }
+        } catch (e: TrackerException.NotSignedIn) {
+            model.fault.value = "Sign in to ${link.kind.label} again in Settings to send your progress."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The next change of the book tries again.
         }
     }
 

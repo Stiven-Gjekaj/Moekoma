@@ -178,6 +178,31 @@ class LnReaderTest {
         assertEquals("https://raw.test/AllNovelFull%5Breadnovelfull%5D.js", list.first().code)
     }
 
+    /** A plugin whose chapters have the text of the page at their path, or the HTML that the path holds. */
+    private suspend fun chapters(fetcher: Fetcher = fixedFetcher(emptyMap())) = LnReaderPlugin.load(info("c"), """
+        const { fetchText } = require('@libs/fetch');
+        exports.default = { id: 'c', name: 'C', site: 'https://c.test/', version: '1', async popularNovels() { return []; }, async searchNovels() { return []; },
+          async parseNovel(path) { return { path, name: 'N', chapters: [] }; },
+          async parseChapter(path) { return path.startsWith('<') ? path : path === 'nothing' ? undefined : fetchText('https://c.test/' + path); } };
+    """.trimIndent(), fetcher)
+
+    @Test fun refusesAChapterThatDidNotLoad() = runBlocking {
+        val busy = chapters(fixedFetcher(mapOf("https://c.test/1" to Triple(503, "text/html", "Busy"))))
+        assertEquals("The chapter has no text. https://c.test/1 answered 503.", runCatching { busy.chapter("1") }.exceptionOrNull()?.message)
+        assertEquals("The chapter has no text. https://c.test/2 did not load: No host for https://c.test/2", runCatching { busy.chapter("2") }.exceptionOrNull()?.message)
+        // The fault of the chapter before does not stay.
+        assertEquals("The chapter has no text.", runCatching { busy.chapter("<p>&nbsp; </p>") }.exceptionOrNull()?.message)
+        assertEquals("The chapter has no text.", runCatching { busy.chapter("nothing") }.exceptionOrNull()?.message)
+        busy.close()
+    }
+
+    @Test fun keepsAChapterThatHasOnlyAnImage() = runBlocking {
+        val source = chapters()
+        assertEquals("<div><img src='https://c.test/1.jpg'></div>", source.chapter("<div><img src='https://c.test/1.jpg'></div>"))
+        assertEquals("<p>A</p>", source.chapter("<p>A</p>"))
+        source.close()
+    }
+
     // Filters and settings
 
     private suspend fun options(settings: File?, code: String = optionsPlugin) =
@@ -245,5 +270,67 @@ class LnReaderTest {
         assertTrue(text.length > 200)
         println("LIVE ${popular.items[0].title}: ${details.chapters.size} chapters, ${text.length} characters in the first")
         source.close()
+    }
+
+    @Test fun encodesTheWordsOfASearchInTheEncodingOfTheSite() = runBlocking {
+        val code = """
+            const urlencode = require('urlencode');
+            exports.default = { id: 'g', name: 'G', site: 'https://g.test/', version: '1', async popularNovels() { return []; },
+              async searchNovels(term) { return [urlencode.encode(term, 'gbk'), urlencode.decode('%C4%E3a%BA%C3', 'gbk'), urlencode.encode(term), urlencode.decode('%E4%BD%A0', 'utf-8')].map((path) => ({ name: 'x', path })); },
+              async parseNovel(path) { return { path, name: 'N', chapters: [] }; }, async parseChapter() { return ''; } };
+        """
+        val source = LnReaderPlugin.load(SourceInfo("g", "G", "Chinese", "1", code = "https://x.test/g.js", novels = true), code, fixedFetcher(emptyMap()))
+        assertEquals(listOf("%C4%E3%BA%C3", "你a好", "%E4%BD%A0%E5%A5%BD", "你"), source.search("你好", 1).items.map { it.id })
+        source.close()
+    }
+
+    @Test fun readsTheOtherPluginsOfAListWithAWrongEntry() {
+        val list = """[{"id":"a","name":"A"},{"id":"b","name":"B","version":"1","url":"https://x.test/b.js"},5]"""
+        assertEquals(listOf("b"), LnReaderIndex.parse(list.toByteArray()).map { it.id })
+    }
+
+    @Test fun keepsANumberInTheSettingsOfAPlugin() = runBlocking {
+        val code = """
+            exports.default = { id: 's', name: 'S', site: 'https://s.test/', version: '1', async popularNovels() { return []; }, async searchNovels() { return []; },
+              async parseNovel(path) { return { path, name: 'N', chapters: [] }; }, async parseChapter() { return ''; },
+              pluginSettings: { one: { value: 1, label: 'One' }, five: { value: 5, label: 'Five' }, on: { value: true, label: 'On', type: 'Switch' },
+                size: { value: 1, label: 'Size', type: 'Select', options: [{ label: 'Small', value: 0 }, { label: 'Large', value: 1 }] } } };
+        """
+        val source = LnReaderPlugin.load(SourceInfo("s", "S", "English", "1", code = "https://x.test/s.js", novels = true), code, fixedFetcher(emptyMap()))
+        assertEquals(
+            mapOf("one" to OptionValue.Text("1"), "five" to OptionValue.Text("5"), "on" to OptionValue.Toggle(true), "size" to OptionValue.Select("1")),
+            source.settingValues(),
+        )
+        source.close()
+    }
+
+    /** A text setting can be a password or a token. */
+    @Test fun keepsTheTextSettingsInTheSecretsOfTheDevice() = runBlocking {
+        val code = """
+            const { storage } = require('@libs/storage');
+            exports.default = { id: 's', name: 'S', site: 'https://s.test/', version: '1', async popularNovels() { return []; }, async searchNovels() { return []; },
+              async parseNovel(path) { return { path, name: storage.get('token') || 'none', chapters: [] }; }, async parseChapter() { return ''; },
+              pluginSettings: { token: { value: '', label: 'Token' }, on: { value: false, label: 'On', type: 'Switch' },
+                size: { value: 's', label: 'Size', type: 'Select', options: [{ label: 'Small', value: 's' }, { label: 'Large', value: 'l' }] } } };
+        """.trimIndent()
+        val file = File(temporaryFolder(), "s.settings.json")
+        suspend fun open(box: SecretBox) = LnReaderPlugin.load(info("s"), code, fixedFetcher(emptyMap()), file, box.secrets)
+        val values = mapOf("token" to OptionValue.Text("my-secret"), "on" to OptionValue.Toggle(true), "size" to OptionValue.Select("l"))
+
+        // The file of an older version has each value. The device refuses the secret, so the only copy stays in the file.
+        file.writeText("""{"token":"my-secret","on":true,"size":"l"}""")
+        assertEquals(values, open(SecretBox(works = false)).settingValues())
+        assertTrue("my-secret" in file.readText())
+
+        val box = SecretBox()
+        val moved = open(box)
+        assertEquals(values, moved.settingValues())
+        assertTrue("my-secret" !in file.readText() && "size" in file.readText())
+        assertEquals("my-secret", open(box).details(OnlineSeries("n", "N")).series.title)
+
+        moved.setSetting("token", OptionValue.Text("other-secret"))
+        moved.setSetting("on", OptionValue.Toggle(false))
+        assertTrue("other-secret" !in file.readText())
+        assertEquals(mapOf("token" to OptionValue.Text("other-secret"), "on" to OptionValue.Toggle(false), "size" to OptionValue.Select("l")), open(box).settingValues())
     }
 }

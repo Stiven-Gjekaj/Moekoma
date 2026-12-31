@@ -1,7 +1,6 @@
 package io.github.stivengjekaj.moekoma.core
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -23,7 +22,9 @@ object LnReaderIndex {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun parse(data: ByteArray): List<SourceInfo> = json.decodeFromString(ListSerializer(Item.serializer()), String(data, Charsets.UTF_8)).map { item ->
+    fun parse(data: ByteArray): List<SourceInfo> = json.parseToJsonElement(String(data, Charsets.UTF_8)).jsonArray.mapNotNull { element ->
+        // A wrong entry does not hide the other plugins.
+        val item = runCatching { json.decodeFromJsonElement(Item.serializer(), element) }.getOrNull() ?: return@mapNotNull null
         SourceInfo(
             id = item.id, name = item.name,
             language = item.lang.orEmpty().trim { it.isWhitespace() || it == '‎' || it == '‏' },
@@ -37,7 +38,7 @@ object LnReaderIndex {
 
 /**
  * One LNReader plugin in its own JavaScript context, as in Asabunko. The glue is lnreader.js. The settings of the
- * plugin are in [settings], a JSON file, or only in memory when it is null.
+ * plugin are in a JSON file and in the secrets of the device, or only in memory.
  */
 class LnReaderPlugin private constructor(
     val info: SourceInfo,
@@ -45,7 +46,7 @@ class LnReaderPlugin private constructor(
     val site: String?,
     private val paged: Boolean,
     val imageHeaders: Map<String, String>,
-    private val settings: File?,
+    private val settings: LnReaderSettings,
 ) : AutoCloseable {
     companion object {
         /** The names of the text filters that hold the words of a search, such as the filter "search" of WTR-LAB. */
@@ -53,23 +54,35 @@ class LnReaderPlugin private constructor(
 
         private val json = Json { ignoreUnknownKeys = true }
 
+        /** The elements that show something with no text. */
+        private val media = Regex("<(img|image|svg|video|audio|iframe)\\b", RegexOption.IGNORE_CASE)
+
         @Serializable
         private class Loaded(val id: String? = null, val name: String? = null, val site: String? = null, val paged: Boolean = false, val imageHeaders: Map<String, String> = emptyMap())
 
-        suspend fun load(info: SourceInfo, code: String, fetcher: Fetcher, settings: File? = null): LnReaderPlugin {
+        /** [settings] is the file of the values of the settings, or null to keep them only in memory. [secrets] keep the text values. */
+        suspend fun load(info: SourceInfo, code: String, fetcher: Fetcher, settings: File? = null, secrets: SourceSecrets? = null): LnReaderPlugin {
+            val saved = LnReaderSettings(settings, secrets)
             val runtime = JsRuntime.create(fetcher)
             try {
                 runtime.evaluate(JsRuntime.resource("lnreader.js"), "lnreader.js")
                 // The plugin reads its settings from the storage, so the saved values go in first.
-                settings?.takeIf { it.isFile }?.readText()?.let { saved ->
-                    runtime.invoke("(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }", listOf(saved))
-                }
+                store(saved.values, runtime)
                 val loaded = runtime.invoke(Loaded.serializer(), "__loadPlugin", listOf(code))
-                return LnReaderPlugin(info, runtime, loaded.site, loaded.paged, loaded.imageHeaders, settings)
+                val plugin = LnReaderPlugin(info, runtime, loaded.site, loaded.paged, loaded.imageHeaders, saved)
+                // Only the plugin tells which of the values in the file of an older version are texts.
+                saved.moveTexts(plugin.settingOptions().filter { it.kind is SourceOption.Kind.Text }.map { it.id })
+                return plugin
             } catch (e: Exception) {
                 runtime.close()
                 throw e
             }
+        }
+
+        /** Puts values into the storage of the plugin. */
+        private suspend fun store(values: Map<String, JsonElement>, runtime: JsRuntime) {
+            if (values.isEmpty()) return
+            runtime.invoke("(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }", listOf(JsonObject(values).toString()))
         }
 
         private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull?.takeIf { this !is JsonNull }
@@ -127,8 +140,16 @@ class LnReaderPlugin private constructor(
         )
     }
 
-    /** The HTML of a chapter. */
-    suspend fun chapter(path: String): String = json.decodeFromString(kotlinx.serialization.serializer<String>(), runtime.invoke("(path) => plugin.parseChapter(path)", listOf(path)))
+    @Serializable
+    private class Chapter(val html: String, val failure: String? = null)
+
+    /** The HTML of a chapter. A chapter with no text and no image is a fault, so the app does not keep it. */
+    suspend fun chapter(path: String): String {
+        val chapter = runtime.invoke(Chapter.serializer(), "__parseChapter", listOf(path))
+        val empty = !media.containsMatchIn(chapter.html) && EpubImporter.stripTags(chapter.html.replace("&nbsp;", " ")).isBlank()
+        if (empty) throw JsException(listOfNotNull("The chapter has no text.", chapter.failure).joinToString(" "))
+        return chapter.html
+    }
 
     // Filters and settings
 
@@ -209,27 +230,59 @@ class LnReaderPlugin private constructor(
         key to when {
             value is JsonArray -> OptionValue.Multi(strings(value))
             value is JsonPrimitive && value.booleanOrNull != null && !value.isString -> OptionValue.Toggle(value.booleanOrNull!!)
-            value is JsonPrimitive && value.isString -> if (spec["type"].text() == "Select") OptionValue.Select(value.content) else OptionValue.Text(value.content)
-            value is JsonPrimitive && value !is JsonNull -> OptionValue.Text(value.content)
+            value is JsonPrimitive && value !is JsonNull -> if (spec["type"].text() == "Select") OptionValue.Select(value.content) else OptionValue.Text(value.content)
             else -> return@mapNotNull null
         }
     }.toMap()
 
     suspend fun setSetting(id: String, value: OptionValue) {
-        val raw = settingOptions().firstOrNull { it.id == id }?.raw.orEmpty()
-        val converted = javaScript(value, raw)
-        runtime.invoke(
-            "(json) => { const v = JSON.parse(json); for (const k of Object.keys(v)) __storage.set(k, v[k]); return true; }",
-            listOf(JsonObject(mapOf(id to converted)).toString()),
-        )
-        val file = settings ?: return
-        val saved = runCatching { json.parseToJsonElement(file.readText()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        file.parentFile?.mkdirs()
-        file.writeText(JsonObject(saved + (id to converted)).toString())
+        val option = settingOptions().firstOrNull { it.id == id }
+        val converted = javaScript(value, option?.raw.orEmpty())
+        store(mapOf(id to converted), runtime)
+        settings.set(id, converted, isText = option == null || option.kind is SourceOption.Kind.Text)
     }
 
     override fun close() = runtime.close()
 
     /** The close of the source, with no reference to the source. */
     fun closer(): AutoCloseable = runtime
+}
+
+/**
+ * The values of the settings of one plugin. They stay in a file next to its code. A text can be a password or a token,
+ * so the texts stay in the secrets of the device.
+ */
+private class LnReaderSettings(private val file: File?, secrets: SourceSecrets?) {
+    /** The values in the file. It has a text only until the secrets have it. */
+    private val plain = file?.takeIf { it.isFile }?.let { runCatching { Json.parseToJsonElement(it.readText()).jsonObject }.getOrNull() }.orEmpty().toMutableMap()
+    private val texts = SecretValues(secrets, emptyMap())
+
+    val values: Map<String, JsonElement> @Synchronized get() = texts.all.mapValues { JsonPrimitive(it.value) } + plain
+
+    /** Moves the texts in the file of an older version to the secrets. */
+    @Synchronized fun moveTexts(ids: List<String>) {
+        val old = plain.filter { (id, value) -> id in ids && value is JsonPrimitive && value.isString }
+        if (old.isEmpty()) return
+        old.forEach { (id, value) -> move(id, value as JsonPrimitive) }
+        save()
+    }
+
+    @Synchronized fun set(id: String, value: JsonElement, isText: Boolean) {
+        if (isText && value is JsonPrimitive && value.isString) move(id, value) else plain[id] = value
+        save()
+    }
+
+    private fun move(id: String, text: JsonPrimitive) {
+        plain.remove(id)
+        texts.move(id, text.content)
+    }
+
+    private fun save() {
+        val target = file ?: return
+        target.parentFile?.mkdirs()
+        // A write that stops half way does not break the settings that the file has.
+        val part = File(target.path + ".part")
+        part.writeText(JsonObject(texts.left.mapValues { JsonPrimitive(it.value) } + plain).toString())
+        part.renameTo(target)
+    }
 }

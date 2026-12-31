@@ -19,7 +19,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Entities
 import java.io.File
-import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -57,23 +56,43 @@ object PaperbackIndex {
     }
 }
 
-/** The state of one extension, as JSON text for each key. It stays in a file next to the code of the extension. */
-class PaperbackState(private val file: File?) {
+/**
+ * The state of one extension, as JSON text for each key. It stays in a file next to the code of the extension. The
+ * secure state stays in the secrets of the device.
+ */
+class PaperbackState(private val file: File?, secrets: SourceSecrets? = null) {
+    /** The secure values in the file are from an older version. They stay only until the secrets have them. */
     @Serializable
     private data class Stored(val plain: Map<String, String> = emptyMap(), val secure: Map<String, String> = emptyMap())
 
     private var stored: Stored = file?.takeIf { it.isFile }?.let { runCatching { Json.decodeFromString(Stored.serializer(), it.readText()) }.getOrNull() } ?: Stored()
+    private val secure = SecretValues(secrets, stored.secure)
 
-    @Synchronized fun get(key: String, secure: Boolean): String? = if (secure) stored.secure[key] else stored.plain[key]
+    init {
+        writeLeft()
+    }
+
+    @Synchronized fun get(key: String, secure: Boolean): String? = if (secure) this.secure[key] else stored.plain[key]
 
     @Synchronized fun set(key: String, value: String?, secure: Boolean) {
-        fun Map<String, String>.with() = if (value == null) this - key else this + (key to value)
-        stored = if (secure) stored.copy(secure = stored.secure.with()) else stored.copy(plain = stored.plain.with())
-        write()
+        if (secure) {
+            this.secure[key] = value
+            writeLeft()
+        } else {
+            stored = stored.copy(plain = if (value == null) stored.plain - key else stored.plain + (key to value))
+            write()
+        }
     }
 
     @Synchronized fun reset() {
         stored = stored.copy(plain = emptyMap())
+        write()
+    }
+
+    /** Keeps in the file only the secure values that the secrets do not have. */
+    private fun writeLeft() {
+        if (secure.left == stored.secure) return
+        stored = stored.copy(secure = secure.left)
         write()
     }
 
@@ -136,11 +155,12 @@ class PaperbackExtension private constructor(
          * JSON of the answer. With no web view, the call fails, and the other functions work.
          */
         suspend fun load(
-            info: SourceInfo, code: String, stateFile: File?, userAgent: String, fetcher: Fetcher, webView: (suspend (String) -> String)? = null,
+            info: SourceInfo, code: String, stateFile: File?, userAgent: String, fetcher: Fetcher, secrets: SourceSecrets? = null,
+            webView: (suspend (String) -> String)? = null,
         ): PaperbackExtension {
             val runtime = JsRuntime.create(fetcher)
             try {
-                natives(runtime, PaperbackState(stateFile), userAgent)
+                natives(runtime, PaperbackState(stateFile, secrets), userAgent)
                 runtime.defineAsync("webView") { input -> webView?.invoke(input) ?: throw JsException("Moekoma has no web view here.") }
                 runtime.evaluate(JsRuntime.resource("paperback.js"), "paperback.js")
                 runtime.evaluate(code, "${info.id}/index.js")
@@ -186,17 +206,19 @@ class PaperbackExtension private constructor(
             runtime.evaluate(NATIVES, "paperback-natives.js")
         }
 
-        /** The chapters from the oldest to the newest. The numbers decide the direction. With no numbers, the newest comes first, as most sources give it. */
+        /** The chapters from the oldest to the newest. The numbers decide the direction, and then the index that the source gives. With none of them, the newest comes first, as most sources give it. */
         private fun ordered(chapters: List<Chapter>): List<Chapter> {
             val numbered = chapters.mapNotNull { it.number }
-            if (numbered.size >= 2) {
-                val pairs = numbered.zipWithNext()
-                return if (pairs.count { it.first < it.second } >= pairs.count { it.first > it.second }) chapters else chapters.reversed()
-            }
+            val rising = numbered.zipWithNext().count { it.first < it.second }
+            val falling = numbered.zipWithNext().count { it.first > it.second }
+            // A source with no numbers can give 0 for each chapter.
+            if (rising + falling > 0) return if (rising >= falling) chapters else chapters.reversed()
+            val indexes = chapters.mapNotNull { it.index }
+            if (indexes.size == chapters.size && indexes.distinct().size > 1) return chapters.sortedBy { it.index }
             return chapters.reversed()
         }
 
-        private fun number(value: Double) = if (value == Math.rint(value)) value.toLong().toString() else value.toString()
+        private fun number(value: Double) = if (value == Math.rint(value) && Math.abs(value) < Long.MAX_VALUE) value.toLong().toString() else value.toString()
 
         private fun title(chapter: Chapter): String {
             val head = listOfNotNull(
@@ -213,8 +235,12 @@ class PaperbackExtension private constructor(
         }
     }
 
-    private fun section(words: List<String>, type: Int? = null) =
-        sections.firstOrNull { section -> (type != null && section.type == type) || words.any { it in "${section.id} ${section.title}".lowercase() } }
+    /** The section of a type, or else the section with the first of the words that a section has. A section of the type 4 has genres and no series. */
+    private fun section(words: List<String>, type: Int? = null): Section? {
+        val lists = sections.filter { it.type != 4 }
+        return lists.firstOrNull { it.type == type }
+            ?: words.firstNotNullOfOrNull { word -> lists.firstOrNull { word in "${it.id} ${it.title}".lowercase() } }
+    }
 
     private val popularSection get() = section(listOf("popular", "trend", "hot", "top"))
     private val latestSection get() = section(listOf("latest", "update", "recent", "new"), type = 3)
@@ -230,7 +256,8 @@ class PaperbackExtension private constructor(
         val page = runtime.invoke(Page.serializer(), function, args)
         // The headers of the covers come from the interceptors of the extension, such as a referer.
         if (coverHeaders == null) page.items.firstNotNullOfOrNull { it.cover }?.let { first ->
-            coverHeaders = runCatching { runtime.invoke(MapSerializer(String.serializer(), String.serializer()), "__paperback.imageHeaders", listOf(first)) }.getOrDefault(emptyMap())
+            // After a fault, the next page asks again.
+            coverHeaders = runCatching { runtime.invoke(MapSerializer(String.serializer(), String.serializer()), "__paperback.imageHeaders", listOf(first)) }.getOrNull()
         }
         return OnlinePage(page.items.map { OnlineSeries(it.id, cleanTitle(it.title), it.cover) }, page.hasMore)
     }
@@ -341,10 +368,14 @@ class PaperbackExtension private constructor(
 
     /** The pages of a chapter, as requests with the headers of the interceptors, or the HTML of a chapter of a novel. */
     suspend fun content(chapter: OnlineChapter, series: OnlineSeries): Pair<String?, List<HttpRequest>> {
-        if (!runtime.invoke(Boolean.serializer(), "__paperback.hasChapter", listOf(chapter.id))) details(series)
-        val content = runtime.invoke(Content.serializer(), "__paperback.pages", listOf(chapter.id))
+        val id = listOf(series.id, chapter.id)
+        if (!runtime.invoke(Boolean.serializer(), "__paperback.hasChapter", id)) details(series)
+        val content = runtime.invoke(Content.serializer(), "__paperback.pages", id)
         content.html?.let { return it to emptyList() }
-        return null to content.pages.orEmpty().filter { runCatching { URI(it.url) }.isSuccess }.map { HttpRequest(it.url, headers = it.headers) }
+        // A page with no address does not load. It keeps its place, so the reader shows the fault and the other pages keep their numbers.
+        val pages = content.pages.orEmpty().map { HttpRequest(if (it.url.startsWith("http")) LnReaderIndex.lenient(it.url) else "about:blank", headers = it.headers) }
+        if (pages.none { it.url != "about:blank" }) throw JsException("The chapter has no pages.")
+        return null to pages
     }
 
     /** A cover with the headers of the interceptors of the extension, such as a referer. */

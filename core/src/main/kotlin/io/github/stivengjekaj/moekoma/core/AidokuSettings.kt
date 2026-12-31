@@ -48,7 +48,10 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
         }
         items.forEach(::visit)
         // A setting of get_settings has its default only here.
-        for (item in byId.values) if (defaults[key(item)] == null) encodeDefault(item)?.let { defaults[key(item)] = it }
+        for (item in byId.values) {
+            if (item.text("type") == "login" || item.flag("secure") == true) defaults.keepSecret(key(item))
+            encodeDefault(item)?.let { defaults.addInitial(key(item), it) }
+        }
     }
 
     private companion object {
@@ -317,11 +320,14 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
         }
     }
 
+    /** The address of a sign-in. A source can keep it as the value of another key. */
+    private fun loginAddress(item: Item): String? = item.text("url") ?: item.text("urlKey")?.let(::string)
+
     private fun loginRow(item: Item, id: String, title: String): SourceForm.Row {
         val key = key(item)
         val signedIn = !string(key).isNullOrEmpty()
         val method = item.text("method") ?: "basic"
-        var url = item.text("url") ?: item.text("urlKey")?.let(::string)
+        var url = loginAddress(item)
         if (method == "oauth" && !signedIn && item.flag("pkce") == true && url != null) {
             // The code verifier stays until the sign-in ends, so the challenge of the page matches it.
             val verifier = string("$key.codeVerifier") ?: codeVerifier()
@@ -351,7 +357,7 @@ class AidokuSettings(json: ByteArray?, dynamic: ByteArray?, private val defaults
         val code = query(callback)["code"] ?: return null
         val verifier = string("${key(item)}.codeVerifier") ?: return null
         val parameters = sortedMapOf("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier)
-        val asked = item.text("url")?.let(::query).orEmpty()
+        val asked = loginAddress(item)?.let(::query).orEmpty()
         for (name in listOf("redirect_uri", "client_id")) asked[name]?.let { parameters[name] = it }
         // The characters that RFC 3986 does not reserve, such as "~" of a code verifier, stay as they are.
         val body = parameters.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8").replace("+", "%20").replace("%7E", "~")}" }
