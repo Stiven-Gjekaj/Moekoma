@@ -124,4 +124,25 @@ class EpubImporterTest {
     @Test fun readsAChapterWithTheOldTypeOfEpub2() {
         assertEquals(1, chapters("", type = "text/x-oeb1-document").first.size)
     }
+
+    @Test fun findsTheFileOfALinkThatIsNotExact() {
+        fun item(id: String, href: String) = "<item id=\"$id\" href=\"$href\" media-type=\"application/xhtml+xml\"/>"
+        val nav = "<html><body><nav type=\"toc\"><a href=\"Two.xhtml\">Two</a><a href=\"part%20three.xhtml\">Three</a></nav></body></html>"
+        val (chapters, folder) = chapters(
+            item("two", "Two.xhtml") + item("three", "part%20three.xhtml") + item("four", "four.xhtml") +
+                "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>",
+            "<itemref idref=\"two\"/><itemref idref=\"three\"/><itemref idref=\"four\"/>",
+            files = listOf("two.xhtml" to chapter("2"), "part%20three.xhtml" to chapter("3"), "nav.xhtml" to nav.toByteArray()),
+        )
+        // The fourth chapter has no file in the archive, so it cannot open.
+        assertEquals(listOf("Two" to "content/two.xhtml", "Three" to "content/part%20three.xhtml", null to "content/a.xhtml"), chapters.map { it.title to it.path })
+        assertTrue(File(folder, "content").list()!!.contains("two.xhtml"))
+    }
+
+    @Test fun findsAPackageWithAnotherCase() {
+        val files = epub("""<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="a"/></spine></package>""", listOf("oebps/a.xhtml" to chapter("x")), "OEBPS/content.opf")
+            .map { (name, data) -> name.replace("OEBPS", "oebps") to data }
+        assertEquals("content/oebps/a.xhtml", Novel.load(importZip("a.epub", files).second).chapters.single().path)
+    }
 }

@@ -27,13 +27,15 @@ object EpubImporter {
         val content = File(folder, "content")
         try {
             content.mkdirs()
+            val names = mutableListOf<String>()
             files.forEach { path, open ->
                 val safe = safePath(path) ?: return@forEach
                 val file = File(content, safe)
                 file.parentFile.mkdirs()
                 open().use { input -> file.outputStream().use { input.copyTo(it) } }
+                names += normalize(safe)
             }
-            val (novel, cover) = readPackage(content, ComicImporter.title(fileName))
+            val (novel, cover) = readPackage(content, names, ComicImporter.title(fileName))
             novel.save(folder)
             return ImportedNovel(novel, cover?.let { File(content, it) }?.takeIf { it.exists() })
         } catch (e: Throwable) {
@@ -51,24 +53,38 @@ object EpubImporter {
 
     private data class Item(val href: String, val type: String, val properties: String)
 
-    /** The novel, and the path of its cover image from content/. */
-    fun readPackage(content: File, fallbackTitle: String): Pair<Novel, String?> {
-        File(content, "META-INF/encryption.xml").takeIf { it.exists() }?.let { file ->
-            val root = XmlElement.parse(file.readBytes())
-            // Fonts can be obfuscated with no DRM. Only an encrypted chapter stops the import.
-            if (root != null && root.descendants("CipherReference").any { "htm" in (it["URI"] ?: "").lowercase() }) {
-                throw NovelException.Encrypted()
-            }
+    /**
+     * The novel, and the path of its cover image from content/.
+     * [files] has the path of each file of the archive.
+     */
+    private fun readPackage(content: File, files: List<String>, fallbackTitle: String): Pair<Novel, String?> {
+        val known = files.toSet()
+        val anyCase = files.asReversed().associateBy { it.lowercase() }
+
+        /**
+         * The path of the file that a link in [folder] points to. A book made on a computer can have a link with
+         * another case than its file, and Android finds only the exact name.
+         */
+        fun resolve(href: String, folder: String): String {
+            val link = href.substringBefore('#')
+            val path = normalize("$folder/${decode(link)}")
+            if (path in known) return path
+            // Some tools also write the name of the file in the archive with percent signs.
+            val raw = normalize("$folder/$link")
+            return if (raw in known) raw else anyCase[path.lowercase()] ?: path
         }
-        val container = File(content, "META-INF/container.xml").takeIf { it.exists() }?.let { XmlElement.parse(it.readBytes()) }
-        val opfPath = container?.descendants("rootfile")?.firstOrNull()?.get("full-path") ?: throw NovelException.NoPackage()
-        val opf = File(content, opfPath).takeIf { it.exists() }?.let { XmlElement.parse(it.readBytes()) } ?: throw NovelException.NoPackage()
+
+        fun parse(path: String): XmlElement? = File(content, path).takeIf { it.isFile }?.let { XmlElement.parse(it.readBytes()) }
+
+        // Fonts can be obfuscated with no DRM. Only an encrypted chapter stops the import.
+        val encrypted = parse("META-INF/encryption.xml")?.descendants("CipherReference")?.mapNotNull { it["URI"] } ?: emptyList()
+        if (encrypted.any { "htm" in it.lowercase() }) throw NovelException.Encrypted()
+        val opfPath = parse("META-INF/container.xml")?.descendants("rootfile")?.firstOrNull()?.get("full-path")?.let { resolve(it, "") }
+            ?: throw NovelException.NoPackage()
+        val opf = parse(opfPath) ?: throw NovelException.NoPackage()
 
         val base = opfPath.substringBeforeLast('/', "")
-        fun resolve(href: String): String {
-            val clean = decode(href.substringBefore('#'))
-            return normalize(if (base.isEmpty()) clean else "$base/$clean")
-        }
+        fun resolve(href: String): String = resolve(href, base)
 
         val manifest = linkedMapOf<String, Item>()
         for (item in opf.descendants("item")) {
@@ -86,29 +102,26 @@ object EpubImporter {
         // The titles of the table of contents, by the path of their file.
         val titles = mutableMapOf<String, String>()
         val nav = manifest.values.firstOrNull { "nav" in it.properties.split(' ') }
-        val navRoot = nav?.let { File(content, resolve(it.href)) }?.takeIf { it.exists() }?.let { XmlElement.parse(it.readBytes()) }
+        val navRoot = nav?.let { parse(resolve(it.href)) }
         if (nav != null && navRoot != null) {
             val navBase = resolve(nav.href).substringBeforeLast('/', "")
             val tocs = navRoot.descendants("nav").filter { "toc" in (it["epub:type"] ?: it["type"] ?: "") }
             for (link in (tocs.firstOrNull() ?: navRoot).descendants("a")) {
                 val href = link["href"] ?: continue
                 val text = link.allText.nonEmpty() ?: continue
-                val file = href.substringBefore('#')
-                val path = decode(normalize(if (navBase.isEmpty()) file else "$navBase/$file"))
-                titles.putIfAbsent(path, text)
+                titles.putIfAbsent(resolve(href, navBase), text)
             }
         }
         val spine = opf.child("spine")
         // Some books do not name the NCX in the spine. Then its type finds it.
         val ncx = spine?.get("toc")?.let { manifest[it] } ?: manifest.values.firstOrNull { it.type == "application/x-dtbncx+xml" }
-        val ncxRoot = ncx?.let { File(content, resolve(it.href)) }?.takeIf { it.exists() }?.let { XmlElement.parse(it.readBytes()) }
+        val ncxRoot = ncx?.let { parse(resolve(it.href)) }
         if (titles.isEmpty() && ncx != null && ncxRoot != null) {
             val ncxBase = resolve(ncx.href).substringBeforeLast('/', "")
             for (point in ncxRoot.descendants("navPoint")) {
                 val src = point.child("content")?.get("src") ?: continue
                 val text = point.child("navLabel")?.allText.nonEmpty() ?: continue
-                val clean = decode(src.substringBefore('#'))
-                titles.putIfAbsent(normalize(if (ncxBase.isEmpty()) clean else "$ncxBase/$clean"), text)
+                titles.putIfAbsent(resolve(src, ncxBase), text)
             }
         }
 
@@ -118,6 +131,8 @@ object EpubImporter {
             // EPUB 2 permits the old type of a chapter too.
             if ("html" !in item.type && item.type != "text/x-oeb1-document") continue
             val path = resolve(item.href)
+            // A chapter with no file in the archive cannot open.
+            if (path !in known) continue
             chapters += Novel.Chapter(title = titles[path], path = "content/$path")
         }
         if (chapters.isEmpty()) throw NovelException.NoChapters()
