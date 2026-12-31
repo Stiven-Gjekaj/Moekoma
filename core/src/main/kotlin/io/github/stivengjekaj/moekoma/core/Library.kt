@@ -199,12 +199,18 @@ data class Library(
      * Keeps the new chapters of a book at the top of the updates. A chapter that is in the list already does not come
      * two times. The list keeps at most [UPDATE_LIMIT] chapters.
      */
-    fun record(chapters: List<Pair<Int, String?>>, book: UUID, at: Instant = now()): Library {
+    fun record(chapters: List<Pair<Int, String?>>, book: UUID, at: Instant = now(), waits: Boolean? = null): Library {
         val known = updates.filter { it.book == book }.map { it.chapter }.toSet()
         // The last chapter comes first, as in the list of the source.
         val new = chapters.filter { it.first !in known }.sortedByDescending { it.first }
-            .map { (index, title) -> ChapterUpdate(book = book, chapter = index, title = title, found = at) }
+            .map { (index, title) -> ChapterUpdate(book = book, chapter = index, title = title, found = at, waits = waits) }
         return copy(updates = (new + updates).take(UPDATE_LIMIT))
+    }
+
+    /** The library with no chapter that waits for Wi-Fi, and the chapters that waited, by book. */
+    fun takeWaitingChapters(): Pair<Library, Map<UUID, Set<Int>>> {
+        val waiting = updates.filter { it.waits == true }.groupBy({ it.book }, { it.chapter }).mapValues { it.value.toSet() }
+        return copy(updates = updates.map { if (it.waits == true) it.copy(waits = null) else it }) to waiting
     }
 
     /**
@@ -318,6 +324,8 @@ data class ChapterUpdate(
     val chapter: Int,
     val title: String? = null,
     @Serializable(with = InstantSerializer::class) val found: Instant,
+    /** True when the chapter waits for Wi-Fi to download by itself. */
+    val waits: Boolean? = null,
 )
 
 /** The entry of a book on a tracker. [sent] is the number of chapters that the tracker has now from the app. */

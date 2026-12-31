@@ -250,4 +250,15 @@ class LibraryTest {
         assertEquals("The updates are chapters of the old source.", listOf(second), library.shownUpdates.map { it.book })
         assertEquals("Ch. 2.5", library.record(listOf(2 to "Ch. 2.5"), first).shownUpdates.first().title)
     }
+
+    @Test fun givesTheChaptersThatWaitForWiFiOneTime() {
+        val book = Book(title = "A", format = BookFormat.Series, fileName = "a", pageCount = 5)
+        val library = Library(books = listOf(book)).record(listOf(1 to null), book.id)
+            .record(listOf(2 to null, 3 to null), book.id, waits = true).moveChapters(book.id, listOf(0, 1, 2, 4))
+        val read = LibraryStore.json.decodeFromString(Library.serializer(), LibraryStore.json.encodeToString(Library.serializer(), library))
+        val (taken, waiting) = read.takeWaitingChapters()
+        assertEquals(mapOf(book.id to setOf(2, 4)), waiting)
+        assertEquals(emptyMap<UUID, Set<Int>>(), taken.takeWaitingChapters().second)
+        assertEquals(3, taken.updates.size)
+    }
 }

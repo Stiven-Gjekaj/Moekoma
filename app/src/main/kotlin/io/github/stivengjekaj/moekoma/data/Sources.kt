@@ -439,8 +439,8 @@ class Sources(
         book
     }
 
-    /** Gets each book with new chapters and the places of these chapters, such as for the downloads of new chapters. */
-    var onNewChapters: (Book, List<Int>) -> Unit = { _, _ -> }
+    /** Downloads the chapters of the updates that wait for Wi-Fi, when the device has it. */
+    var downloadWaitingChapters: () -> Unit = {}
 
     /** Gets a book and the new place of each of its old chapters, after new chapters came between them. */
     var onChaptersMoved: (UUID, List<Int>) -> Unit = { _, _ -> }
@@ -458,10 +458,11 @@ class Sources(
             // A new chapter can come between two old ones. Then the places in the chapters after it move.
             onChaptersMoved(book.id, places)
             model.change { library ->
+                val waits = if (library.book(book.id)?.autoDownload == true) true else null
                 library.moveChapters(book.id, places).update(book.id) { it.copy(pageCount = novel.chapters.size, finished = false) }
-                    .record(added.map { it to novel.chapters[it].title }, book.id)
+                    .record(added.map { it to novel.chapters[it].title }, book.id, waits = waits)
             }
-            model.library.value.book(book.id)?.let { onNewChapters(it, added) }
+            downloadWaitingChapters()
         }
         added.size
     }
@@ -517,6 +518,8 @@ class Sources(
      * library does not take minutes. With [listedOnly], only the books of the read list ask.
      */
     suspend fun refreshAll(listedOnly: Boolean = false): Check = coroutineScope {
+        // The chapters of an earlier check can wait, also when this check finds no new ones.
+        downloadWaitingChapters()
         val books = model.library.value.books.filter { it.origin != null && (!listedOnly || it.listed) }
         val gate = Semaphore(4)
         val results = books.map { book -> async { gate.withPermit { book to runCatching { refresh(book) }.getOrNull() } } }.awaitAll()
