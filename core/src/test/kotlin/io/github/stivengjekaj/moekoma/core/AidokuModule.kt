@@ -39,6 +39,7 @@ object AidokuModule {
     /** Loads a source with the fields of a WAT module. */
     suspend fun load(
         fields: String, fetcher: Fetcher = fixedFetcher(emptyMap()), settings: File? = null, settingsJson: String? = null, platform: AidokuPlatform? = null,
+        url: String = "https://quiet.test",
     ): AidokuSource {
         val file = File(temporaryFolder(), "quiet.aix")
         ZipOutputStream(file.outputStream()).use { zip ->
@@ -48,7 +49,7 @@ object AidokuModule {
                 zip.closeEntry()
             }
             put("main.wasm", Wat2Wasm.parse("(module $fields)"))
-            put("source.json", """{"info":{"id":"quiet","name":"Quiet","version":1,"url":"https://quiet.test","languages":["en"]}}""".toByteArray())
+            put("source.json", """{"info":{"id":"quiet","name":"Quiet","version":1,"url":"$url","languages":["en"]}}""".toByteArray())
             settingsJson?.let { put("settings.json", it.toByteArray()) }
         }
         val info = SourceInfo("quiet", "Quiet", "en", "1", code = "https://repo.test/quiet.aix", novels = false)

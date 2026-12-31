@@ -300,7 +300,7 @@ class AidokuSource private constructor(
         runCatching { Instant.ofEpochSecond(seconds).atZone(ZoneOffset.UTC).toLocalDate() }.getOrNull()?.takeIf { it.year in 1..9999 }?.toString()
 
     /** A cover or a page with the referer of the site, which many sites ask for. */
-    fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to "$it/") }.orEmpty())
+    fun plainRequest(url: String): HttpRequest = HttpRequest(url, headers = baseUrl?.let { mapOf("Referer" to it.trimEnd('/') + "/") }.orEmpty())
 
     /** The request of an image of the source, with `get_image_request` when the source has it. The caller is on the thread of the source. */
     private fun AidokuHost.imageRequest(url: String, context: Map<String, String>?): HttpRequest? {

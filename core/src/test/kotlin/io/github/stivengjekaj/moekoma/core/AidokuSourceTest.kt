@@ -250,4 +250,12 @@ class AidokuSourceTest {
         assertEquals(null, Aidoku.Manga("a", "A", status = 4_294_967_297).statusName)
         assertEquals("Ongoing", Aidoku.Manga("a", "A", status = 1).statusName)
     }
+
+    @Test fun endsTheRefererWithOneSlash() = runBlocking {
+        for (url in listOf("https://quiet.test", "https://quiet.test/")) {
+            val source = AidokuModule.load("(memory (export \"memory\") 1)", url = url)
+            assertEquals("https://quiet.test/", source.plainRequest("https://quiet.test/1.jpg").headers["Referer"])
+            source.close()
+        }
+    }
 }
