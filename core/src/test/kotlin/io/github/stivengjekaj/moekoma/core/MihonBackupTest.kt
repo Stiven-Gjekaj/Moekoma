@@ -80,8 +80,15 @@ class MihonBackupTest {
         assertEquals(listOf("c/1", "c/2", "c/3").map { "/$it" }, novel.chapters.map { it.remote })
     }
 
-    @Test fun startsABookThatTheUserDidNotReadAtTheFirstChapter() {
+    @Test fun keepsTheTimeOfABookWithNoChapterThatTheUserFinished() {
         val entry = MihonBackup.parse(backup()).entries.single().copy(read = emptySet())
+        val (book, _) = MihonBackup.book(entry, UUID.randomUUID(), "Quiet Scans", emptyList())
+        assertEquals(listOf(book), Library(books = listOf(book)).continueReading)
+        assertEquals(0, book.page)
+    }
+
+    @Test fun startsABookThatTheUserDidNotReadAtTheFirstChapter() {
+        val entry = MihonBackup.parse(backup()).entries.single().copy(read = emptySet(), lastRead = null)
         val (book, _) = MihonBackup.book(entry, UUID.randomUUID(), "Quiet Scans", emptyList())
         assertEquals(0, book.page)
         assertNull(book.lastRead)
