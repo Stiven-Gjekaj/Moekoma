@@ -30,7 +30,8 @@ object BookExport {
     ): File? {
         if (!canShare(format, folder)) return null
         directory.mkdirs()
-        val base = title.split(Regex("[/\\\\:?%*|\"<>]")).joinToString(" ").trim().ifEmpty { "Book" }
+        val base = title.split(Regex("[/\\\\:?%*|\"<>]")).joinToString(" ").trim()
+            .let(::cut).trim().ifEmpty { "Book" }
         return when (format) {
             BookFormat.Comic -> File(directory, "$base.cbz").also { target ->
                 val manga = if (mode == ReadingMode.RightToLeft) "YesAndRightToLeft" else null
@@ -47,6 +48,19 @@ object BookExport {
             }
             BookFormat.Series -> null
         }
+    }
+
+    /** The start of the name that fits into the 255 bytes of a name on Android, with a dot and four letters after it. */
+    private fun cut(name: String): String {
+        var end = 0
+        var bytes = 0
+        while (end < name.length) {
+            val next = end + Character.charCount(name.codePointAt(end))
+            bytes += name.substring(end, next).toByteArray().size
+            if (bytes > 250) break
+            end = next
+        }
+        return name.substring(0, end)
     }
 
     /**

@@ -50,4 +50,11 @@ class BookExportTest {
         val file = BookExport.file(BookFormat.Comic, book.title, folder, directory, book.author, book.summary, book.mode)!!
         assertEquals(book.copy(cover = null), importFile("S.cbz", file.readBytes()).first.copy(cover = null))
     }
+
+    @Test fun aLongTitleFitsIntoTheNameOfAFile() {
+        val folder = temporaryFolder().apply { java.io.File(this, "0001.png").writeBytes(page(1)) }
+        val name = BookExport.file(BookFormat.Comic, "とても長い題名😀".repeat(15), folder, directory)!!.name
+        // A name on Android has at most 255 bytes, and the half of a character does not stay.
+        assertEquals("とても長い題名😀".repeat(10) + ".cbz", name)
+    }
 }
