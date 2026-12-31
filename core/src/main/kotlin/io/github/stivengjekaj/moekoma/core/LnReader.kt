@@ -273,11 +273,6 @@ private class LnReaderSettings(private val file: File?, secrets: SourceSecrets?)
     }
 
     private fun save() {
-        val target = file ?: return
-        target.parentFile?.mkdirs()
-        // A write that stops half way does not break the settings that the file has.
-        val part = File(target.path + ".part")
-        part.writeText(JsonObject(texts.left.mapValues { JsonPrimitive(it.value) } + plain).toString())
-        part.renameTo(target)
+        file?.replaceText(JsonObject(texts.left.mapValues { JsonPrimitive(it.value) } + plain).toString())
     }
 }

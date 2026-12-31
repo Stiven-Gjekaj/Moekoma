@@ -102,11 +102,7 @@ class PaperbackState(private val file: File?, secrets: SourceSecrets? = null) {
     }
 
     private fun write() {
-        val target = file ?: return
-        target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
-        part.writeText(Json.encodeToString(Stored.serializer(), stored))
-        part.renameTo(target)
+        file?.replaceText(Json.encodeToString(Stored.serializer(), stored))
     }
 }
 

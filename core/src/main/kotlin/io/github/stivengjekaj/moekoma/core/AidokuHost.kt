@@ -89,11 +89,8 @@ class AidokuDefaults(private val file: File?, initial: Map<String, ByteArray>, s
     /** Writes the changed values, and the secret values that the device refused. */
     private fun save() {
         val target = file ?: return
-        target.parentFile?.mkdirs()
         val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), secret.left + changed.mapValues { encode(it.value) })
-        val part = File(target.path + ".part")
-        part.writeText(text)
-        part.renameTo(target)
+        target.replaceText(text)
     }
 
     /** Adds the initial value of a setting that the package does not give one for. */
