@@ -1,6 +1,8 @@
 package io.github.stivengjekaj.moekoma
 
 import android.app.Application
+import android.net.Uri
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +17,7 @@ import io.github.stivengjekaj.moekoma.core.BookFormat
 import io.github.stivengjekaj.moekoma.core.TrackerHit
 import io.github.stivengjekaj.moekoma.core.TrackerKind
 import io.github.stivengjekaj.moekoma.ui.MoekomaRoot
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,7 +41,7 @@ class TrackersUiTest {
     private fun server(path: String) = URL("http://10.0.2.2:8765/$path").openStream().use { String(it.readBytes()) }
 
     @After fun clean() {
-        if (::container.isInitialized) { container.trackers.signOut(TrackerKind.AniList); container.trackers.setClientId(TrackerKind.AniList, "") }
+        if (::container.isInitialized) TrackerKind.entries.forEach { container.trackers.signOut(it); container.trackers.setClientId(it, "") }
         root.deleteRecursively()
     }
 
@@ -62,7 +65,7 @@ class TrackersUiTest {
         compose.onNodeWithText("Library").performClick()
         compose.onNodeWithText("Aidoku Sunrise").performTouchInput { longClick() }
         compose.onNodeWithText("Track").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("1 chapter")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("1 chapter")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("1 chapter").performClick()
         compose.waitUntil(5_000) { container.model.library.value.book(book.id)!!.tracking.singleOrNull()?.id == 101 }
 
@@ -80,5 +83,30 @@ class TrackersUiTest {
         container.trackers.track(book.id, TrackerHit(link.id, link.title, 1), TrackerKind.AniList)
         compose.waitUntil(10_000) { container.model.library.value.book(book.id)!!.tracking.singleOrNull()?.sent == 50 }
         assertEquals("AniList keeps the higher number.", 50, JSONObject(server("trackers/state")).getJSONObject("anilist").getInt("progress"))
+    }
+
+    @Test fun showsOnlyTheTitlesOfTheTrackerThatTheUserChose() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("server") == "1")
+        server("control/reset")
+        container = AppContainer(app, root)
+        val trackers = container.trackers
+        trackers.base = "http://10.0.2.2:8765/trackers"
+        runBlocking {
+            trackers.finishSignIn(TrackerKind.AniList, "moekoma://anilist#access_token=ani-token")
+            val state = Uri.parse(trackers.signInUrl(TrackerKind.MyAnimeList)).getQueryParameter("state")
+            trackers.finishSignIn(TrackerKind.MyAnimeList, "moekoma://myanimelist?code=mal-code&state=$state")
+        }
+        val book = Book(title = "sea", format = BookFormat.Series, fileName = "s", pageCount = 3)
+        container.model.change { it.copy(books = listOf(book)) }
+        compose.setContent { MoekomaRoot(container) }
+
+        compose.onNodeWithText("sea").performTouchInput { longClick() }
+        compose.onNodeWithText("Track").performClick()
+        // AniList answers slowly. The user chooses the other tracker before the answer.
+        compose.onNodeWithText("MyAnimeList").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sunrise at Sea")).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(7_000)
+        compose.onNodeWithText("Sea of AniList").assertDoesNotExist()
+        compose.onNodeWithText("Sunrise at Sea").assertExists()
     }
 }

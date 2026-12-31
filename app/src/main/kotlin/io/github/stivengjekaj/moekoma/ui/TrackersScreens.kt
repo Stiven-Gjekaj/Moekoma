@@ -139,9 +139,10 @@ fun TrackSheet(container: AppContainer, bookId: UUID, onDone: () -> Unit) {
     val book = library.book(bookId) ?: return onDone()
     var kind by remember { mutableStateOf(TrackerKind.entries.firstOrNull { it in accounts } ?: TrackerKind.AniList) }
     var query by remember { mutableStateOf(book.title) }
-    var hits by remember { mutableStateOf(emptyList<TrackerHit>()) }
-    var searching by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    // Each tracker has its own list. The late answer of a tracker that the user left does not go into the list of the other one.
+    var hits by remember(kind) { mutableStateOf(emptyList<TrackerHit>()) }
+    var searching by remember(kind) { mutableStateOf(false) }
+    var failure by remember(kind) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun search() {
         searching = true
@@ -158,7 +159,6 @@ fun TrackSheet(container: AppContainer, bookId: UUID, onDone: () -> Unit) {
         }
     }
     LaunchedEffect(kind) {
-        hits = emptyList()
         if (kind in accounts) search()
     }
     Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
