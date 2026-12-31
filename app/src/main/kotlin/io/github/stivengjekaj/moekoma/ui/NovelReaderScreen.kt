@@ -187,6 +187,8 @@ fun NovelReaderScreen(
             try {
                 fetchChapter(chapter)
             } catch (e: Exception) {
+                // A download that stopped has no fault to show.
+                ensureActive()
                 fault = e.message ?: "The chapter did not load. (${e.javaClass.simpleName})"
                 return@LaunchedEffect
             }

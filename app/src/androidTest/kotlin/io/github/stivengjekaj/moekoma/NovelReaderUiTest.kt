@@ -197,6 +197,23 @@ class NovelReaderUiTest {
         assertTrue("The app saved the places $seen while the chapter opened.", seen.all { it > 0.5 })
     }
 
+    @Test fun aStoppedDownloadShowsNoFault() {
+        val book = novel(null, null, null)
+        val folder = container.model.folder(book)
+        val fetch: suspend (Int) -> Unit = { index ->
+            // The network of a source blocks a thread of Dispatchers.IO.
+            withContext(Dispatchers.IO) { Thread.sleep(if (index == 0) 2_000 else 4_000) }
+            File(folder, "chapters/%05d.html".format(index + 1)).writeText(long("Chapter $index"))
+        }
+        show(book, fetch)
+        settle(500)
+        compose.onNodeWithContentDescription("Next chapter").performClick()
+        var shown = false
+        val end = System.currentTimeMillis() + 3_500
+        compose.waitUntil(8_000) { shown = shown || compose.onAllNodesWithText("The chapter did not load").fetchSemanticsNodes().isNotEmpty(); shown || System.currentTimeMillis() > end }
+        assertFalse("The fault of the stopped download shows for the next chapter.", shown)
+    }
+
     @Test fun twoQuickKeysAtTheEndDoNotSkipAChapter() {
         val book = novel(long("One"), long("Two"), long("Three"))
         show(book)
