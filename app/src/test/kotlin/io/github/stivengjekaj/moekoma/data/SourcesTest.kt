@@ -251,4 +251,24 @@ class SourcesTest : ModelTest() {
             file.delete()
         }
     }
+
+    @Test fun theInstalledSourcesGetTheirNewVersionsOneTimeADayAndNothingElseChanges() {
+        val server = Server("1", plugin("1")).apply { start() }
+        server.version = "2"
+        server.code = plugin("2")
+        container.sources.updateSoon(now = 100_000_000_000)
+        until("the new version") { server.source.info.version == "2" && container.sources.setup.value == null }
+        server.version = "3"
+        server.code = plugin("3")
+        container.sources.updateSoon(now = 100_000_000_000 + 23 * 3_600_000)
+        pause(500)
+        assertEquals("2", server.source.info.version)
+        container.sources.updateSoon(now = 100_000_000_000 + 25 * 3_600_000)
+        until("the third version") { server.source.info.version == "3" && container.sources.setup.value == null }
+        // A source that the user removed stays away.
+        container.sources.uninstall(server.source)
+        container.sources.updateSoon(now = 100_000_000_000 + 50 * 3_600_000)
+        pause(500)
+        assertEquals(emptyList<InstalledSource>(), container.model.library.value.installed)
+    }
 }

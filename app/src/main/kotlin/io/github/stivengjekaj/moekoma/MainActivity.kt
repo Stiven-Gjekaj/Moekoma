@@ -38,9 +38,10 @@ class MainActivity : ComponentActivity() {
         runCatching { UUID.fromString(id) }.getOrNull()?.let { container.model.openRequest.value = it }
     }
 
-    /** Each start of the app scans the folders that it watches. */
+    /** Each start of the app scans the folders that it watches, and looks for new versions of the sources one time a day. */
     override fun onStart() {
         super.onStart()
+        container.sources.updateSoon()
         container.scope.launch { container.folders.scanSoon() }
     }
 

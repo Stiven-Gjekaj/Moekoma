@@ -84,12 +84,17 @@ class Sources(
         MihonHost.setUpInjekt(context.applicationContext as android.app.Application)
     }
 
+    private companion object {
+        const val DAY = 24 * 3_600_000L
+    }
+
     private val setupState = MutableStateFlow<SourceSetup?>(null)
     val setup: StateFlow<SourceSetup?> = setupState.asStateFlow()
 
     /** The key of each repository of Mihon extensions, from its last read. */
     private val keys = mutableMapOf<UUID, String>()
     private var setUpJob: Job? = null
+    private var updateJob: Job? = null
     private val loading = mutableMapOf<String, Deferred<OnlineSource>>()
     private val adding = mutableMapOf<BookOrigin, Deferred<Book>>()
 
@@ -106,8 +111,10 @@ class Sources(
         val kept = links.map { it.id }.toSet()
         for ((gone, kind) in before) if (gone.list !in kept) removeCode(gone, kind)
         val previous = setUpJob
+        val update = updateJob
         setUpJob = scope.launch {
             previous?.cancelAndJoin()
+            update?.cancelAndJoin()
             setUp(links)
             // A series of a Mihon backup comes in when its source installs.
             runCatching { importPendingMihon() }
@@ -118,9 +125,37 @@ class Sources(
     /** Brings one list up to date, such as a line whose kind the app just found. A setup that runs does this line too. */
     fun setUpList(link: SourceLink) {
         if (setUpJob?.isActive == true) return
+        val update = updateJob
         setUpJob = scope.launch {
+            update?.cancelAndJoin()
             setUp(listOf(link))
             runCatching { importPendingMihon() }
+        }
+    }
+
+    /**
+     * Gives the installed sources the versions of their lists, one time a day. It installs no other source, and it removes
+     * none. The app does it by itself, so a list that does not answer shows no fault.
+     */
+    fun updateSoon(now: Long = System.currentTimeMillis()) {
+        val lists = installed.map { it.list }.toSet()
+        val links = model.library.value.sources.filter { it.id in lists && it.kind != null }
+        if (links.isEmpty() || setUpJob?.isActive == true || updateJob?.isActive == true) return
+        if (now - settings.sourcesUpdated in 0 until DAY || !ChapterChecks.mayDownloadNow(context, settings.preferences.value.wifiOnly)) return
+        updateJob = scope.launch {
+            for (link in links) {
+                val infos = try {
+                    sources(link)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    continue
+                }
+                val mine = installed.filter { it.list == link.id }.map { it.info }
+                installAll(emptyList(), SourceLanguages.sync(infos, mine, settings.preferences.value.adult).update, link)
+                // With no network, the next start asks again.
+                settings.sourcesUpdated = now
+            }
         }
     }
 
