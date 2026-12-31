@@ -71,4 +71,8 @@ class OnlineNovelTest {
         val merged = novel("c", "a", "b").merge(online("c", "a", "a5", "b", "c"))
         assertEquals(listOf("c", "a", "a5", "b"), merged.novel.chapters.map { it.remote })
     }
+
+    @Test fun findsThePlaceOfAChapterWhoseMemoChanged() {
+        assertEquals(1, novel("/1", "/2\n{\"v\":1}", "/3").index(1, online("/1", "/2\n{\"v\":2}", "/3")))
+    }
 }

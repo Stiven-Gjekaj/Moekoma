@@ -111,8 +111,8 @@ data class Novel(
     fun index(place: Int, online: List<OnlineChapter>): Int? {
         if (place !in chapters.indices) return null
         val indices = mutableMapOf<String, Int>()
-        online.forEachIndexed { index, chapter -> indices.putIfAbsent(chapter.id, index) }
-        fun index(chapter: Chapter) = chapter.remote?.let { indices[it] }
+        online.forEachIndexed { index, chapter -> indices.putIfAbsent(stableId(chapter.id), index) }
+        fun index(chapter: Chapter) = chapter.remote?.let { indices[stableId(it)] }
         return chapters.drop(place).firstNotNullOfOrNull(::index) ?: chapters.take(place).asReversed().firstNotNullOfOrNull(::index)
     }
 
