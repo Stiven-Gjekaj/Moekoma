@@ -16,6 +16,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -86,7 +87,7 @@ data class Backup(
 
         /** The name of the file of a backup, with the local time, so that a new backup does not replace an older one. */
         fun fileName(at: java.time.LocalDateTime = java.time.LocalDateTime.now()): String =
-            "Moekoma backup %04d-%02d-%02d %02d.%02d.%02d.json".format(at.year, at.monthValue, at.dayOfMonth, at.hour, at.minute, at.second)
+            "Moekoma backup %04d-%02d-%02d %02d.%02d.%02d.json".format(Locale.ROOT, at.year, at.monthValue, at.dayOfMonth, at.hour, at.minute, at.second)
     }
 }
 

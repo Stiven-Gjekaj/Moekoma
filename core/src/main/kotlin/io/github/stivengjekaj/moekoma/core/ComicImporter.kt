@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.core
 
 import java.io.File
 import java.io.InputStream
+import java.util.Locale
 
 /**
  * The files of a comic: an archive or a folder. The app reads an archive with libarchive
@@ -92,7 +93,7 @@ object ComicImporter {
             .sortedWith(NaturalOrder)
             .map { File(folder, it) }
 
-    internal fun pageName(index: Int, extension: String) = "%04d.%s".format(index + 1, extension.lowercase())
+    internal fun pageName(index: Int, extension: String) = "%04d.%s".format(Locale.ROOT, index + 1, extension.lowercase())
 
     fun isPage(path: String): Boolean =
         !isHidden(path) && path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in imageExtensions

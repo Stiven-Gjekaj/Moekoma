@@ -2,6 +2,7 @@ package io.github.stivengjekaj.moekoma.core
 
 import java.io.File
 import java.util.Base64
+import java.util.Locale
 
 /** Reads a TXT or an HTML file into the folder of a book as a novel. */
 object TextImporter {
@@ -125,7 +126,7 @@ object TextImporter {
     internal fun write(chapters: List<Pair<String?, String>>, title: String, author: String? = null, summary: String? = null, language: String? = null, folder: File): Novel {
         val dir = File(folder, "chapters").apply { mkdirs() }
         val list = chapters.mapIndexed { index, (chapterTitle, text) ->
-            val name = "%04d.xhtml".format(index + 1)
+            val name = "%04d.xhtml".format(Locale.ROOT, index + 1)
             File(dir, name).writeText(Xhtml.document(chapterTitle, body(chapterTitle, text), language))
             Novel.Chapter(title = chapterTitle, path = "chapters/$name")
         }
@@ -221,7 +222,7 @@ object Fb2Importer {
         if (chapters.isEmpty()) throw NovelException.NoChapters()
 
         val list = chapters.mapIndexed { index, (chapterTitle, body) ->
-            val name = "%04d.xhtml".format(index + 1)
+            val name = "%04d.xhtml".format(Locale.ROOT, index + 1)
             File(folder, "chapters/$name").writeText(Xhtml.document(chapterTitle, body, language))
             Novel.Chapter(title = chapterTitle, path = "chapters/$name")
         }

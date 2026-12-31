@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 
 class ComicImporterTest {
     @Test fun copiesThePagesInTheNaturalOrderAndSkipsTheFilesOfMacOSAndThePathsOut() {
@@ -110,5 +111,18 @@ class ComicImporterTest {
         assertEquals("Dr. Stone", ComicImporter.importComic(files, "Dr. Stone", File(temporaryFolder(), "b"), isFolder = true).title)
         assertEquals("Chapter 10.5", ComicImporter.title("Chapter_10.5", isFolder = true))
         assertEquals("Chapter 10", ComicImporter.title("Chapter_10.cbz"))
+    }
+
+    @Test fun writesTheNamesOfTheFilesWithTheSameDigitsInEachLanguage() {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+        try {
+            assertEquals("0001.png", ComicImporter.pageName(0, "png"))
+            assertEquals("0002.png", ChapterDownload.pageName(1, "image/png", "u"))
+            assertEquals("Moekoma backup 2026-10-23 09.30.05.json", Backup.fileName(java.time.LocalDateTime.of(2026, 10, 23, 9, 30, 5)))
+            assertEquals("chapters/00001.html", Novel("x", chapters = emptyList()).merge(listOf(OnlineChapter("a", "A"))).novel.chapters.single().path)
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 }

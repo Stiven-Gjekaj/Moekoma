@@ -3,6 +3,7 @@ package io.github.stivengjekaj.moekoma.core
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
+import java.util.Locale
 
 /** The import of a Kindle book failed. */
 sealed class MobiException(message: String) : ImportException(message) {
@@ -58,7 +59,7 @@ object MobiImporter {
             }
             File(folder, "text").mkdirs()
             val chapters = parts.mapIndexed { index, part ->
-                val name = "text/%05d.html".format(index + 1)
+                val name = "text/%05d.html".format(Locale.ROOT, index + 1)
                 File(folder, name).writeText(part)
                 Novel.Chapter(title = heading(part), path = name)
             }
@@ -154,7 +155,7 @@ object MobiImporter {
             val index = offset + 1
             val text = String(flow, Charsets.UTF_8)
             val kind = if (text.trim().startsWith("<svg")) "svg" else "css"
-            "flow%04d.%s".format(index, kind) to links(text, images, emptyList()).toByteArray()
+            "flow%04d.%s".format(Locale.ROOT, index, kind) to links(text, images, emptyList()).toByteArray()
         }
         val styleNames = styles.map { it.first }
         val svgs = styles.filter { it.first.endsWith(".svg") }.associate { it.first to String(it.second, Charsets.UTF_8) }
@@ -326,7 +327,7 @@ object MobiImporter {
             val record = runCatching { db.record(index) }.getOrNull()
             val kind = record?.let(::imageKind)
             if (record != null && kind != null) {
-                val name = "%05d.%s".format(number, kind)
+                val name = "%05d.%s".format(Locale.ROOT, number, kind)
                 result.byNumber[number] = name
                 result.files += name to record
             } else if (record != null && record.size >= 4 && String(record, 0, 4, Charsets.ISO_8859_1) in endMarks) {
