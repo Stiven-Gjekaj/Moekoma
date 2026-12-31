@@ -310,4 +310,10 @@ class LibraryTest {
         assertEquals("A", library.book(origin.copy(series = "/m/1\n{\"v\":2}"))?.title)
         assertEquals(null, library.book(origin.copy(series = "/m/12")))
     }
+
+    @Test fun aTitleWithADotHasNoExtension() {
+        val titles = listOf("Mr.Zero", "Mr.Alpha 2", "Mr.Beta")
+        val library = Library(books = titles.map { Book(title = it, fileName = it, pageCount = 1) })
+        assertEquals(listOf("Mr.Alpha 2", "Mr.Beta", "Mr.Zero"), library.readList(ReadListOrder.Title).map { it.title })
+    }
 }

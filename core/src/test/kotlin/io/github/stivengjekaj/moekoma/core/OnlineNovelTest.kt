@@ -59,4 +59,20 @@ class OnlineNovelTest {
         assertEquals(null, novel.index(1, emptyList()))
         assertEquals(null, novel.index(9, online("a")))
     }
+
+    @Test fun keepsTheChaptersWhoseIdsStartWithALineBreak() {
+        val merged = novel("\n  /1\n", "\n  /2\n").merge(online("\n  /1\n", "\n  /2\n", "\n  /3\n"))
+        assertEquals(listOf("\n  /1\n", "\n  /2\n", "\n  /3\n"), merged.novel.chapters.map { it.remote })
+        assertEquals(listOf(2), merged.added)
+    }
+
+    @Test fun putsANewChapterAtItsPlaceWhenTheSourceGivesAnotherChapterTwoTimes() {
+        // Some sources also show the last chapter at the start of the list.
+        val merged = novel("c", "a", "b").merge(online("c", "a", "a5", "b", "c"))
+        assertEquals(listOf("c", "a", "a5", "b"), merged.novel.chapters.map { it.remote })
+    }
+
+    @Test fun findsThePlaceOfAChapterWhoseMemoChanged() {
+        assertEquals(1, novel("/1", "/2\n{\"v\":1}", "/3").index(1, online("/1", "/2\n{\"v\":2}", "/3")))
+    }
 }

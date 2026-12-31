@@ -79,7 +79,7 @@ class ComicImporterTest {
     @Test fun aFaultOfTheMemoryLeavesNoFolder() {
         val files = ComicFiles { throw OutOfMemoryError("full") }
         for (import in listOf<(File) -> Unit>({ ComicImporter.importComic(files, "a.cbz", it) }, { EpubImporter.importBook(files, "a.epub", it) }, { guarded(it) { files.forEach { _, _ -> } } })) {
-            val folder = File(temporaryFolder(), "book")
+            val folder = File(temporaryFolder(), "book").apply { mkdirs() }
             assertThrows(OutOfMemoryError::class.java) { import(folder) }
             assertFalse(folder.exists())
         }

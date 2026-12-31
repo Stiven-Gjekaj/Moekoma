@@ -58,7 +58,7 @@ data class Novel(
         val source = online.associateBy { stableId(it.id) }
         val indices = mutableMapOf<String, Int>()
         old.forEachIndexed { index, chapter -> chapter.remote?.let { indices.putIfAbsent(stableId(it), index) } }
-        val known = online.mapNotNull { indices[stableId(it.id)] }
+        val known = online.distinctBy { stableId(it.id) }.mapNotNull { indices[stableId(it.id)] }
         // When the source changed its order, a place between two old chapters means nothing. The new chapters go to the end.
         val ordered = known.zipWithNext().all { (a, b) -> a <= b }
 
@@ -111,8 +111,8 @@ data class Novel(
     fun index(place: Int, online: List<OnlineChapter>): Int? {
         if (place !in chapters.indices) return null
         val indices = mutableMapOf<String, Int>()
-        online.forEachIndexed { index, chapter -> indices.putIfAbsent(chapter.id, index) }
-        fun index(chapter: Chapter) = chapter.remote?.let { indices[it] }
+        online.forEachIndexed { index, chapter -> indices.putIfAbsent(stableId(chapter.id), index) }
+        fun index(chapter: Chapter) = chapter.remote?.let { indices[stableId(it)] }
         return chapters.drop(place).firstNotNullOfOrNull(::index) ?: chapters.take(place).asReversed().firstNotNullOfOrNull(::index)
     }
 
@@ -124,8 +124,11 @@ data class Novel(
     }
 }
 
-/** The part of the ID of a chapter or a series that stays the same. A Mihon source puts a memo that can change after the first line. */
-internal fun stableId(id: String) = id.substringBefore('\n')
+/**
+ * The part of the ID of a chapter or a series that stays the same. A Mihon source puts a memo that can change after the first line.
+ * An ID that a source reads from a page can start with a line break, and that break ends nothing.
+ */
+internal fun stableId(id: String) = id.trimStart().substringBefore('\n')
 
 /** Writes text as simple XHTML, so that each importer of text gives the same kind of chapter. */
 object Xhtml {
@@ -190,6 +193,9 @@ object TextDecoding {
 
     /** Reads XML or HTML. The encoding that the start of the file names comes before a guess. */
     fun decodeMarkup(data: ByteArray): String {
+        // The mark at the start of a Unicode text is correct also when the name is not.
+        val marks = listOf(listOf(0xEF, 0xBB, 0xBF), listOf(0xFF, 0xFE), listOf(0xFE, 0xFF))
+        if (marks.any { mark -> data.take(mark.size).map { it.toInt() and 0xFF } == mark }) return decode(data)
         val start = String(data, 0, minOf(data.size, 1024), Charsets.ISO_8859_1)
         val name = markupEncoding.find(start)?.groupValues?.get(1)?.lowercase() ?: return decode(data)
         // As in a browser, the old names of these encodings mean the larger encodings that hold them.
