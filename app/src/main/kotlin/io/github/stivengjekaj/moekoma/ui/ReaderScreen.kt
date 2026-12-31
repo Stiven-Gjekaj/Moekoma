@@ -426,7 +426,10 @@ private fun ZoomablePage(file: Any, index: Int, fit: PageFit, crop: Boolean, ope
     Box(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { size = it }
+            .onSizeChanged {
+                size = it
+                offset = clamp(offset, scale)
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { point ->
