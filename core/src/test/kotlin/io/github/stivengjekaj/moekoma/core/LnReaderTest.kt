@@ -178,6 +178,31 @@ class LnReaderTest {
         assertEquals("https://raw.test/AllNovelFull%5Breadnovelfull%5D.js", list.first().code)
     }
 
+    /** A plugin whose chapters have the text of the page at their path, or the HTML that the path holds. */
+    private suspend fun chapters(fetcher: Fetcher = fixedFetcher(emptyMap())) = LnReaderPlugin.load(info("c"), """
+        const { fetchText } = require('@libs/fetch');
+        exports.default = { id: 'c', name: 'C', site: 'https://c.test/', version: '1', async popularNovels() { return []; }, async searchNovels() { return []; },
+          async parseNovel(path) { return { path, name: 'N', chapters: [] }; },
+          async parseChapter(path) { return path.startsWith('<') ? path : path === 'nothing' ? undefined : fetchText('https://c.test/' + path); } };
+    """.trimIndent(), fetcher)
+
+    @Test fun refusesAChapterThatDidNotLoad() = runBlocking {
+        val busy = chapters(fixedFetcher(mapOf("https://c.test/1" to Triple(503, "text/html", "Busy"))))
+        assertEquals("The chapter has no text. https://c.test/1 answered 503.", runCatching { busy.chapter("1") }.exceptionOrNull()?.message)
+        assertEquals("The chapter has no text. https://c.test/2 did not load: No host for https://c.test/2", runCatching { busy.chapter("2") }.exceptionOrNull()?.message)
+        // The fault of the chapter before does not stay.
+        assertEquals("The chapter has no text.", runCatching { busy.chapter("<p>&nbsp; </p>") }.exceptionOrNull()?.message)
+        assertEquals("The chapter has no text.", runCatching { busy.chapter("nothing") }.exceptionOrNull()?.message)
+        busy.close()
+    }
+
+    @Test fun keepsAChapterThatHasOnlyAnImage() = runBlocking {
+        val source = chapters()
+        assertEquals("<div><img src='https://c.test/1.jpg'></div>", source.chapter("<div><img src='https://c.test/1.jpg'></div>"))
+        assertEquals("<p>A</p>", source.chapter("<p>A</p>"))
+        source.close()
+    }
+
     // Filters and settings
 
     private suspend fun options(settings: File?, code: String = optionsPlugin) =

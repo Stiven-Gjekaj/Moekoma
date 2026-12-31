@@ -53,6 +53,9 @@ class LnReaderPlugin private constructor(
 
         private val json = Json { ignoreUnknownKeys = true }
 
+        /** The elements that show something with no text. */
+        private val media = Regex("<(img|image|svg|video|audio|iframe)\\b", RegexOption.IGNORE_CASE)
+
         @Serializable
         private class Loaded(val id: String? = null, val name: String? = null, val site: String? = null, val paged: Boolean = false, val imageHeaders: Map<String, String> = emptyMap())
 
@@ -127,8 +130,16 @@ class LnReaderPlugin private constructor(
         )
     }
 
-    /** The HTML of a chapter. */
-    suspend fun chapter(path: String): String = json.decodeFromString(kotlinx.serialization.serializer<String>(), runtime.invoke("(path) => plugin.parseChapter(path)", listOf(path)))
+    @Serializable
+    private class Chapter(val html: String, val failure: String? = null)
+
+    /** The HTML of a chapter. A chapter with no text and no image is a fault, so the app does not keep it. */
+    suspend fun chapter(path: String): String {
+        val chapter = runtime.invoke(Chapter.serializer(), "__parseChapter", listOf(path))
+        val empty = !media.containsMatchIn(chapter.html) && EpubImporter.stripTags(chapter.html.replace("&nbsp;", " ")).isBlank()
+        if (empty) throw JsException(listOfNotNull("The chapter has no text.", chapter.failure).joinToString(" "))
+        return chapter.html
+    }
 
     // Filters and settings
 

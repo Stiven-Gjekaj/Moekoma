@@ -28,13 +28,15 @@
     }
     return init;
   };
+  // The last request of fetchText that failed. The plugin gets an empty text for it, as in the LNReader app.
+  let failure = null;
   const fetchApi = (url, init) => fetch(url, withDefaults(init));
   const fetchText = async (url, init, encoding) => {
     try {
       const res = await fetch(url, withDefaults(init));
-      if (!res.ok) return '';
+      if (!res.ok) { failure = url + ' answered ' + res.status + '.'; return ''; }
       return new TextDecoder(encoding).decode(await res.arrayBuffer());
-    } catch (e) { return ''; }
+    } catch (e) { failure = url + ' did not load: ' + ((e && e.message) || e); return ''; }
   };
   const fetchFile = async (url, init) => {
     try {
@@ -143,6 +145,13 @@
       return { key, label: settings[key].label || key, type: settings[key].type || 'Text',
         value: saved === undefined ? settings[key].value : saved, options: choices(settings[key].options) };
     });
+  };
+
+  // The HTML of a chapter, and the request that failed while the plugin read the chapter.
+  globalThis.__parseChapter = async function (path) {
+    failure = null;
+    const html = await globalThis.plugin.parseChapter(path);
+    return { html: typeof html === 'string' ? html : '', failure };
   };
 
   // A path of the site as a full URL.
