@@ -32,8 +32,19 @@ class WordsTest {
             "The book was not shared: No space", "The book was not downloaded: No network", "The library was not saved: No space",
             "The file cannot be read or saved: No space",
             "The source list was not saved, because the device did not keep a password. Try again.", "tea.epub cannot be opened.",
+            "The device did not keep the secret.", "The list of the folders was not written.", "Page 3 is not an image.", "512 bytes",
+            "tea.example asks for a browser check. Open it from the banner and pass the check once.", "Tea settings", "Tea · no answer",
+            "These books need their files again: Tea, Coffee. Import them again.",
+            "These sources did not install: Tea, Coffee. Save the source list again with a network.",
         )
         assertEquals(emptyList<String>(), texts.filter { tr(it) == it })
+    }
+
+    /** The advice after a list of names is a part of the text, and not a part of the last name. */
+    @Test
+    fun aTextAfterAListOfNamesHasItsTranslation() {
+        val texts = listOf("These books need their files again: 緑茶. Import them again.", "These sources did not install: 緑茶. Save the source list again with a network.")
+        assertEquals(emptyList<String>(), texts.filter { Regex("[A-Za-z]").containsMatchIn(tr(it)) })
     }
 
     /** The count, the books, and the titles each have their words, so that no message has two languages. */
